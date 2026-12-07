@@ -104,6 +104,7 @@ class Metadata {
 
   DBusValue toValue() {
     final result = DBusDict.stringVariant({
+      "mpris:trackid": DBusObjectPath('/org/mpris/MediaPlayer2/NaviVibe/current'),
       "xesam:title": DBusString(title),
       if (length != null) "mpris:length": DBusInt64(length!.inMicroseconds),
       if (artist != null) "xesam:artist": DBusArray.string(artist!),

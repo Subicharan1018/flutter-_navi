@@ -520,6 +520,10 @@ class NaviAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   /// `repeat`) through the player layer. Null until wired.
   Future<void> Function(String action)? onCarAction;
 
+  /// Linux: writes to MPRIS properties (volume, shuffle, loop, seek). True when
+  /// it took the action. Null elsewhere.
+  Future<bool> Function(String name, Object? value)? onDesktopMedia;
+
   /// Current like / shuffle / repeat state, for the custom-action icons.
   ({bool liked, bool shuffle, LoopMode repeat}) Function()? carState;
 
@@ -620,6 +624,7 @@ class NaviAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   @override
   Future<dynamic> customAction(String name, [Map<String, dynamic>? extras]) async {
     try {
+      if (await onDesktopMedia?.call(name, extras?['value']) ?? false) return null;
       await onCarAction?.call(name);
     } catch (e) {
       debugPrint('⚠️ [NaviAudioHandler] customAction($name) failed: $e');

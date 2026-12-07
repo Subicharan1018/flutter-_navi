@@ -19,7 +19,32 @@ class OrgMprisMediaPlayer2 extends DBusObject {
   final _volumeStreamController = StreamController<double>();
   Stream<double> get volumeStream => _volumeStreamController.stream;
 
-  var position = const Duration(seconds: 0);
+  // NaviVibe: writes the app must act on, and the values it reports.
+  final _commandStreamController = StreamController<(String, Object)>();
+  Stream<(String, Object)> get commandStream => _commandStreamController.stream;
+  String loopStatus = 'None';
+  bool shuffle = false;
+  double volume = 1.0;
+
+  void report({String? loopStatus, bool? shuffle, double? volume}) {
+    final changed = <String, DBusValue>{
+      if (loopStatus != null && loopStatus != this.loopStatus) 'LoopStatus': DBusString(this.loopStatus = loopStatus),
+      if (shuffle != null && shuffle != this.shuffle) 'Shuffle': DBusBoolean(this.shuffle = shuffle),
+      if (volume != null && volume != this.volume) 'Volume': DBusDouble(this.volume = volume),
+    };
+    if (changed.isNotEmpty) emitPropertiesChanged('org.mpris.MediaPlayer2.Player', changedProperties: changed);
+  }
+
+  // NaviVibe: the position as last told, plus the time played since.
+  Duration _position = Duration.zero;
+  DateTime _positionAt = DateTime.now();
+  set position(Duration value) {
+    _position = value;
+    _positionAt = DateTime.now();
+  }
+
+  Duration get position =>
+      _playbackState == 'Playing' ? _position + DateTime.now().difference(_positionAt) : _position;
 
   /// Creates a new object to expose on [path].
   OrgMprisMediaPlayer2(
@@ -107,13 +132,13 @@ class OrgMprisMediaPlayer2 extends DBusObject {
 
   /// Gets value of property org.mpris.MediaPlayer2.Player.LoopStatus
   DBusString getLoopStatus() {
-    return const DBusString('None');
+    return DBusString(loopStatus);
   }
 
   /// Sets property org.mpris.MediaPlayer2.Player.LoopStatus
   Future<DBusMethodResponse> setLoopStatus(String value) async {
-    log('Set org.mpris.MediaPlayer2.Player.LoopStatus not implemented',
-        name: 'audio_service_mpris');
+    if (!const {'None', 'Track', 'Playlist'}.contains(value)) return DBusMethodErrorResponse.invalidArgs();
+    _commandStreamController.add(('mprisLoop', value));
     return DBusMethodSuccessResponse([]);
   }
 
@@ -149,8 +174,7 @@ class OrgMprisMediaPlayer2 extends DBusObject {
 
   /// Gets value of property org.mpris.MediaPlayer2.Player.Volume
   DBusDouble getVolume() {
-    log('Get org.mpris.MediaPlayer2.Player.Volume not implemented', name: 'audio_service_mpris');
-    return const DBusDouble(1.0);
+    return DBusDouble(volume);
   }
 
   /// Sets property org.mpris.MediaPlayer2.Player.Volume
@@ -243,6 +267,7 @@ class OrgMprisMediaPlayer2 extends DBusObject {
 
   /// Implementation of org.mpris.MediaPlayer2.Player.Seek()
   Future<DBusMethodResponse> doSeek(int offset) async {
+    _commandStreamController.add(('mprisSeek', offset));
     return DBusMethodSuccessResponse([]);
   }
 
@@ -313,6 +338,7 @@ class OrgMprisMediaPlayer2 extends DBusObject {
         DBusIntrospectProperty('LoopStatus', DBusSignature('s'),
             access: DBusPropertyAccess.readwrite),
         DBusIntrospectProperty('Rate', DBusSignature('d'), access: DBusPropertyAccess.readwrite),
+        DBusIntrospectProperty('Shuffle', DBusSignature('b'), access: DBusPropertyAccess.readwrite),
         DBusIntrospectProperty('Metadata', DBusSignature('a{sv}'), access: DBusPropertyAccess.read),
         DBusIntrospectProperty('Volume', DBusSignature('d'), access: DBusPropertyAccess.readwrite),
         DBusIntrospectProperty('Position', DBusSignature('x'), access: DBusPropertyAccess.read),
@@ -437,6 +463,8 @@ class OrgMprisMediaPlayer2 extends DBusObject {
         value = _getPlaybackStatus();
       } else if (name == 'LoopStatus') {
         value = getLoopStatus();
+      } else if (name == 'Shuffle') {
+        value = DBusBoolean(shuffle);
       } else if (name == 'Rate') {
         value = getRate();
       } else if (name == 'Metadata') {
@@ -506,6 +534,12 @@ class OrgMprisMediaPlayer2 extends DBusObject {
           return DBusMethodErrorResponse.invalidArgs();
         }
         return setLoopStatus(value.asString());
+      } else if (name == 'Shuffle') {
+        if (value.signature != DBusSignature('b')) {
+          return DBusMethodErrorResponse.invalidArgs();
+        }
+        _commandStreamController.add(('mprisShuffle', value.asBoolean()));
+        return DBusMethodSuccessResponse([]);
       } else if (name == 'Rate') {
         if (value.signature != DBusSignature('d')) {
           return DBusMethodErrorResponse.invalidArgs();
@@ -563,6 +597,7 @@ class OrgMprisMediaPlayer2 extends DBusObject {
       properties = {
         'PlaybackStatus': _getPlaybackStatus(),
         'LoopStatus': getLoopStatus(),
+        'Shuffle': DBusBoolean(shuffle),
         'Rate': getRate(),
         'Metadata': getMetadata(),
         'Volume': getVolume(),

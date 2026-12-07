@@ -24,6 +24,7 @@ import 'services/desktop_tray.dart';
 import 'services/desktop_registration.dart';
 import 'services/linux_connectivity.dart';
 import 'services/linux_shutdown.dart';
+import 'features/queue_bridge/mpris_sync.dart';
 import 'features/queue_bridge/queue_bridge.dart';
 import 'features/queue_bridge/queue_covers.dart' show kCoverPx;
 import 'package:hive_ce/hive.dart' show Hive;
@@ -248,6 +249,7 @@ Future<void> main(List<String> args) async {
 
   // Linux: save, stop the player and exit, without GTK's window teardown.
   if (PlatformUtils.isLinux) {
+    startMprisSync(container, globalAudioHandler);
     // The queue for an external sidebar: queue.json and com.navivibe.Control.
     final queueBridge = QueueBridge.start(
       container,

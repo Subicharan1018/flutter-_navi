@@ -13,6 +13,18 @@ class AudioServiceMpris extends AudioServicePlatform {
   AudioHandlerCallbacks? _handlerCallbacks;
   bool _isPlaying = false;
 
+  // NaviVibe: the app tells MPRIS its repeat, shuffle and volume.
+  static OrgMprisMediaPlayer2? _object;
+  static void report({String? loopStatus, bool? shuffle, double? volume}) =>
+      _object?.report(loopStatus: loopStatus, shuffle: shuffle, volume: volume);
+
+  void _listenToCommandStream() {
+    _mpris.commandStream.listen((command) {
+      final (name, value) = command;
+      _handlerCallbacks?.customAction(CustomActionRequest(name: name, extras: {'value': value}));
+    });
+  }
+
   void _listenToOpenUriStream() {
     _mpris.openUriStream.listen((uri) {
       if (_handlerCallbacks == null) return;
@@ -81,6 +93,8 @@ class AudioServiceMpris extends AudioServicePlatform {
     _listenToSeekStream();
     _listenToOpenUriStream();
     _listenToVolumeStream();
+    _listenToCommandStream();
+    _object = _mpris;
 
     await _dBusClient.registerObject(_mpris);
     await _dBusClient.requestName(
