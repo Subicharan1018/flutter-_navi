@@ -83,6 +83,9 @@ dependency_overrides:
   # 2.1.0 plus a way to set mpv's audio filter, for the desktop equalizer.
   just_audio_media_kit:
     path: packages/just_audio_media_kit
+  # 0.2.1 plus working LoopStatus, Shuffle, Volume, Seek and Position (see its README).
+  audio_service_mpris:
+    path: packages/audio_service_mpris
 
 dev_dependencies:
   flutter_test:
