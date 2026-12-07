@@ -24,6 +24,8 @@ import 'services/desktop_tray.dart';
 import 'services/desktop_registration.dart';
 import 'services/linux_connectivity.dart';
 import 'services/linux_shutdown.dart';
+import 'features/queue_bridge/queue_bridge.dart';
+import 'features/queue_bridge/queue_covers.dart' show kCoverPx;
 import 'package:hive_ce/hive.dart' show Hive;
 import 'services/media_key_gate.dart';
 import 'services/open_intent.dart';
@@ -246,7 +248,16 @@ Future<void> main(List<String> args) async {
 
   // Linux: save, stop the player and exit, without GTK's window teardown.
   if (PlatformUtils.isLinux) {
+    // The queue for an external sidebar: queue.json and com.navivibe.Control.
+    final queueBridge = QueueBridge.start(
+      container,
+      coverUrl: (id) => container.read(subsonicServiceProvider).getCoverArtUrl(id, size: kCoverPx),
+    ).catchError((Object e) {
+      debugPrint('[QueueBridge] not started (${e.runtimeType})');
+      return null;
+    });
     unawaited(LinuxShutdown([
+      () async => (await queueBridge)?.close(), // first: remove the queue file
       () async => container.read(playerProvider.notifier).flushPersist(),
       WindowManagerService.instance.flush,
       () async {
