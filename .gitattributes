@@ -12,3 +12,4 @@ tool/server/matcher-v2/** text eol=lf
 tool/server/data-queue-v1/files/navivibe/data_queue_tools/song_match.py text eol=lf
 tool/linux/** text eol=lf
 linux/packaging/** text eol=lf
+tools/*.fish text eol=lf
