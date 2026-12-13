@@ -1,0 +1,49 @@
+# Glossary
+
+Plain definitions for terms used across NaviVibe and its reference docs.
+
+- **AUMID (`AppUserModelID`)**: A Windows application identifier (`NaviVibe`) stamped onto shortcuts and the running process so the taskbar, volume flyout, media overlay, and toast notifications group under one entry.
+- **Autoplay**: A queue setting (`autoplay_enabled`, default `true`) that refills **Up Next** from Smart Shuffle or random library songs when the queue runs low.
+- **Blend**: An opt-in shared two-person playlist generated on the backend from both listeners' taste profiles, including a compatibility percentage.
+- **Cloudflare Tunnel (`cloudflared`)**: An outbound encrypted tunnel connecting local loopback services (`Navidrome`, shuffle server, session sync, and the web Caddy proxy) to public HTTPS hostnames without opening router ports.
+- **Collab playlist**: An opt-in shared playlist managed on the NaviVibe backend where invited friends can add, vote, or reorder tracks.
+- **Data Queue**: An admin-only workflow for exporting batches of catalog songs missing Spotify audio features and uploading Exportify CSV calibration results.
+- **Drift**: The reactive SQLite database library (`lib/database/app_database.dart`) used on native platforms (`sqflite`/`sqlite3`) and web (`sqlite3.wasm` + `drift_worker.js`) for library metadata, playlists, local folders, and listening history.
+- **Fast Start**: A playback option (`fast_start`, default `false`) that starts streaming a low-bitrate `192 kbps` MP3 copy for quick startup, then seamlessly cross-swaps to the higher-quality target stream (`SeamlessSwap`) without losing position.
+- **Flavor (`PUBLIC_BUILD`)**: A compile-time boolean flag (`--dart-define=PUBLIC_BUILD=true`) that hides online downloading, Preview Feed, Weekly Exploration, Album Overnight, and external CSV/history importers for public builds.
+- **Flow**: Endless mood-tuned radio (`lib/features/flow/`) that automatically appends 8-track batches while playing.
+- **GlassGovernor**: A runtime helper (`lib/widgets/shell/dock_glass.dart`) that disables translucent dock blur if raster frame times exceed the frame budget.
+- **Golden test**: A Flutter widget test tagged `golden` under `test/goldens/` that renders a widget to PNG pixels and compares it against checked-in Windows baseline images.
+- **Head Start (`HeadStartSource`)**: Background pre-buffering that fetches the first `1536 KB` (`.head`) of upcoming songs into `PlayCache` so track transitions start without waiting for a full network round-trip.
+- **Hive CE (`HiveBoxes`)**: The lightweight key-value store (`lib/core/hive_boxes.dart`) backing encrypted credentials (`auth_v2`), playback resume state (`session_v2`), preferences (`prefs_v2`), transcode settings (`audio_v2`), ETag JSON caches (`shuffle_cache_v2`), and the durable play outbox (`play_outbox_v1`).
+- **Hue guard**: A rule in `lib/core/album_palette.dart` that steers extracted album cover colors away from purple/pink hues (`250°–340°`) to keep the monochrome AMOLED black UI coherent.
+- **IdMigration**: A startup step (`lib/providers/id_migration_provider.dart`) that remaps old Navidrome song IDs across SQLite, Hive, offline files, and the play outbox after a server re-index using `/id-map`.
+- **Jam**: A live opt-in listening room identified by a 6-character room code where friends share a synchronized playback queue, vote on skip requests, and listen together.
+- **Keyringless fallback**: On Linux systems without a Secret Service keyring daemon, NaviVibe creates an `auth.key` file (`0600` permissions) holding a random 32-byte key and stores credentials in Hive box `auth_v2_nokeyring`.
+- **Leanback**: Android TV's home-screen launcher (`android.intent.category.LEANBACK_LAUNCHER`) and 10-foot D-pad user interface conventions.
+- **ListenBrainz**: An open music scrobbling service supported natively by Navidrome (`/api/listenbrainz/link`) and imported via navi-backend history tools.
+- **LRCLIB**: A public synced-lyrics API (`GET /api/get`) used as the final fallback in NaviVibe's lyrics waterfall.
+- **Microduck**: An optional 3D procedural robot mascot (`lib/widgets/mascot/`, default `false`) displayed in the player that dances to BPM/beat, shows local song facts, and opens a rule-based chat sheet.
+- **Mini player (desktop)**: A compact always-on-top desktop window mode (`Bar` `360x96` or `Cover` `360x360`) on Windows and Linux.
+- **MPRIS**: The standard Linux D-Bus media player interface (`org.mpris.MediaPlayer2`) exposed by `packages/audio_service_mpris` so desktop panels and `playerctl` can read metadata and control playback.
+- **Navidrome**: The self-hosted Subsonic-compatible music server that stores the audio library, manages user accounts, and serves streams and artwork.
+- **Outbox (`PlayOutbox`)**: A Hive-backed durable queue (`play_outbox_v1`) that stores failed scrobbles and `/feedback` events offline and replays them in order when connectivity returns.
+- **Peak Moment**: A user-bookmarked or back-seek-detected `5–90 s` highlight segment (`peakMarks_v1` / `seekLog_v1`) shown on the scrubber and playable via **Highlights** / **Best Moments**.
+- **PlayCache**: The on-disk streaming LRU audio cache (`appSupport/play_cache`, default `500 MB`) storing `.audio` and `.head` files on native platforms (`!kIsWeb`).
+- **PlayTarget (`playOn`)**: A Session Sync setting letting an idle device immediately send new taps (`Play Next`, `Play Album`, etc.) to an active host device instead of interrupting locally.
+- **QueueBridge**: A Linux desktop integration (`lib/features/queue_bridge/`) combining an MPRIS service, a JSON queue/cover state file under `$XDG_RUNTIME_DIR/navivibe/`, and a local D-Bus control object (`com.navivibe.Control`) for external desktop panels or widgets.
+- **Replay / Month / Wrapped**: Progressive listening summaries: **Replay** (`ReplayScreen`) shows yearly/monthly stats; **Your Month** shows monthly stories; **Wrapped** renders an animated ~23-scene year-in-review film (with Android MP4 video export).
+- **ReplayGain**: Audio normalization metadata (`track` or `album` gain/peak) applied during playback to balance volume between loud and quiet recordings (`prefs_v2['replay_gain_mode']`).
+- **Rest (`rotation/rest`)**: Temporarily hiding an overplayed track (`2 weeks`, `1 month`, or `3 months`) from recommendations without permanently blocking it.
+- **SAF (Storage Access Framework)**: Android's permission-scoped tree picker (`com.navivibe/saf`) used to scan user-chosen local music folders without broad storage permissions.
+- **Scrobble**: Reporting a played track (`scrobble.view`) back to Navidrome and the NaviVibe shuffle server (`POST /feedback`).
+- **Session Sync**: The real-time WebSocket service (`proto 4`, `:5501`) connecting devices signed into the same user account for playback handover, remote transport control, and live queue editing.
+- **Shuffle Bag (`ShuffleBag`)**: A local persisted bag (`prefs_v2['shuffleBags']`) used by **Random** shuffle so every song plays once before repeats occur across sessions.
+- **Shuffle server (`navivibe`)**: The Python Flask + Waitress backend service (`:5500`) providing ML/vector recommendations, Flow radio, stats, Replay, lyrics search/translation, recognition, social rooms, and signed proxy access to `tg-fetcher`.
+- **Smart Playlist**: A client-side dynamic playlist (`lib/features/smart_playlists/`) evaluated against Drift SQLite using nested AND/OR rules, mood overrides, and 400-day play counts.
+- **SMTC (System Media Transport Controls)**: Windows' native lock-screen and volume-flyout media overlay, driven via `smtc_windows` (`lib/services/windows_smtc_sink_io.dart`).
+- **Subsonic API**: The REST protocol (`/rest/*.view`, API `1.16.1`) used to talk to Navidrome for browsing, streaming, artwork, starring, playlists, and scrobbling.
+- **tg-fetcher**: An internal-only FastAPI Python service (`127.0.0.1:5510`) that searches Telegram bots/channels, acquires lossless FLAC tracks, tags metadata, moves files into the library folder, and builds daily chart tables. Only the shuffle server calls it via signed HMAC requests.
+- **Transcoding**: On-the-fly server conversion (`raw`, `mp3`, `opus`, `aac`) configured separately for Wi-Fi and cellular networks under **Audio Quality**.
+- **Velopack (`vpk`)**: The Windows installer and delta-update packager used in CI (`Setup.exe` and `.nupkg` artifacts).
+- **Weekly Exploration**: A personal-build weekly batch of 30-second song previews from unowned discoveries where listeners Keep (fetch into library) or Skip tracks.
