@@ -50,7 +50,19 @@ void main() {
     cache = PlayCache(dir: dir, dioFactory: () => Dio()..httpClientAdapter = net);
     await cache.initialize();
   });
-  tearDown(() => dir.delete(recursive: true));
+  tearDown(() async {
+    // The cache can still be writing in the background when a test ends, which
+    // makes the delete fail with "Directory not empty": try again until it is done.
+    for (var i = 0;; i++) {
+      try {
+        await dir.delete(recursive: true);
+        return;
+      } on FileSystemException {
+        if (i == 50) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    }
+  });
 
   test('keeps the first bytes and the song size', () async {
     await cache.prefetchHead('s1', 'orig', url);
