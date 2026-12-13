@@ -95,7 +95,7 @@ design/artwork_board.html
 # Sanitised backend export (no history): see docs/backend/SETUP.md
 /export/
 
-# personal exports (docs/travel-songs-plan.md)
+# personal exports (tool/export_listens.py)
 Timeline.json
 listens.csv
 listens.json

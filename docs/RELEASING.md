@@ -202,7 +202,7 @@ else (a static host or your server) and give them that address with no token.
 
 * Everything in git history, not only the current files. Check for the Navidrome
   **server URL**, usernames/passwords, API keys and personal notes
-  (`api_refernce.md`, screenshots, `graphify-out/`, `.gemini/`) before the first push.
+  (API notes, screenshots, `graphify-out/`, `.gemini/`) before the first push.
   Rewrite or start from a clean repo; deleting a file later does not remove it from history.
 * Anyone can read how the app talks to your server (API behaviour, endpoints,
   auth scheme), so assume the server URL is public and keep the server itself

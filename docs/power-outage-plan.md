@@ -1,7 +1,8 @@
 # Power-outage plan for the NaviVibe server
 
-Status: **plan only, nothing is set up yet.** No code is written for this plan. Where it says "a small script", that is
-configuration for the laptop, not app code, and it waits for the owner's go-ahead.
+Status (13 Dec 2026): **the laptop side is installed** (`tool/server/power-guard-v1`): phone and shell alerts, sleep,
+wake and recovery, tested with a real unplug. **Not built:** the in-app notice, the Download now picker and the
+power-saver mode. A measured drain of about 1 % a minute on battery replaces the estimates below for awake time.
 
 ## Goal
 

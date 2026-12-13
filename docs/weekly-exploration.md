@@ -2,8 +2,7 @@
 
 Each week the app offers about twenty songs the listener does not own, picked from what they play. They hear the first
 30 seconds, then **Keep** (the song is fetched into the library at night) or **Not for me** (gone, not suggested again).
-Songs left alone go after two weeks. Research and the questions this answers: `docs/feature-research-2026-11.md` Part B (R13).
-
+Songs left alone go after two weeks.
 - Server: `tool/server/weekly-exploration-v1/` (needs exportify-v1). Not installed until the user runs `install.sh`.
 - App: `lib/features/weekly_exploration/` (data, logic, ui). Home shelf, the page, Settings › Weekly Exploration.
 - Only accounts that may download see it (same rule as Search Online and Import).

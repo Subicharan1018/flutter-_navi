@@ -5,7 +5,7 @@ All numbers are HR@10 in percent unless stated: how often the song actually play
 
 ## Read this first: errors in my earlier report
 
-`docs/smart-shuffle-research-opus.md` (same day) contained mistakes of mine. They are fixed here, and these numbers replace it.
+An earlier report from the same day (now deleted) contained mistakes of mine. They are fixed here, and these numbers replace it.
 
 | earlier claim | what was wrong | corrected |
 |---|---|---|
