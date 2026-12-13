@@ -80,6 +80,16 @@ android {
     }
 
     buildTypes {
+        // Debug and profile builds are signed with the local debug key, which Android
+        // refuses as an update of the release-signed app (the only fix would be to
+        // uninstall it and lose offline downloads). A different application id lets
+        // them install NEXT TO the real app, with their own data.
+        debug {
+            applicationIdSuffix = ".dev"
+        }
+        maybeCreate("profile").apply {
+            applicationIdSuffix = ".dev"
+        }
         release {
             signingConfig = if (releaseKeystore != null) {
                 signingConfigs.getByName("release")

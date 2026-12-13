@@ -19,7 +19,6 @@ migrate_working_dir/
 *.ipr
 *.iws
 .idea/
-/home/subi/Projects/flutter-_navi/flutter-_navi/*
 # The .vscode folder contains launch configuration and tasks you configure in
 # VS Code which you may wish to be included in version control, so this line
 # is commented out by default.
@@ -75,7 +74,19 @@ flutter-_navi/*
 
 # Diff images Flutter writes when a golden test fails — never commit
 test/goldens/failures/
-test/goldens/failures/
+
+# Scratch output of design and audit tools
+.impeccable/critique/
+.impeccable/mocks/
+.impeccable/questions/
+__pycache__/
+
+# Exports and reports with user names or listening data (the repo is public)
+docs/*.csv
+
+# Other projects cloned inside this folder
+/CleanXiaomiTV/
+/spotlight-tv/
 
 # Generated / large working files: kept on disk, not tracked
 graphify-out/

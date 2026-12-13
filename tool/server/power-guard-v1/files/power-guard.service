@@ -1,0 +1,13 @@
+[Unit]
+Description=Power guard: warn, sleep and wake on a power cut
+After=multi-user.target
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/default/power-guard
+ExecStart=/usr/local/bin/power-guard run
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

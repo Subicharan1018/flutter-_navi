@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# power-guard: when the charger goes, warn, keep serving for a while, then sleep; wake to check; stay up when power returns.
+# Runs as a service (root). Settings: /etc/default/power-guard. See docs/power-outage-plan.md in the NaviVibe repo.
+#
+#   power-guard run        the watch loop (what the service runs)
+#   power-guard status     charger and battery now
+#   power-guard notify T   send T the same way an alert is sent (to test the phone alert)
+
+AC_FILE=${AC_FILE:-/sys/class/power_supply/ACAD/online}
+BAT_FILE=${BAT_FILE:-/sys/class/power_supply/BAT1/capacity}
+ENV_FILE=${ENV_FILE:-/opt/tg-fetcher/.env}     # only NTFY_TOPIC and NTFY_SERVER are read from it
+LOG_FILE=${LOG_FILE:-/var/log/power-guard.log}
+
+GRACE_S=${GRACE_S:-1200}          # keep serving this long after the power goes (20 minutes)
+FLICKER_S=${FLICKER_S:-10}        # a cut shorter than this is ignored
+WAKE_EVERY_S=${WAKE_EVERY_S:-900} # while asleep, wake this often to look for power (15 minutes)
+AWAKE_CHECK_S=${AWAKE_CHECK_S:-30} # how long to stay up after a wake before deciding
+MIN_BATTERY=${MIN_BATTERY:-10}    # below this percent, shut down cleanly instead of dying mid-write
+REMIND_AT_S=${REMIND_AT_S:-"300 600 1080"}
+POLL_S=${POLL_S:-5}
+DRY_RUN=${DRY_RUN:-0}             # 1: say what would happen, never sleep or shut down
+ONCE=${ONCE:-0}                   # 1: stop after one outage (tests)
+
+on_ac() {
+  # Unreadable counts as "power is on": never put the server to sleep on a guess.
+  local v
+  v=$(cat "$AC_FILE" 2>/dev/null) || return 0
+  [ "$v" != "0" ]
+}
+
+battery() { cat "$BAT_FILE" 2>/dev/null || echo "?"; }
+
+log() {
+  local line
+  line="$(date '+%F %T') $*"
+  echo "$line"
+  echo "$line" >> "$LOG_FILE" 2>/dev/null || true
+}
+
+setting() { # <NAME>: its value in ENV_FILE, without printing anything else from the file
+  [ -r "$ENV_FILE" ] || return 0
+  sed -n "s/^$1=//p" "$ENV_FILE" | tail -1 | tr -d "\"'\r"
+}
+
+notify() {
+  local text="$1" topic server
+  log "alert: $text"
+  [ "$DRY_RUN" = 1 ] && return 0
+  command -v wall >/dev/null && echo "NaviVibe server: $text" | wall 2>/dev/null || true
+  topic=$(setting NTFY_TOPIC)
+  server=$(setting NTFY_SERVER)
+  if [ -n "$topic" ]; then
+    curl -fsS -m 10 -H "Title: NaviVibe server power" -H "Tags: electric_plug" \
+      -d "$text" "${server:-https://ntfy.sh}/$topic" >/dev/null 2>&1 || log "the phone alert could not be sent"
+  fi
+}
+
+go_to_sleep() {
+  if [ "$DRY_RUN" = 1 ]; then
+    log "dry run: would sleep for up to $WAKE_EVERY_S s"
+    sleep "${DRY_SLEEP_S:-1}"
+    return 0
+  fi
+  rtcwake -m no -s "$WAKE_EVERY_S" >/dev/null 2>&1 || log "could not set the wake alarm"
+  systemctl suspend || { log "sleep failed"; return 1; }
+  sleep 20   # the script freezes with the machine and carries on here after the wake
+}
+
+shut_down() {
+  notify "Battery at $(battery)%. Shutting down cleanly. It starts again only if the BIOS powers on when the charger returns."
+  if [ "$DRY_RUN" = 1 ]; then
+    log "dry run: would shut down"
+    return 0
+  fi
+  systemctl poweroff
+}
+
+low_battery() {
+  local b
+  b=$(battery)
+  [ "$b" != "?" ] && [ "$b" -le "$MIN_BATTERY" ]
+}
+
+# One outage, from the charger going to it coming back.
+outage() {
+  local began now gone reminders r left slept=0
+  began=$(date +%s)
+  notify "Power cut. The server keeps running for $((GRACE_S / 60)) minutes, then sleeps. Download what you need now. Battery $(battery)%."
+  reminders="$REMIND_AT_S"
+  while :; do
+    on_ac && break
+    low_battery && { shut_down; return 0; }
+    now=$(date +%s)
+    gone=$((now - began))
+    [ "$gone" -ge "$GRACE_S" ] && break
+    for r in $reminders; do
+      if [ "$gone" -ge "$r" ]; then
+        left=$(( (GRACE_S - gone + 59) / 60 ))
+        notify "Still no power. The server sleeps in about $left minute(s)."
+        reminders=$(echo "$reminders" | sed "s/\b$r\b//")
+      fi
+    done
+    sleep "$POLL_S"
+  done
+
+  if ! on_ac; then
+    notify "Server going to sleep now. It checks for power every $((WAKE_EVERY_S / 60)) minutes and comes back by itself."
+    slept=1
+    while ! on_ac; do
+      low_battery && { shut_down; return 0; }
+      go_to_sleep || sleep 60
+      sleep "$AWAKE_CHECK_S"
+      log "awake: charger $(on_ac && echo back || echo 'still off'), battery $(battery)%"
+    done
+  fi
+
+  local minutes=$(( ($(date +%s) - began) / 60 ))
+  if [ "$slept" = 1 ]; then
+    notify "Power is back and the server is awake, after $minutes minute(s). Battery $(battery)%."
+  else
+    notify "Power is back after $minutes minute(s). The server did not sleep."
+  fi
+}
+
+run() {
+  log "watching $AC_FILE (grace ${GRACE_S}s, wake every ${WAKE_EVERY_S}s, dry run $DRY_RUN)"
+  while :; do
+    if ! on_ac; then
+      sleep "$FLICKER_S"
+      if ! on_ac; then
+        outage
+        [ "$ONCE" = 1 ] && return 0
+      fi
+    fi
+    sleep "$POLL_S"
+  done
+}
+
+case "${1:-}" in
+  run) run ;;
+  status) echo "charger: $(on_ac && echo connected || echo disconnected), battery: $(battery)%" ;;
+  notify) notify "${2:-test alert}" ;;
+  *) echo "usage: power-guard run|status|notify <text>" >&2; exit 2 ;;
+esac

@@ -1,0 +1,6 @@
+# Settings for power-guard. After a change: sudo systemctl restart power-guard
+GRACE_S=1200
+WAKE_EVERY_S=900
+FLICKER_S=10
+MIN_BATTERY=10
+DRY_RUN=0
