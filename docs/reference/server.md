@@ -79,6 +79,7 @@ Every package (except `power-guard-v1`, which installs a host root service) foll
 | `hybrid-shadow-v1` | `navivibe` | Nightly LightGBM ranker (`HYBRID_ORDER=off|shadow|on`, `03:54 IST`) + shadow metrics |
 | `play-events-v2` | `navivibe` | Idempotent `/feedback`, `served_id`, local hour weights, weather cache, `DELETE /me/history` |
 | `reshuffle-v1` | `navivibe` | Spread-rank pool sampling (`V3_SAMPLE_POOL=40`, `V3_RESHUFFLE_RANK_SPREAD=0.33`) |
+| `reshuffle-v2` | `navivibe` | Reshuffle drops rejected songs from the listening context and ranks with the session-opening model (`V3_RESHUFFLE_OPENER=1`) |
 | `rotation-v1` | `navivibe` | Song rest intervals, seasonal tags, and `/rotation/back` |
 | `playlist-suggestions-v2` | `navivibe` | Multi-cluster playlist recommendations (`exclude`) |
 | `weekly-exploration-v1` | `tg-fetcher` + `navivibe` | Weekly 30 s preview exploration picks + Keep/Skip endpoints |

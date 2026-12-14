@@ -35,3 +35,7 @@ sudo systemctl restart tg-fetcher navivibe
 Independent of the five above; needs only weekly-exploration-v1 and `fetch_access` (both already installed). Web server only, one restart:
 `scp -r tool/server/preview-feed-v1 subi@100.99.105.51:~/ && cd ~/preview-feed-v1 && bash install.sh --check && bash install.sh && sudo systemctl restart navivibe`
 (`--check` also runs against a scratch copy: 20 package tests + the live server's fetch/security tests.)
+
+## reshuffle-v2 (Reshuffle stops learning from rejected songs)
+Needs reshuffle-v1. Shuffle server only, one restart:
+`scp -r tool/server/reshuffle-v2 subi@<server>:~/ && cd ~/reshuffle-v2 && bash install.sh --check && bash install.sh && sudo systemctl restart navivibe`

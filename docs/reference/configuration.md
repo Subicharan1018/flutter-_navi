@@ -74,6 +74,7 @@ Values live in `/opt/shuffle-server/.env` and `/opt/tg-fetcher/.env` on the serv
 | `HYBRID_FIT_TIMEOUT_S` | `"1800"` | `tool/server/hybrid-shadow-v1/patch.py` | Trainer timeout (s) |
 | `V3_SAMPLE_POOL` | `"40"` | `tool/server/reshuffle-v1/patch_reshuffle.py` | Candidate pool multiplier/size |
 | `V3_RESHUFFLE_RANK_SPREAD` | `"0.33"` | `tool/server/reshuffle-v1/patch_reshuffle.py` | Fraction spread for reshuffles |
+| `V3_RESHUFFLE_OPENER` | `"1"` | `tool/server/reshuffle-v2/patch_reshuffle_v2.py` | `0` ranks a reshuffle with the mid-session model again |
 | `NAVIVIBE_REBUILD_TIMEOUT_S` | `"1800"` | `tool/server/play-events-v2/patch.py` | Post-event user model rebuild timeout |
 | `NAVIVIBE_WEATHER_CACHE` | `/opt/shuffle-server/weather_cache.json` | `tool/server/play-events-v2/files/navivibe/play_events.py` | Weather context JSON cache |
 | `NAVIVIBE_PREVIEW_FEED_DB` | `/opt/shuffle-server/preview_feed.db` | `tool/server/preview-feed-v1/files/navivibe/preview_feed.py` | Preview feed SQLite state |
