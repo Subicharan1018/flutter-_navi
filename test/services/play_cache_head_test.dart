@@ -101,8 +101,9 @@ void main() {
     }
     expect(listEquals(out.takeBytes(), net.data), isTrue, reason: 'head then rest, byte for byte');
     expect(net.requests, ['bytes=${PlayCache.headBytes}-'], reason: 'one request, for the rest');
-    // The download carries on until the song is on disk.
-    for (var i = 0; i < 250 && await cache.completeFile('s1', 'orig') == null; i++) {
+    // The download carries on until the song is on disk. The stand-in is removed
+    // just after the whole file appears, so wait for both.
+    for (var i = 0; i < 250 && (await cache.completeFile('s1', 'orig') == null || cache.headSync('s1', 'orig') != null); i++) {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
     expect(await cache.completeFile('s1', 'orig'), isNotNull);

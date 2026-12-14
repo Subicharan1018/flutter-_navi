@@ -2,9 +2,11 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
+import '../../../../core/motion.dart';
 import '../../../../core/theme.dart';
 import 'brain_mesh.dart';
 import 'taste_math.dart';
@@ -13,12 +15,17 @@ import 'taste_math.dart';
 /// rendered in pure monochrome white on black, with normal-shaded gyri/sulci
 /// cortical folds, ~5,000 gossamer filaments, curved white-matter tracts, and
 /// cascading white firing neuron clusters.
+///
+/// To spare the battery it moves for [awakeFor] after it comes into view or is
+/// touched, then holds still; it also stops when scrolled off screen.
 class BrainField extends StatefulWidget {
   final List<TastePoint> points;
   final double? dial;
   final String? selectedId;
   final ValueChanged<String?> onSelect;
   final double height;
+
+  static const Duration awakeFor = Duration(seconds: 6);
 
   const BrainField({
     super.key,
@@ -48,6 +55,16 @@ class _BrainFieldState extends State<BrainField> with SingleTickerProviderStateM
   Duration _last = Duration.zero;
   bool _reduce = false;
 
+  /// Seconds of movement left before it rests.
+  double _awake = 0;
+
+  /// Whether it has moved since it last came into view.
+  bool _seen = false;
+  ScrollPosition? _scroll;
+
+  /// About 30 frames a second is plenty for this motion, at half the cost.
+  static const Duration _frame = Duration(milliseconds: 33);
+
   @override
   void initState() {
     super.initState();
@@ -57,13 +74,19 @@ class _BrainFieldState extends State<BrainField> with SingleTickerProviderStateM
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _reduce = MediaQuery.disableAnimationsOf(context);
+    final scroll = Scrollable.maybeOf(context)?.position;
+    if (scroll != _scroll) {
+      _scroll?.isScrollingNotifier.removeListener(_onScroll);
+      _scroll = scroll;
+      _scroll?.isScrollingNotifier.addListener(_onScroll);
+    }
+    // The app's Motion setting, which includes "reduce motion".
+    _reduce = !context.motionFull;
     if (_reduce) {
       _ticker.stop();
       _repaint.value++;
-    } else if (!_ticker.isActive) {
-      _last = Duration.zero;
-      _ticker.start();
+    } else {
+      _wake();
     }
   }
 
@@ -75,11 +98,48 @@ class _BrainFieldState extends State<BrainField> with SingleTickerProviderStateM
       final n = _songNode[widget.selectedId!];
       if (n != null) _sim.triggerNeuron(n, strength: 1.0);
     }
-    if (_reduce) _repaint.value++;
+    if (_reduce) {
+      _repaint.value++;
+    } else if (widget.selectedId != old.selectedId ||
+        widget.dial != old.dial ||
+        !listEquals([for (final p in widget.points) p.id], [for (final p in old.points) p.id])) {
+      _wake();
+    }
+  }
+
+  /// Moves for another [BrainField.awakeFor].
+  void _wake() {
+    if (_reduce) return;
+    _awake = BrainField.awakeFor.inMilliseconds / 1000;
+    if (!_ticker.isActive) {
+      _last = Duration.zero;
+      _ticker.start();
+    }
+  }
+
+  bool get _onScreen {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return true;
+    final view = View.maybeOf(context);
+    if (view == null) return true;
+    final screen = view.physicalSize / view.devicePixelRatio;
+    final top = box.localToGlobal(Offset.zero).dy;
+    return top < screen.height && top + box.size.height > 0;
+  }
+
+  /// Wakes when a scroll brings it into view.
+  void _onScroll() {
+    if (!mounted || (_scroll?.isScrollingNotifier.value ?? true)) return;
+    if (!_onScreen) {
+      _seen = false;
+    } else if (!_seen) {
+      _wake();
+    }
   }
 
   @override
   void dispose() {
+    _scroll?.isScrollingNotifier.removeListener(_onScroll);
     _ticker.dispose();
     _repaint.dispose();
     super.dispose();
@@ -121,19 +181,29 @@ class _BrainFieldState extends State<BrainField> with SingleTickerProviderStateM
   }
 
   void _tick(Duration elapsed) {
+    if (elapsed - _last < _frame) return;
     final dt = ((elapsed - _last).inMicroseconds / 1e6).clamp(0.0, 0.05);
     _last = elapsed;
+    if (!_onScreen) {
+      _seen = false;
+      _ticker.stop();
+      return;
+    }
+    _seen = true;
     if (!_dragging) {
       _yaw += dt * 0.13 + _yawVelocity * dt;
       _yawVelocity *= math.exp(-dt * 4.5);
+      _awake -= dt;
     }
     _sim.step(dt, activity: _activityLevel);
     _repaint.value++;
+    if (_awake <= 0) _ticker.stop();
   }
 
   void _onPanStart(DragStartDetails d) {
     _dragging = true;
     _yawVelocity = 0;
+    _wake();
   }
 
   void _onPanUpdate(DragUpdateDetails d) {
@@ -142,13 +212,17 @@ class _BrainFieldState extends State<BrainField> with SingleTickerProviderStateM
       _pitch = (_pitch + d.delta.dy * 0.008).clamp(-0.75, 0.75);
       _yawVelocity = d.delta.dx * 0.6;
     });
+    // Also turns when Motion is reduced and nothing is ticking.
+    _repaint.value++;
   }
 
   void _onPanEnd(DragEndDetails d) {
     _dragging = false;
+    _wake();
   }
 
   void _onTapUp(TapUpDetails d, Size size) {
+    _wake();
     String? bestSong;
     var bestDist = 30.0;
     for (final entry in _songScreenPos.entries) {

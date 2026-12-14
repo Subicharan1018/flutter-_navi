@@ -25,6 +25,26 @@ void main() {
     await tester.tapAt(tester.getCenter(find.byType(BrainField)));
   });
 
+  testWidgets('it rests after a few seconds and wakes when touched', (tester) async {
+    final pts = [for (var i = 0; i < 8; i++) _p('$i', score: i / 8, energy: i / 8, valence: i / 8)];
+    await tester.pumpWidget(_host(BrainField(points: pts, dial: null, selectedId: null, onSelect: (_) {})));
+    Future<void> run(int seconds) async {
+      for (var i = 0; i < seconds * 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await run(1);
+    expect(tester.hasRunningAnimations, isTrue);
+    // Each frame counts for at most 50 ms, so 100 ms test frames take twice as long.
+    await run(14);
+    expect(tester.hasRunningAnimations, isFalse, reason: 'resting, so it costs no battery');
+    await tester.drag(find.byType(BrainField), const Offset(60, 0));
+    await tester.pump();
+    expect(tester.hasRunningAnimations, isTrue);
+    await tester.pumpWidget(_host(const SizedBox()));
+  });
+
   testWidgets('brain field animates firing pulses and disposes cleanly', (tester) async {
     final pts = [for (var i = 0; i < 8; i++) _p('$i', score: i / 8, energy: i / 8, valence: i / 8)];
     await tester.pumpWidget(_host(BrainField(points: pts, dial: 0.7, selectedId: '1', onSelect: (_) {})));
