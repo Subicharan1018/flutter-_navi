@@ -2,7 +2,6 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navivibe/core/theme.dart';
 import 'package:navivibe/features/ai_shuffle/ui/widgets/energy_dial.dart';
-import 'package:navivibe/features/ai_shuffle/ui/widgets/taste_field.dart';
 import 'package:navivibe/features/ai_shuffle/ui/widgets/taste_math.dart';
 import 'package:navivibe/models/song.dart';
 
@@ -21,32 +20,6 @@ Widget _host(Widget child, {bool reduce = false}) => MediaQuery(
     );
 
 void main() {
-  group('radii', () {
-    test('a closer fit sits nearer the centre', () {
-      final r = tasteRadii([_p('a', score: .9), _p('b', score: .5), _p('c', score: .1)]);
-      expect(r['a']! < r['b']!, isTrue);
-      expect(r['b']! < r['c']!, isTrue);
-      expect(r['a']!, greaterThanOrEqualTo(tasteInner));
-      expect(r['c']!, lessThanOrEqualTo(tasteOuter));
-    });
-
-    test('equal scores fall back to list order, best first', () {
-      final r = tasteRadii([_p('a'), _p('b'), _p('c')]);
-      expect(r['a']! < r['c']!, isTrue);
-    });
-
-    test('with the dial, distance is distance from that energy', () {
-      final r = tasteRadii([_p('calm', energy: .1), _p('lively', energy: .9)], dial: .9);
-      expect(r['lively']! < r['calm']!, isTrue);
-    });
-
-    test('angles are deterministic and within a turn', () {
-      final a = tasteAngle(_p('a', valence: .3), 2);
-      expect(a, tasteAngle(_p('a', valence: .3), 2));
-      expect(a.abs(), lessThanOrEqualTo(3.2));
-    });
-  });
-
   group('energy', () {
     test('no spread, no dial', () {
       expect(hasEnergySpread([_p('a', energy: 0), _p('b', energy: 0), _p('c', energy: 0)]), isFalse);
@@ -86,25 +59,6 @@ void main() {
       expect(find.bySemanticsLabel('Energy'), findsOneWidget);
       expect(find.text('Reset'), findsOneWidget);
       h.dispose();
-    });
-
-    testWidgets('field draws under reduced motion without a running ticker, and selects on tap', (tester) async {
-      String? sel = 'unset';
-      final pts = [for (var i = 0; i < 5; i++) _p('$i', score: i / 5, valence: i / 5)];
-      await tester.pumpWidget(_host(reduce: true, TasteField(points: pts, dial: null, selectedId: null, onSelect: (id) => sel = id)));
-      await tester.pump();
-      // Reduced motion: nothing keeps asking for frames.
-      expect(tester.hasRunningAnimations, isFalse);
-      expect(find.byType(TasteField), findsOneWidget);
-      await tester.tapAt(tester.getCenter(find.byType(TasteField)));
-      expect(sel, anyOf(isNull, isA<String>()));
-    });
-
-    testWidgets('field animates, then is disposed cleanly', (tester) async {
-      final pts = [for (var i = 0; i < 5; i++) _p('$i', score: i / 5)];
-      await tester.pumpWidget(_host(TasteField(points: pts, dial: null, selectedId: null, onSelect: (_) {})));
-      await tester.pump(const Duration(milliseconds: 700));
-      await tester.pumpWidget(_host(const SizedBox()));
     });
   });
 }

@@ -44,10 +44,6 @@ class TastePoint {
       );
 }
 
-/// Inner ring (the moment itself) and outer edge, as fractions of the radius.
-const double tasteInner = 0.16;
-const double tasteOuter = 0.96;
-
 /// True when the picks differ enough in energy for a dial to mean something
 /// (a server that sends no audio features gives every song 0).
 bool hasEnergySpread(Iterable<TastePoint> points) {
@@ -64,42 +60,6 @@ bool hasEnergySpread(Iterable<TastePoint> points) {
 double meanEnergy(Iterable<TastePoint> points) {
   if (points.isEmpty) return 0.5;
   return points.fold<double>(0, (a, p) => a + p.energy) / points.length;
-}
-
-/// Radius (0..1 of the field) for each point. With no dial: distance is how
-/// poorly the song fits this moment, spread across the field. With the dial:
-/// distance is how far the song's energy is from the dial.
-Map<String, double> tasteRadii(List<TastePoint> points, {double? dial}) {
-  final out = <String, double>{};
-  if (points.isEmpty) return out;
-  if (dial != null) {
-    for (final p in points) {
-      final d = ((p.energy - dial).abs() / 0.6).clamp(0.0, 1.0);
-      out[p.id] = tasteInner + (tasteOuter - tasteInner) * d;
-    }
-    return out;
-  }
-  var lo = double.infinity, hi = -double.infinity;
-  for (final p in points) {
-    lo = math.min(lo, p.score);
-    hi = math.max(hi, p.score);
-  }
-  final span = hi - lo;
-  for (var i = 0; i < points.length; i++) {
-    final p = points[i];
-    // Equal scores (or none): fall back to list order, best first.
-    final closeness = span < 0.01 ? 1 - i / math.max(1, points.length - 1) * 0.6 : (p.score - lo) / span;
-    out[p.id] = tasteInner + (tasteOuter - tasteInner) * (1 - closeness).clamp(0.0, 1.0) * 0.92;
-  }
-  return out;
-}
-
-/// Where a point sits around the centre, in radians. Brighter songs (valence)
-/// sweep clockwise from the left; a golden-ratio nudge keeps neighbours from
-/// stacking. Deterministic: the same mix always draws the same field.
-double tasteAngle(TastePoint p, int index) {
-  final spread = (index * 0.6180339887) % 1.0;
-  return (p.valence * 0.7 + spread * 0.3) * 2 * math.pi - math.pi;
 }
 
 /// The mix re-ordered toward [dial] (0 calm … 1 lively): the songs whose energy

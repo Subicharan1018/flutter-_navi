@@ -4,12 +4,13 @@ import '../../../../core/theme.dart';
 import '../../../../utils/platform_utils.dart';
 import '../../../../widgets/art/navi_icons.dart';
 import '../../../../widgets/ui/media.dart';
+import 'brain_field.dart';
 import 'energy_dial.dart';
-import 'taste_field.dart';
 import 'taste_math.dart';
 
-/// "Why these songs": the taste field and the energy dial together. Tap a dot
-/// to see the song; drag the dial to reshape the mix around an energy.
+/// "Why these songs": the brain of picks and the energy dial together. Tap a
+/// song's neuron to see the song; drag the dial to reshape the mix around an
+/// energy.
 class TasteStudio extends StatefulWidget {
   final List<TastePoint> points;
 
@@ -53,12 +54,12 @@ class _TasteStudioState extends State<TasteStudio> {
     final field = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TasteField(
+        BrainField(
           points: widget.points,
           dial: widget.dial,
           selectedId: _selected,
           onSelect: (id) => setState(() => _selected = id),
-          height: desk ? 300 : 260,
+          height: desk ? 320 : 280,
         ),
         // Reserved height so a tap never moves the page.
         SizedBox(
@@ -66,10 +67,10 @@ class _TasteStudioState extends State<TasteStudio> {
           child: picked == null
               ? Center(
                   child: Text(
-                    // What the picture means, in one line: each dot is a song.
+                    // What the picture is for, in one line.
                     widget.dial == null
-                        ? 'Each dot is a song. Nearer the centre fits this moment better; sadder to the left, happier to the right.'
-                        : 'Each dot is a song. Nearer the centre is closer to that energy.',
+                        ? 'Drag to orbit the 3D brain. Tap a firing neuron to inspect its song.'
+                        : 'Firing activity tuned to that energy. Drag to orbit or tap a neuron.',
                     style: t.footnote,
                     textAlign: TextAlign.center,
                   ),

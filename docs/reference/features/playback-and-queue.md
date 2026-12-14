@@ -85,7 +85,7 @@ Long-press Shuffle or Smart Reshuffle in `QueuePane` (or configure under **Setti
 
 ### What it does
 - **Smart Shuffle (`AiShuffleScreen`):** Fetches personalized `Familiar`, `Discover`, and `Reshuffle` mixes from the NaviVibe Shuffle Server (`POST /next`), displaying context (`MomentLine`, `Closeness`, `SessionStarter`, `pickWhy`). Shows `SmartShuffleLoginScreen` if Shuffle Server authentication fails on native builds. Switch between **Shuffle Up Next**, **Smart Reshuffle**, and quick shuffle styles from `_ShuffleModeSheet` (long-press Shuffle/Smart Reshuffle in `QueuePane`).
-- **Describe a Mix & `TasteStudio`:** Lets listeners type a natural-language prompt (`POST /intent`, `40 s` timeout -> `POST /next`) or adjust the interactive orbital valence/energy plot (`TasteField`) and Calm–Lively `EnergyDial` locally.
+- **Describe a Mix & `TasteStudio`:** Lets listeners type a natural-language prompt (`POST /intent`, `40 s` timeout -> `POST /next`) or use the 3D brain (`BrainField`: drag to rotate, tap a song's neuron to see the song) and the Calm–Lively `EnergyDial` locally.
 - **Flow endless radio (`FlowSection`, `FlowPill`):** Continuously appends `8`-track mood-matched mixes whenever `upNext <= 3` (retries up to `4` times on `21 s` backoff). Listeners pick `Any mood` or a mood chip via `FlowPill` / `FlowMoodButtons`, exclude mismatches via **Not this mood**, and admins can assign up to 2 canonical moods per song (`MoodPicker` -> `PUT /moods/songs/<id>`).
 - **Flow languages (`FlowLanguagesScreen`):** Syncs preferred languages and **Try new languages** to `/flow/prefs` across devices with optimistic rollback on error.
 - **Discovery, Weekly Mix, Rotation & Taste exclusions:**
