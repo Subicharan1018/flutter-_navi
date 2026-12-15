@@ -6,8 +6,8 @@ resized). It installs as a PWA on Android Chrome. It is hosted on subiserver,
 next to Navidrome and the NaviVibe services, behind the Cloudflare Tunnel that
 already runs there.
 
-Every step on this page is yours to run. Nothing was changed on the server or in
-Cloudflare while building this; the server was only read (over Tailscale SSH).
+This page is the **one-time setup**. To publish a new version of the web app, see
+[Pushing and deploying](reference/pushing-and-deploying.md#put-the-web-app-live).
 
 ## What you end up with
 

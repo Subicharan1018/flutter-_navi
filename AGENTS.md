@@ -2,6 +2,12 @@
 
 Read this before reading code or editing anything in NaviVibe.
 
+## Shared log (all agents)
+
+Claude, Codex and Antigravity all work in this repo. Before you start, read the newest entries in
+[docs/agents/HANDOFF.md](docs/agents/HANDOFF.md). When you finish, add an entry there, so the next agent knows
+what changed, what was verified and what is still open. Antigravity also reads [GEMINI.md](GEMINI.md), which points here.
+
 ## Do
 
 - Check current code as the single source of truth; old notes under `docs/` and `.claude/skills/` may be stale.
@@ -48,6 +54,7 @@ For Python tooling or `tool/server/` changes, run standalone tests with `pytest`
 - **Task scoping checklist:** [docs/reference/task-template.md](docs/reference/task-template.md)
 - **Architecture & audio/storage flows:** [docs/reference/architecture.md](docs/reference/architecture.md)
 - **Testing & known baseline failures:** [docs/reference/testing.md](docs/reference/testing.md)
+- **Pushing, CI/CD & web deploy:** [docs/reference/pushing-and-deploying.md](docs/reference/pushing-and-deploying.md)
 - **Server add-on packages & host ops:** [docs/reference/server.md](docs/reference/server.md) and [docs/reference/operations.md](docs/reference/operations.md)
 - **Build flags & server env vars:** [docs/reference/configuration.md](docs/reference/configuration.md)
 - **Complete feature index:** [docs/reference/feature-inventory.md](docs/reference/feature-inventory.md)

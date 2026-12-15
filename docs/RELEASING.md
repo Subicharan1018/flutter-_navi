@@ -1,8 +1,7 @@
 # Releasing NaviVibe
 
-One page: how a push becomes a release, how phones update, what you must set up.
-Nothing in this repo publishes anything by itself. Until you create a GitHub
-repository and push, none of this runs.
+How a push becomes a release, how phones update, what you must set up. For the
+day-to-day steps see [Pushing and deploying](reference/pushing-and-deploying.md).
 
 ## How a push becomes a release
 
@@ -26,9 +25,9 @@ git push origin <any branch>
     It never becomes "latest". The app only offers it when you switch on
     **Settings → About → Updates → Include pre-releases (beta)** (off by default).
 * **Skip a release:** put `[skip release]` in the head commit message. CI still runs.
-* Rapid pushes to one branch: the newest cancels the older runs (concurrency group per
-  branch), so only the last push is published. A run cancelled while it uploads can
-  leave nothing or a half-made release; delete it on GitHub and push again.
+* Rapid pushes: on `main` a newer push waits its turn and never cancels a running
+  release. On other branches the newest push cancels the older runs; one cancelled
+  while it uploads can leave a half-made release, so delete it on GitHub.
 * **Clean-up:** a `cleanup` job at the end of `release.yml` runs once per release, only
   after it was published (a push-triggered run that is skipped or cancelled never
   cleans). `cleanup-prereleases.yml` is a daily safety net plus a manual button
