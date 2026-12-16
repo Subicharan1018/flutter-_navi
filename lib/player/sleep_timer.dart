@@ -128,6 +128,32 @@ class _SleepTimerSheet extends ConsumerWidget {
     final rem = st.remaining(DateTime.now());
     final n = ref.read(sleepTimerProvider.notifier);
     void done() => Navigator.of(context).pop();
+    final presets = <Widget>[
+      for (final m in const [5, 15, 30, 45, 60, 90])
+        ListTile(
+          title: Text(m < 60 ? '$m minutes' : (m == 60 ? '1 hour' : '1 hour 30 minutes')),
+          onTap: () {
+            n.setMinutes(m);
+            done();
+          },
+        ),
+      ListTile(
+        title: const Text('End of this song'),
+        trailing: st.endOfSong ? NaviIcon(NaviGlyph.check, color: t.accent) : null,
+        onTap: () {
+          n.setEndOfSong();
+          done();
+        },
+      ),
+      if (st.active)
+        ListTile(
+          title: Text('Turn off timer', style: TextStyle(color: t.danger)),
+          onTap: () {
+            n.cancel();
+            done();
+          },
+        ),
+    ];
     return SafeArea(
       top: false,
       child: Column(
@@ -138,41 +164,27 @@ class _SleepTimerSheet extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
             child: Text('Stop playing in', style: naviText(20, FontWeight.w700, t.textPrimary)),
           ),
+          // Desktop: the dial sits left of the presets, so the sheet still
+          // fits a 1000 px tall window. The presets stay the standard control.
           if (desktopInstruments)
-          Center(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: EclipseDial(
-                minutes: rem == null ? 30 : rem.inMinutes.clamp(5, 90),
-                remainingFraction: rem == null ? 1.0 : (rem.inMinutes / 90.0).clamp(0.05, 1.0),
-                onChanged: (m) => n.setMinutes(m),
-              ),
-            ),
-          ),
-          for (final m in const [5, 15, 30, 45, 60, 90])
-            ListTile(
-              title: Text(m < 60 ? '$m minutes' : (m == 60 ? '1 hour' : '1 hour 30 minutes')),
-              onTap: () {
-                n.setMinutes(m);
-                done();
-              },
-            ),
-          ListTile(
-            title: const Text('End of this song'),
-            trailing: st.endOfSong ? NaviIcon(NaviGlyph.check, color: t.accent) : null,
-            onTap: () {
-              n.setEndOfSong();
-              done();
-            },
-          ),
-          if (st.active)
-            ListTile(
-              title: Text('Turn off timer', style: TextStyle(color: t.danger)),
-              onTap: () {
-                n.cancel();
-                done();
-              },
-            ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 8, 8, 8),
+                  child: EclipseDial(
+                    // The minutes still to go, rounded up; null while no timer runs.
+                    minutes: rem == null ? null : ((rem.inSeconds + 59) ~/ 60).clamp(1, 90),
+                    remainingFraction: rem == null ? 1.0 : (rem.inSeconds / (90 * 60)).clamp(0.0, 1.0),
+                    idleText: st.endOfSong ? 'End of song' : 'Off',
+                    onChanged: n.setMinutes,
+                  ),
+                ),
+                Expanded(child: Column(mainAxisSize: MainAxisSize.min, children: presets)),
+              ],
+            )
+          else
+            ...presets,
           const SizedBox(height: 8),
         ],
       ),

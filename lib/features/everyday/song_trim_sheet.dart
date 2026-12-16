@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/desktop_instruments.dart' show desktopOnlyInstruments;
 import '../../core/theme.dart';
 import '../../models/song.dart';
+import '../../player/playback_tuning_tiles.dart' show fallbackSlider;
 import '../../providers/player_provider.dart';
 import '../../utils/format.dart';
 import '../../widgets/desktop_dialogs.dart';
@@ -86,16 +87,18 @@ class _SongTrimSheetState extends ConsumerState<SongTrimSheet> {
             ),
             const SizedBox(height: Space.md),
           ],
-          RangeSlider(
-            values: RangeValues(
-              _start.clamp(0, _dur.toDouble()),
-              _end.clamp(0, _dur.toDouble()),
+          fallbackSlider(
+            RangeSlider(
+              values: RangeValues(
+                _start.clamp(0, _dur.toDouble()),
+                _end.clamp(0, _dur.toDouble()),
+              ),
+              max: _dur.toDouble(),
+              onChanged: (v) => setState(() {
+                _start = v.start;
+                _end = v.end;
+              }),
             ),
-            max: _dur.toDouble(),
-            onChanged: (v) => setState(() {
-              _start = v.start;
-              _end = v.end;
-            }),
           ),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,

@@ -5,7 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/theme.dart';
+import 'instrument_adjust.dart';
 import 'instrument_canvas.dart';
+
+String _trim(double v) =>
+    v.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
+
+/// The speed in words for a screen reader: "Normal speed", "1.25 times".
+String speedWords(double v) => (v - 1.0).abs() < 0.001 ? 'Normal speed' : '${_trim(v)} times';
 
 /// Stroboscopic turntable flywheel for playback speed (`0.5×..2.0×`).
 ///
@@ -110,6 +117,12 @@ class _StrobeFlywheelState extends State<StrobeFlywheel> with SingleTickerProvid
     _lastAngle = a;
   }
 
+  /// Keyboard steps click at the same detents as a drag.
+  void _keyChanged(double v) {
+    if (_detents.any((d) => (v - d).abs() < 0.001)) HapticFeedback.selectionClick();
+    widget.onChanged(v);
+  }
+
   @override
   void dispose() {
     _clock.dispose();
@@ -120,9 +133,15 @@ class _StrobeFlywheelState extends State<StrobeFlywheel> with SingleTickerProvid
   Widget build(BuildContext context) {
     if (!desktopInstruments) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
-    return instrumentSemantics(
-      label: 'Playback speed dial',
-      value: '${widget.speed.toStringAsFixed(2)} times playback speed',
+    return InstrumentAdjust(
+      label: 'Playback speed',
+      value: widget.speed,
+      min: 0.5,
+      max: 2.0,
+      step: 0.05,
+      valueText: speedWords,
+      onChanged: _keyChanged,
+      radius: widget.size / 2,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onPanStart: (d) => _onPanStart(d, Size.square(widget.size)),
@@ -145,7 +164,7 @@ class _StrobeFlywheelState extends State<StrobeFlywheel> with SingleTickerProvid
               ),
               child: Center(
                 child: Text(
-                  '${widget.speed.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '')}×',
+                  '${_trim(widget.speed)}×',
                   style: t.title3.copyWith(
                     color: t.textPrimary,
                     fontWeight: FontWeight.w700,

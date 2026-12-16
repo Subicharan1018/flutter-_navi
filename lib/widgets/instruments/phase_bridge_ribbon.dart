@@ -5,13 +5,24 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/theme.dart';
+import '../../utils/format.dart';
+import 'instrument_adjust.dart';
 import 'instrument_canvas.dart';
 
-/// Monochrome topographic tension ribbon for:
-/// 1) **Trim mode**: replaces a plain `RangeSlider` with an etched waveform
-///    ribbon, optional `hotspotRatios` replay peaks, and magnetic-tape cut shears.
-/// 2) **Crossfade mode**: renders two overlapping equal-power sine waves
-///    (`sin(t * pi / 2)`) whose overlap zone expands/contracts with `crossfadeSeconds`.
+/// The crossfade length in words: "Off, songs play gapless", "4 seconds".
+String crossfadeWords(int seconds) =>
+    seconds <= 0 ? 'Off, songs play gapless' : (seconds == 1 ? '1 second' : '$seconds seconds');
+
+/// Monochrome tension ribbon for:
+/// 1) **Trim mode**: an etched ribbon with two cut shears, optional
+///    `hotspotRatios` replay peaks, and a 5 s minimum between the cuts. Each
+///    shear is its own keyboard stop ("Trim start", "Trim end").
+/// 2) **Crossfade mode**: two overlapping equal-power curves
+///    (`sin(t * pi / 2)`) whose overlap zone grows with `crossfadeSeconds`,
+///    with "Crossfade · N seconds" written above it.
+///
+/// There is no waveform data for a song, so the filaments are drawn at one
+/// even height: the ribbon shows the range, never a made-up loudness shape.
 class PhaseBridgeRibbon extends StatefulWidget {
   final String seed;
   final int durationSeconds;
@@ -58,6 +69,8 @@ class PhaseBridgeRibbon extends StatefulWidget {
 
 enum _DragTarget { start, end, crossfade }
 
+const double _minSpan = 5;
+
 class _PhaseBridgeRibbonState extends State<PhaseBridgeRibbon> {
   static const int _bars = 128;
   late Float32List _envA;
@@ -77,22 +90,9 @@ class _PhaseBridgeRibbonState extends State<PhaseBridgeRibbon> {
   }
 
   void _buildEnvelopes() {
-    _envA = Float32List(_bars);
-    _envB = Float32List(_bars);
-    var hA = 17;
-    for (final u in widget.seed.codeUnits) {
-      hA = (hA * 131 + u) & 0x7fffffff;
-    }
-    var hB = hA ^ 0x5bd1e995;
-    for (var i = 0; i < _bars; i++) {
-      final t = i / (_bars - 1);
-      final nA = hash01(hA ^ (i * 2654435761));
-      final nB = hash01(hB ^ (i * 2246822519));
-      final macroA = 0.45 + 0.35 * math.sin(t * math.pi * 3.1 + 0.4) + 0.2 * math.sin(t * math.pi);
-      final macroB = 0.45 + 0.35 * math.cos(t * math.pi * 2.7 + 1.1) + 0.2 * math.sin(t * math.pi);
-      _envA[i] = (0.20 + 0.80 * nA) * macroA.clamp(0.18, 1.0);
-      _envB[i] = (0.20 + 0.80 * nB) * macroB.clamp(0.18, 1.0);
-    }
+    // Flat on purpose (see the class doc): no data, no invented shape.
+    _envA = Float32List(_bars)..fillRange(0, _bars, 0.5);
+    _envB = Float32List(_bars)..fillRange(0, _bars, 0.5);
   }
 
   void _beginDrag(Offset local, double width) {
@@ -122,60 +122,125 @@ class _PhaseBridgeRibbonState extends State<PhaseBridgeRibbon> {
     final dur = widget.durationSeconds.toDouble();
     if (dur <= 0 || widget.onChanged == null) return;
     final sec = (local.dx / width).clamp(0.0, 1.0) * dur;
-    const minSpan = 5.0;
     if (_dragging == _DragTarget.start) {
-      final next = sec.clamp(0.0, math.max(0.0, widget.endSeconds - minSpan)).toDouble();
+      final next = sec.clamp(0.0, math.max(0.0, widget.endSeconds - _minSpan)).toDouble();
       widget.onChanged!(next, widget.endSeconds);
     } else if (_dragging == _DragTarget.end) {
-      final next = sec.clamp(math.min(dur, widget.startSeconds + minSpan), dur).toDouble();
+      final next = sec.clamp(math.min(dur, widget.startSeconds + _minSpan), dur).toDouble();
       widget.onChanged!(widget.startSeconds, next);
     }
+  }
+
+  Widget _canvas(AppThemeTokens t, double width) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (d) => _beginDrag(d.localPosition, width),
+        onHorizontalDragStart: (d) => _beginDrag(d.localPosition, width),
+        onHorizontalDragUpdate: (d) => _updateDrag(d.localPosition, width),
+        onHorizontalDragEnd: (_) => setState(() => _dragging = null),
+        onHorizontalDragCancel: () => setState(() => _dragging = null),
+        child: RepaintBoundary(
+          child: SizedBox(
+            height: widget.height,
+            width: width,
+            child: CustomPaint(
+              painter: _PhaseRibbonPainter(
+                envA: _envA,
+                envB: _envB,
+                duration: widget.durationSeconds.toDouble(),
+                start: widget.startSeconds,
+                end: widget.endSeconds,
+                hotspotRatios: widget.hotspotRatios,
+                crossfadeSeconds: widget.crossfadeSeconds,
+                ink: t.accent,
+                dim: t.textMuted,
+                ground: t.bgBase,
+              ),
+            ),
+          ),
+        ),
+      );
+
+  Widget _crossfade(AppThemeTokens t) {
+    final sec = widget.crossfadeSeconds!;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ExcludeSemantics(
+          child: Text(
+            'Crossfade · ${crossfadeWords(sec)}',
+            style: t.footnote.copyWith(color: t.textPrimary, fontFeatures: const [FontFeature.tabularFigures()]),
+          ),
+        ),
+        const SizedBox(height: Space.xs),
+        LayoutBuilder(
+          builder: (context, box) => InstrumentAdjust(
+            label: 'Crossfade',
+            value: sec.toDouble(),
+            min: 0,
+            max: 12,
+            step: 1,
+            valueText: (v) => crossfadeWords(v.round()),
+            onChanged: (v) => widget.onCrossfadeChanged?.call(v.round()),
+            child: _canvas(t, box.maxWidth),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _trim(AppThemeTokens t) {
+    final dur = widget.durationSeconds.toDouble();
+    final start = widget.startSeconds;
+    final end = widget.endSeconds;
+    final onChanged = widget.onChanged;
+    String time(double v) => formatTrackDuration(v.round());
+    return LayoutBuilder(
+      builder: (context, box) {
+        final width = box.maxWidth;
+        double x(double sec) => dur > 0 ? (sec / dur).clamp(0.0, 1.0) * width : 0;
+        // A 32 px keyboard stop centred on each shear; pointer events fall
+        // through to the ribbon underneath.
+        Widget handle(String label, double sec, double min, double max, void Function(double) set) => Positioned(
+              left: x(sec) - 16,
+              top: 0,
+              bottom: 0,
+              width: 32,
+              child: InstrumentAdjust(
+                label: label,
+                value: sec,
+                min: min,
+                max: math.max(min, max),
+                step: 1,
+                valueText: time,
+                onChanged: set,
+                radius: Radii.thumb,
+                child: const SizedBox.expand(),
+              ),
+            );
+        return SizedBox(
+          height: widget.height,
+          width: width,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              ExcludeSemantics(child: _canvas(t, width)),
+              if (onChanged != null && dur > 0) ...[
+                handle('Trim start', start, 0, end - _minSpan, (v) => onChanged(v, end)),
+                handle('Trim end', end, start + _minSpan, dur, (v) => onChanged(start, v)),
+              ],
+            ],
+          ),
+        );
+      },
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     if (!desktopInstruments) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
-    final isCrossfade = widget.crossfadeSeconds != null;
-    return instrumentSemantics(
-      label: isCrossfade ? 'Crossfade transition curve' : 'Song trim range waveform',
-      value: isCrossfade
-          ? '${widget.crossfadeSeconds} seconds crossfade'
-          : 'From ${widget.startSeconds.toStringAsFixed(1)} to ${widget.endSeconds.toStringAsFixed(1)} seconds of ${widget.durationSeconds} seconds',
-      child: LayoutBuilder(
-        builder: (context, box) {
-          final width = box.maxWidth;
-          return GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTapDown: (d) => _beginDrag(d.localPosition, width),
-            onHorizontalDragStart: (d) => _beginDrag(d.localPosition, width),
-            onHorizontalDragUpdate: (d) => _updateDrag(d.localPosition, width),
-            onHorizontalDragEnd: (_) => setState(() => _dragging = null),
-            onHorizontalDragCancel: () => setState(() => _dragging = null),
-            child: RepaintBoundary(
-              child: SizedBox(
-                height: widget.height,
-                width: double.infinity,
-                child: CustomPaint(
-                  painter: _PhaseRibbonPainter(
-                    envA: _envA,
-                    envB: _envB,
-                    duration: widget.durationSeconds.toDouble(),
-                    start: widget.startSeconds,
-                    end: widget.endSeconds,
-                    hotspotRatios: widget.hotspotRatios,
-                    crossfadeSeconds: widget.crossfadeSeconds,
-                    ink: t.accent,
-                    dim: t.textMuted,
-                    ground: t.bgBase,
-                  ),
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
+    return widget.crossfadeSeconds != null ? _crossfade(t) : _trim(t);
   }
 }
 

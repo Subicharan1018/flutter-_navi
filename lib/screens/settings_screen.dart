@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../core/motion.dart' show MotionLevel;
+import '../core/desktop_instruments.dart';
 import '../core/theme.dart';
 import '../core/focus/navi_focus.dart';
 import '../utils/platform_utils.dart';
@@ -36,6 +37,7 @@ import '../widgets/notification_settings_section.dart';
 import '../widgets/windows_settings_section.dart';
 import '../providers/download_provider.dart';
 import '../providers/player_provider.dart';
+import '../player/playback_tuning_tiles.dart' show CrossfadeInstrumentTile;
 import '../providers/settings_provider.dart';
 import '../features/pairing/ui/sign_in_another_device_screen.dart';
 import '../utils/web_env.dart' show reloadPage;
@@ -308,6 +310,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final version = ref.watch(_appVersionProvider).asData?.value ?? '';
     final lastError = ref.watch(lastErrorProvider).asData?.value;
     final autoplay = ref.watch(playerProvider.select((p) => p.autoplayMode));
+    final crossfadeRow = GroupedRow(
+      title: 'Crossfade',
+      icon: NaviGlyph.aiShuffle,
+      value: crossfadeLabel(s.crossfadeSeconds),
+      onTap: () async {
+        final v = await showChoiceSheet<int>(
+          context,
+          title: 'Crossfade',
+          options: [for (var i = 0; i <= kMaxCrossfadeSeconds; i++) i],
+          selected: s.crossfadeSeconds,
+          label: crossfadeLabel,
+          detail: (n) => n == 0
+              ? 'Songs play gapless.'
+              : 'Albums that play in order stay gapless.',
+        );
+        if (v != null) notifier.setCrossfadeSeconds(v);
+      },
+    );
 
     // The sections in order; the markers name the categories the desktop's left
     // list picks between (a phone just scrolls past them).
@@ -573,24 +593,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   icon: NaviGlyph.sliders,
                   onTap: () => navigateInApp(context, const EqualizerScreen(), title: 'Equalizer'),
                 ),
-              GroupedRow(
-                title: 'Crossfade',
-                icon: NaviGlyph.aiShuffle,
-                value: crossfadeLabel(s.crossfadeSeconds),
-                onTap: () async {
-                  final v = await showChoiceSheet<int>(
-                    context,
-                    title: 'Crossfade',
-                    options: [for (var i = 0; i <= kMaxCrossfadeSeconds; i++) i],
-                    selected: s.crossfadeSeconds,
-                    label: crossfadeLabel,
-                    detail: (n) => n == 0
-                        ? 'Songs play gapless.'
-                        : 'Albums that play in order stay gapless.',
-                  );
-                  if (v != null) notifier.setCrossfadeSeconds(v);
-                },
-              ),
+              // Desktop: the crossfade ribbon joins this row in one tile.
+              if (desktopInstruments) CrossfadeInstrumentTile(row: crossfadeRow) else crossfadeRow,
               GroupedRow(
                 title: 'Shuffle Style',
                 icon: NaviGlyph.shuffle,

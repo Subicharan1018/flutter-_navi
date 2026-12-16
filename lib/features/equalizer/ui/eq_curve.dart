@@ -1,12 +1,8 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/theme.dart';
-import '../../../core/desktop_instruments.dart';
 import '../../../utils/platform_utils.dart';
-import '../../../widgets/instruments/chladni_plate.dart';
 import '../logic/eq_model.dart';
 
 /// "+3.5 dB", "0 dB", "-12 dB".
@@ -175,15 +171,6 @@ class _EqCurveState extends State<EqCurve> {
         child: Stack(
         fit: StackFit.expand,
         children: [
-          if (desktopInstruments)
-          Positioned.fill(
-            child: ChladniPlate(
-              gains: widget.gains,
-              enabled: widget.enabled,
-              activeBand: active,
-              peakBoostDb: widget.gains.fold<double>(0.0, (m, g) => math.max(m, g)),
-            ),
-          ),
           RepaintBoundary(
             child: CustomPaint(
               painter: _CurvePainter(

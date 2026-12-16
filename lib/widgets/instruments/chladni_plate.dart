@@ -5,7 +5,30 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 
 import '../../core/theme.dart';
+import '../../features/equalizer/logic/eq_model.dart' show kEqFrequencyLabels;
 import 'instrument_canvas.dart';
+
+/// The curve in words: its biggest change (a boost or a cut), else "Flat".
+String chladniSummary(List<double> gains, {required bool enabled}) {
+  if (!enabled) return 'Equalizer off';
+  var peak = 0;
+  var dip = 0;
+  for (var i = 1; i < gains.length; i++) {
+    if (gains[i] > gains[peak]) peak = i;
+    if (gains[i] < gains[dip]) dip = i;
+  }
+  String db(double v) {
+    final r = (v * 10).round() / 10;
+    final s = r == r.roundToDouble() ? r.toStringAsFixed(0) : r.toStringAsFixed(1);
+    return r > 0 ? '+$s' : s;
+  }
+  String at(int i) => i < kEqFrequencyLabels.length ? kEqFrequencyLabels[i] : 'band ${i + 1}';
+  if (gains.isEmpty) return 'Flat';
+  final up = gains[peak];
+  final down = gains[dip];
+  if (up < 0.05 && down > -0.05) return 'Flat';
+  return up >= -down ? 'Peak ${db(up)} dB at ${at(peak)}' : 'Deepest cut ${db(down)} dB at ${at(dip)}';
+}
 
 /// Monochrome Chladni standing-wave sand plate driven by the 6 EQ band gains
 /// (`[60, 150, 400, 1000, 2400, 15000] Hz`).
@@ -22,12 +45,17 @@ class ChladniPlate extends StatefulWidget {
   /// Peak boost in dB above 0 (from `bankPeakDb`), compressing plate headroom.
   final double peakBoostDb;
 
+  /// Writes [chladniSummary] under the plate. Off when the plate is only a
+  /// backdrop and the host already shows the values.
+  final bool showSummary;
+
   const ChladniPlate({
     super.key,
     required this.gains,
     required this.enabled,
     this.activeBand,
     this.peakBoostDb = 0,
+    this.showSummary = false,
   });
 
   @override
@@ -261,27 +289,44 @@ class _ChladniPlateState extends State<ChladniPlate> with SingleTickerProviderSt
   Widget build(BuildContext context) {
     if (!desktopInstruments) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
-    return instrumentSemantics(
-      label: 'Equalizer resonance pattern',
-      value:
-          '${widget.enabled ? 'Enabled' : 'Disabled'}, ${widget.activeBand == null ? 'all bands' : 'band ${widget.activeBand}'}, peak boost ${widget.peakBoostDb.toStringAsFixed(1)} decibels',
-      child: IgnorePointer(
-        child: RepaintBoundary(
-          child: CustomPaint(
-            painter: _ChladniPainter(
-              repaint: _clock,
-              buckets: _buckets,
-              px: _px,
-              py: _py,
-              energy: _energy,
-              enabled: widget.enabled,
-              activeBand: widget.activeBand,
-              peakBoostDb: widget.peakBoostDb,
-              ink: t.accent,
-            ),
+    final summary = chladniSummary(widget.gains, enabled: widget.enabled);
+    final plate = IgnorePointer(
+      child: RepaintBoundary(
+        child: CustomPaint(
+          painter: _ChladniPainter(
+            repaint: _clock,
+            buckets: _buckets,
+            px: _px,
+            py: _py,
+            energy: _energy,
+            enabled: widget.enabled,
+            activeBand: widget.activeBand,
+            peakBoostDb: widget.peakBoostDb,
+            ink: t.accent,
           ),
         ),
       ),
+    );
+    return instrumentSemantics(
+      label: 'Equalizer plate',
+      value: summary,
+      child: !widget.showSummary
+          ? plate
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: plate),
+                const SizedBox(height: Space.xs),
+                ExcludeSemantics(
+                  child: Text(
+                    summary,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    style: t.footnote.copyWith(color: t.textPrimary, fontFeatures: const [FontFeature.tabularFigures()]),
+                  ),
+                ),
+              ],
+            ),
     );
   }
 }

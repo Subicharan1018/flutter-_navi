@@ -9,11 +9,56 @@ import '../providers/settings_provider.dart';
 import '../services/playback_tuning.dart';
 import '../widgets/art/navi_icons.dart';
 import '../widgets/desktop_dialogs.dart';
+import '../widgets/instruments/phase_bridge_ribbon.dart';
 import '../widgets/instruments/strobe_flywheel.dart';
 
 String formatSpeed(double speed) {
   final s = speed.toStringAsFixed(2);
   return '${s.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '')}×';
+}
+
+/// On desktop, where an instrument leads, the standard slider stays as a
+/// smaller fallback in the same tile (32 px tall, thin track). Elsewhere the
+/// slider is returned unchanged.
+Widget fallbackSlider(Widget slider) => !desktopOnlyInstruments
+    ? slider
+    : Builder(
+        builder: (context) => SliderTheme(
+          data: SliderTheme.of(context).copyWith(
+            trackHeight: 2,
+            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+            overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+          ),
+          child: SizedBox(height: 32, child: slider),
+        ),
+      );
+
+/// Settings › Playback "Crossfade" tile. On desktop the crossfade ribbon sits
+/// under [row] in the same tile; [row] still opens the 0–12 s list. On a phone
+/// or TV this is just [row].
+class CrossfadeInstrumentTile extends ConsumerWidget {
+  const CrossfadeInstrumentTile({super.key, required this.row});
+  final Widget row;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!desktopOnlyInstruments) return row;
+    final seconds = ref.watch(settingsProvider.select((s) => s.crossfadeSeconds));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        row,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(Space.sm, 0, Space.sm, Space.md),
+          child: PhaseBridgeRibbon.crossfade(
+            seconds: seconds,
+            height: 72,
+            onChanged: ref.read(settingsProvider.notifier).setCrossfadeSeconds,
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 /// Now Playing "more" row: playback speed (0.5–2×).
@@ -76,13 +121,15 @@ class _SpeedSheet extends ConsumerWidget {
                   style: naviText(34, FontWeight.w700, t.textPrimary),
                 ),
               ),
-            Slider(
-              value: speed,
-              min: kMinPlaybackSpeed,
-              max: kMaxPlaybackSpeed,
-              divisions: 30,
-              activeColor: t.accent,
-              onChanged: notifier.setPlaybackSpeed,
+            fallbackSlider(
+              Slider(
+                value: speed,
+                min: kMinPlaybackSpeed,
+                max: kMaxPlaybackSpeed,
+                divisions: 30,
+                activeColor: t.accent,
+                onChanged: notifier.setPlaybackSpeed,
+              ),
             ),
             Wrap(
               alignment: WrapAlignment.center,

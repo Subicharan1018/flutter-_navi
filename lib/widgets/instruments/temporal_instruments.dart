@@ -4,18 +4,24 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/theme.dart';
+import 'instrument_adjust.dart';
 import 'instrument_canvas.dart';
 
 /// 1) **EclipseDial** — Sleep timer instrument.
 ///
-/// Drag around the lunar rim to set minutes (`5..90`), or let the white lunar
-/// disc gradually eclipse toward `#000000` as remaining time approaches zero.
+/// Drag around the lunar rim, or use the arrow keys, to set minutes
+/// (`5..maxMinutes`). [minutes] is null while no timer runs: the dial then
+/// reads "Off" and the first key or drag starts it. The white lunar disc
+/// eclipses toward black as [remainingFraction] approaches zero.
 class EclipseDial extends StatelessWidget {
-  final int minutes;
+  final int? minutes;
   final int maxMinutes;
   final double remainingFraction;
   final ValueChanged<int> onChanged;
   final double size;
+
+  /// What the dial reads while [minutes] is null ("Off", "End of song").
+  final String idleText;
 
   const EclipseDial({
     super.key,
@@ -24,7 +30,10 @@ class EclipseDial extends StatelessWidget {
     this.remainingFraction = 1.0,
     required this.onChanged,
     this.size = 168,
+    this.idleText = 'Off',
   });
+
+  static const int _min = 5;
 
   void _pick(Offset local, Size s) {
     final c = s.center(Offset.zero);
@@ -32,20 +41,31 @@ class EclipseDial extends StatelessWidget {
     var a = math.atan2(d.dy, d.dx) + math.pi / 2;
     if (a < 0) a += math.pi * 2;
     final frac = (a / (math.pi * 2)).clamp(0.05, 1.0);
-    final m = (frac * maxMinutes).round().clamp(5, maxMinutes);
+    final m = (frac * maxMinutes).round().clamp(_min, maxMinutes);
     if (m != minutes) {
       HapticFeedback.selectionClick();
       onChanged(m);
     }
   }
 
+  static String words(int m) => m == 1 ? '1 minute' : '$m minutes';
+
   @override
   Widget build(BuildContext context) {
     if (!desktopInstruments) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
-    return instrumentSemantics(
-      label: 'Sleep timer dial',
-      value: '$minutes minutes set, ${(remainingFraction * 100).round()} percent remaining',
+    final m = minutes;
+    return InstrumentAdjust(
+      label: 'Sleep timer',
+      // 0 while idle, so any key lands on the first real value. A running
+      // timer can show less than the 5 minute minimum it can be set to.
+      value: (m ?? 0).toDouble(),
+      min: _min.toDouble(),
+      max: maxMinutes.toDouble(),
+      step: 1,
+      valueText: (v) => v <= 0 ? idleText : words(v.round()),
+      onChanged: (v) => onChanged(v.round()),
+      radius: size / 2,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTapDown: (d) => _pick(d.localPosition, Size.square(size)),
@@ -55,15 +75,18 @@ class EclipseDial extends StatelessWidget {
             dimension: size,
             child: CustomPaint(
               painter: _EclipsePainter(
-                fraction: (minutes / maxMinutes).clamp(0.0, 1.0),
-                remaining: remainingFraction.clamp(0.0, 1.0),
+                fraction: ((m ?? 0) / maxMinutes).clamp(0.0, 1.0),
+                remaining: m == null ? 0.0 : remainingFraction.clamp(0.0, 1.0),
                 ink: t.accent,
                 ground: t.bgBase,
               ),
               child: Center(
                 child: Text(
-                  '$minutes min',
-                  style: t.headline.copyWith(color: t.textPrimary, fontFeatures: const [FontFeature.tabularFigures()]),
+                  m == null ? idleText : '$m min',
+                  style: t.headline.copyWith(
+                    color: m == null ? t.textSecondary : t.textPrimary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
             ),
