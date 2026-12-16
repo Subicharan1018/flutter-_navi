@@ -81,7 +81,7 @@ class _RoomPane extends ConsumerWidget {
           overflow: TextOverflow.ellipsis,
         ),
       const SizedBox(height: Space.sm),
-      SyncPill(jam: jam, driftMs: driftMs),
+      SyncLine(jam: jam, driftMs: driftMs),
       const SizedBox(height: Space.xs),
       Text(jamRoleLine(jam), style: t.caption1, maxLines: 1, overflow: TextOverflow.ellipsis),
       JamCodeStrip(code: jam.code, members: [for (final m in jam.members) m.username]),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/desktop_instruments.dart';
 import '../../../core/theme.dart';
 import '../../../models/song.dart';
 import '../../../providers/player_provider.dart';
@@ -11,6 +12,7 @@ import '../../../widgets/add_to_playlist_dialog.dart';
 import '../../../widgets/art/navi_icons.dart';
 import '../../../widgets/cover_art.dart';
 import '../../../widgets/desktop_dialogs.dart';
+import '../../../widgets/instruments/sonar_membrane.dart';
 import '../../../widgets/ui/action_sheet.dart';
 import '../../../widgets/ui/media.dart';
 import '../../online_fetch/logic/online_fetch_providers.dart';
@@ -134,7 +136,8 @@ class _ListeningState extends State<_Listening>
   void didChangeDependencies() {
     super.didChangeDependencies();
     final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    reduce ? _c.stop() : _c.repeat();
+    // Desktop draws the sonar membrane, which keeps its own clock.
+    reduce || desktopInstruments ? _c.stop() : _c.repeat();
   }
 
   @override
@@ -155,34 +158,22 @@ class _ListeningState extends State<_Listening>
           mainAxisSize: MainAxisSize.min,
           children: [
             const SizedBox(height: Space.md),
-            SizedBox(
-              width: 168,
-              height: 168,
-              child: AnimatedBuilder(
-                animation: _c,
-                builder: (context, _) => CustomPaint(
-                  painter: _RipplePainter(_c.value, t.textPrimary),
-                  child: Center(
-                    child: Container(
-                      width: 84,
-                      height: 84,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: t.accent,
-                      ),
-                      child: Center(
-                        child: NaviIcon(
-                          NaviGlyph.mic,
-                          size: 38,
-                          color: t.onAccent,
-                          filled: true,
-                        ),
-                      ),
-                    ),
+            // Desktop: the sonar membrane in place of the ripple. There is no
+            // live microphone level, so it only breathes (amplitude 0).
+            if (desktopInstruments)
+              SonarMembrane(listening: true, amplitude: 0, size: 168, center: _micDisc(t))
+            else
+              SizedBox(
+                width: 168,
+                height: 168,
+                child: AnimatedBuilder(
+                  animation: _c,
+                  builder: (context, _) => CustomPaint(
+                    painter: _RipplePainter(_c.value, t.textPrimary),
+                    child: Center(child: _micDisc(t)),
                   ),
                 ),
               ),
-            ),
             const SizedBox(height: Space.lg),
             Text('Listening…', style: t.title3),
             const SizedBox(height: Space.xs),
@@ -195,6 +186,13 @@ class _ListeningState extends State<_Listening>
     );
   }
 }
+
+Widget _micDisc(AppThemeTokens t) => Container(
+      width: 84,
+      height: 84,
+      decoration: BoxDecoration(shape: BoxShape.circle, color: t.accent),
+      child: Center(child: NaviIcon(NaviGlyph.mic, size: 38, color: t.onAccent, filled: true)),
+    );
 
 class _RipplePainter extends CustomPainter {
   final double t;
@@ -238,14 +236,17 @@ class _Identifying extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              SizedBox(
-                width: 28,
-                height: 28,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.5,
-                  color: t.textSecondary,
+              if (desktopInstruments)
+                const SonarMembrane(listening: false, identifying: true, amplitude: 0, size: 132)
+              else
+                SizedBox(
+                  width: 28,
+                  height: 28,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    color: t.textSecondary,
+                  ),
                 ),
-              ),
               const SizedBox(height: Space.lg),
               Text('Identifying…', style: t.title3),
             ],

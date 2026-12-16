@@ -7,12 +7,16 @@ import 'instrument_canvas.dart';
 
 /// Mechanical tape-tension spine for `QueuePane`.
 ///
-/// Shows played `historyCount` as dim wound ticks on the left, the active
-/// playhead in the center, and `upNextCount` as bright taut ticks on the right
-/// with a bracket marking `handoverWindow` (`first 10` preloaded tracks).
+/// Shows played `historyCount` as dim wound ticks on the left, the playhead in
+/// the centre while something [playing], and `upNextCount` as bright taut ticks
+/// on the right, with "3 played · 18 up next" written beside it. A collar over
+/// the first [handoverWindow] songs is drawn only when a caller has a real
+/// count of songs prepared ahead (the default, 0, draws none). Hidden while the
+/// queue is empty.
 class TensionQueueSpine extends StatelessWidget {
   final int historyCount;
   final int upNextCount;
+  final bool playing;
   final int handoverWindow;
   final double height;
 
@@ -20,30 +24,51 @@ class TensionQueueSpine extends StatelessWidget {
     super.key,
     required this.historyCount,
     required this.upNextCount,
-    this.handoverWindow = 10,
-    this.height = 38,
+    this.playing = true,
+    this.handoverWindow = 0,
+    this.height = 48,
   });
 
   @override
   Widget build(BuildContext context) {
     if (!desktopInstruments) return const SizedBox.shrink();
+    if (historyCount == 0 && upNextCount == 0 && !playing) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
+    final words = [
+      '$historyCount played',
+      if (playing) '1 playing',
+      '$upNextCount up next',
+    ].join(', ');
     return instrumentSemantics(
-      label: 'Queue handover window',
-      value: '$historyCount played songs, $upNextCount up next, first $handoverWindow prepared',
-      child: RepaintBoundary(
-        child: SizedBox(
-          height: height,
-          width: double.infinity,
-          child: CustomPaint(
-            painter: _SpinePainter(
-              history: historyCount,
-              upNext: upNextCount,
-              handover: handoverWindow,
-              ink: t.accent,
-              dim: t.textMuted,
+      label: 'Queue',
+      value: words,
+      child: SizedBox(
+        height: height,
+        child: Row(
+          children: [
+            Expanded(
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  size: Size(double.infinity, height),
+                  painter: _SpinePainter(
+                    history: historyCount,
+                    upNext: upNextCount,
+                    playing: playing,
+                    handover: handoverWindow,
+                    ink: t.accent,
+                    dim: t.textMuted,
+                  ),
+                ),
+              ),
             ),
-          ),
+            const SizedBox(width: Space.sm),
+            ExcludeSemantics(
+              child: Text(
+                '$historyCount played · $upNextCount up next',
+                style: t.caption1.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -53,6 +78,7 @@ class TensionQueueSpine extends StatelessWidget {
 class _SpinePainter extends CustomPainter {
   final int history;
   final int upNext;
+  final bool playing;
   final int handover;
   final Color ink;
   final Color dim;
@@ -61,6 +87,7 @@ class _SpinePainter extends CustomPainter {
   _SpinePainter({
     required this.history,
     required this.upNext,
+    required this.playing,
     required this.handover,
     required this.ink,
     required this.dim,
@@ -89,11 +116,13 @@ class _SpinePainter extends CustomPainter {
       canvas.drawLine(Offset(x, cy - 5), Offset(x, cy + 5), _linePaint);
     }
 
-    // Playhead capstan.
-    _linePaint
-      ..color = ink
-      ..strokeWidth = 2.2;
-    canvas.drawLine(Offset(midX, 6), Offset(midX, size.height - 6), _linePaint);
+    // Playhead capstan, only while a song is current.
+    if (playing) {
+      _linePaint
+        ..color = ink
+        ..strokeWidth = 2.2;
+      canvas.drawLine(Offset(midX, 6), Offset(midX, size.height - 6), _linePaint);
+    }
 
     // Up-next ticks (right, bright inside handover window).
     final uShown = math.min(upNext, 28);
@@ -109,8 +138,8 @@ class _SpinePainter extends CustomPainter {
       canvas.drawLine(Offset(x, cy - (inHandover ? 9 : 6)), Offset(x, cy + (inHandover ? 9 : 6)), _linePaint);
     }
 
-    // Handover window collar.
-    if (uShown > 0) {
+    // Handover window collar, only for a real count.
+    if (uShown > 0 && handover > 0) {
       final end = midX + math.min(uShown, handover) * step;
       _linePaint
         ..color = ink.withValues(alpha: 0.50)
@@ -121,5 +150,5 @@ class _SpinePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_SpinePainter old) =>
-      old.history != history || old.upNext != upNext || old.handover != handover || old.ink != ink;
+      old.history != history || old.upNext != upNext || old.playing != playing || old.handover != handover || old.ink != ink;
 }

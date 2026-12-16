@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../../../core/desktop_instruments.dart';
 import '../../../../core/motion.dart';
 import '../../../../core/theme.dart';
 import '../../../../providers/settings_provider.dart';
@@ -14,6 +15,7 @@ import '../../../../widgets/art/empty_art.dart' show EmptyArtKind;
 import '../../../../widgets/art/generated_cover.dart';
 import '../../../../widgets/art/navi_icons.dart';
 import '../../../../widgets/cover_art.dart';
+import '../../../../widgets/instruments/temporal_instruments.dart' show VernierSyncRing;
 import '../../../../widgets/desktop_dialogs.dart' show showPlatformSheet;
 import '../../../../widgets/mascot/microduck.dart';
 import '../../../../widgets/mascot/microduck_pose.dart';
@@ -268,6 +270,35 @@ class _RoomHero extends ConsumerWidget {
         const SizedBox(height: Space.xs),
         Text(jamRoleLine(jam), style: t.caption1, maxLines: 1, overflow: TextOverflow.ellipsis),
       ]),
+    );
+  }
+}
+
+/// The sync line. On desktop, while a guest follows a playing room and the
+/// drift is known, the Vernier ring (56 px) sits left of the pill with the
+/// drift in milliseconds after it. Everywhere else it is just the pill.
+class SyncLine extends StatelessWidget {
+  final JamState jam;
+  final int? driftMs;
+  const SyncLine({super.key, required this.jam, required this.driftMs});
+
+  @override
+  Widget build(BuildContext context) {
+    final pill = SyncPill(jam: jam, driftMs: driftMs);
+    final ms = driftMs;
+    if (!desktopInstruments || jam.youAreHost || !jam.playing || ms == null) return pill;
+    final t = ThemeTokens.of(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        VernierSyncRing(driftMs: ms, size: 56),
+        const SizedBox(width: Space.sm),
+        Flexible(child: pill),
+        const SizedBox(width: Space.sm),
+        ExcludeSemantics(
+          child: Text('$ms ms', style: t.footnote.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+        ),
+      ],
     );
   }
 }

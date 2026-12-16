@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/desktop_instruments.dart';
 import '../../../models/song.dart';
 import '../../../providers/player_provider.dart';
 import '../../../providers/settings_provider.dart';
@@ -13,6 +14,18 @@ import 'jam_sync.dart';
 import 'social_providers.dart';
 
 /// What the Jam screens show.
+/// Whether a new drift reading should reach the screens. The phone's sync line
+/// only says in sync or catching up, so it updates when that band changes.
+/// The desktop's sync ring also writes the milliseconds, so with [fine] it
+/// updates whenever the reading moves into another 100 ms step.
+bool driftWorthShowing(int? was, int? now, {required bool fine}) {
+  if ((was == null) != (now == null)) return true;
+  if (was == null || now == null) return false;
+  int band(int ms) => ms <= jamDriftToleranceMs ? 0 : 1;
+  if (band(was) != band(now)) return true;
+  return fine && was ~/ 100 != now ~/ 100;
+}
+
 class JamUiState {
   final JamState? jam;
 
@@ -420,11 +433,9 @@ class JamController extends Notifier<JamUiState> {
     }
   }
 
-  /// Publishes the drift to the screens only when it crosses a visible band.
+  /// Publishes the drift to the screens only when it is worth a rebuild.
   void _showDrift(int? ms) {
-    final band = ms == null ? null : (ms <= jamDriftToleranceMs ? 0 : 1);
-    final was = state.driftMs == null ? null : (state.driftMs! <= jamDriftToleranceMs ? 0 : 1);
-    if (band == was && (ms == null) == (state.driftMs == null)) return;
+    if (!driftWorthShowing(state.driftMs, ms, fine: desktopInstruments)) return;
     state = JamUiState(jam: state.jam, notice: state.notice, busy: state.busy, driftMs: ms);
   }
 

@@ -177,6 +177,7 @@ class _EclipsePainter extends CustomPainter {
 }
 
 /// 2) **VernierSyncRing** — Precision phase-drift ticks for Jam sync (`driftMs`).
+/// Hidden while there is no drift reading.
 class VernierSyncRing extends StatelessWidget {
   final int? driftMs;
   final double size;
@@ -184,11 +185,12 @@ class VernierSyncRing extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!desktopInstruments) return const SizedBox.shrink();
+    if (!desktopInstruments || driftMs == null) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
+    final inSync = driftMs!.abs() <= 1500;
     return instrumentSemantics(
-      label: 'Jam synchronization drift',
-      value: driftMs == null ? 'Sync data unavailable' : '$driftMs milliseconds',
+      label: 'Jam sync',
+      value: 'Clock drift $driftMs milliseconds, ${inSync ? 'in sync' : 'catching up'}',
       child: IgnorePointer(
         child: SizedBox.square(
           dimension: size,

@@ -81,6 +81,10 @@ class _SmartPlaylistEditorState extends ConsumerState<SmartPlaylistEditor> {
     final t = ThemeTokens.of(context);
     final canSave = _title.text.trim().isNotEmpty;
     final facts = ref.watch(smartFactsProvider);
+    // One evaluation per build, shared by the count and the desktop sieve.
+    final f = facts.asData?.value;
+    final total = f?.length;
+    final matched = f == null ? null : SmartEvaluator.evaluate(_draft(), f, now: DateTime.now()).length;
 
     return Scaffold(
       backgroundColor: t.bgSurface,
@@ -118,24 +122,22 @@ class _SmartPlaylistEditorState extends ConsumerState<SmartPlaylistEditor> {
             padding: const EdgeInsets.symmetric(vertical: Space.md),
           ),
           const SizedBox(height: Space.lg),
-          if (desktopInstruments) ...[
-          ClipRRect(
-            borderRadius: BorderRadius.circular(Radii.cover),
-            child: OpticalSieveField(
-              gateCount: _rules.children.length,
-              isOrGroup: !_rules.matchAll,
-              matchRatio: facts.maybeWhen(
-                data: (f) => f.isEmpty
-                    ? 0.5
-                    : SmartEvaluator.evaluate(_draft(), f, now: DateTime.now()).length / f.length,
-                orElse: () => 0.4,
+          // Desktop: the sieve summarises the rules over the real match count,
+          // and is hidden until the library has been read.
+          if (desktopInstruments && total != null && total > 0 && matched != null) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(Radii.cover),
+              child: OpticalSieveField(
+                gateCount: _rules.children.length,
+                isOrGroup: !_rules.matchAll,
+                matchRatio: matched / total,
+                summary: sieveSummary(rules: _rules.children.length, matchAll: _rules.matchAll, matched: matched, total: total),
               ),
             ),
-          ),
-          const SizedBox(height: Space.sm),
+            const SizedBox(height: Space.sm),
           ],
           _MatchCount(
-            state: facts.whenData((f) => SmartEvaluator.evaluate(_draft(), f, now: DateTime.now()).length),
+            state: facts.whenData((_) => matched!),
             onRetry: () => ref.invalidate(smartFactsProvider),
           ),
           const _SectionLabel('Rules'),
@@ -189,6 +191,10 @@ class _SmartPlaylistEditorState extends ConsumerState<SmartPlaylistEditor> {
 }
 
 // ── Live count ──────────────────────────────────────────────────────────────
+
+/// The sieve's reading in words: "3 rules, all must match, 120 of 2400 songs".
+String sieveSummary({required int rules, required bool matchAll, required int matched, required int total}) =>
+    '$rules ${rules == 1 ? 'rule' : 'rules'}, ${matchAll ? 'all must match' : 'any can match'}, $matched of $total songs';
 
 class _MatchCount extends StatelessWidget {
   final AsyncValue<int> state;

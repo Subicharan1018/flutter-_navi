@@ -233,6 +233,7 @@ class _QueuePaneState extends ConsumerState<QueuePane> {
                     child: TensionQueueSpine(
                       historyCount: history.length,
                       upNextCount: upNext.length,
+                      playing: currentSong != null,
                     ),
                   ),
                 // Shuffle, repeat and autoplay act on this device's player.

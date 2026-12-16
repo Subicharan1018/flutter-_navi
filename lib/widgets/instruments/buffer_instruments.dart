@@ -61,8 +61,9 @@ class _NocturnalHorizonArcState extends State<NocturnalHorizonArc> with SingleTi
     if (!desktopInstruments) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
     return instrumentSemantics(
-      label: 'Overnight album fetch window',
-      value: 'From ${widget.nightFrom}:00 to ${widget.nightTo}:00, ${widget.queuedCount} albums queued',
+      label: 'Overnight fetch',
+      value: 'Between ${_hour(widget.nightFrom)} and ${_hour(widget.nightTo)}, '
+          '${widget.queuedCount} ${widget.queuedCount == 1 ? 'track' : 'tracks'} waiting',
       child: RepaintBoundary(
         child: SizedBox.square(
           dimension: widget.size,
@@ -193,25 +194,37 @@ class _HorizonPainter extends CustomPainter {
       old.nightFrom != nightFrom || old.nightTo != nightTo || old.queuedCount != queuedCount || old.ink != ink;
 }
 
+/// "1 am", "12 pm", "11 pm" for an hour of the day.
+String _hour(int h) {
+  final x = h % 24;
+  final twelve = x % 12 == 0 ? 12 : x % 12;
+  return '$twelve ${x < 12 ? 'am' : 'pm'}';
+}
+
 /// 2) **CacheSedimentStrip** — Precision solid-sector storage memory bar for
 ///    `PlayCacheSection`.
 class CacheSedimentStrip extends StatelessWidget {
   final double usedRatio;
   final double height;
 
+  /// The amount in words for a screen reader, such as "600 MB of 1 GB used".
+  final String? usedText;
+
   const CacheSedimentStrip({
     super.key,
     required this.usedRatio,
     this.height = 30,
+    this.usedText,
   });
 
   @override
   Widget build(BuildContext context) {
     if (!desktopInstruments) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
+    final percent = (usedRatio.clamp(0.0, 1.0) * 100).round();
     return instrumentSemantics(
-      label: 'Cached music storage usage',
-      value: '${(usedRatio.clamp(0.0, 1.0) * 100).round()} percent used',
+      label: 'Cached songs',
+      value: usedText == null ? '$percent percent used' : '$usedText, $percent percent',
       child: RepaintBoundary(
         child: SizedBox(
           height: height,

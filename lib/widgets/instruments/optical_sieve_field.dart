@@ -17,12 +17,16 @@ class OpticalSieveField extends StatefulWidget {
   final double matchRatio;
   final double height;
 
+  /// The reading in words for a screen reader; the host shows the count.
+  final String? summary;
+
   const OpticalSieveField({
     super.key,
     required this.gateCount,
     required this.isOrGroup,
     required this.matchRatio,
     this.height = 104,
+    this.summary,
   });
 
   @override
@@ -96,9 +100,9 @@ class _OpticalSieveFieldState extends State<OpticalSieveField> with SingleTicker
     if (!desktopInstruments) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
     return instrumentSemantics(
-      label: 'Smart Playlist rule match sieve',
-      value:
-          '${widget.gateCount} rule gates, ${widget.isOrGroup ? 'any rule may match' : 'all rules must match'}, ${(widget.matchRatio * 100).round()} percent match rate',
+      label: 'Rule match',
+      value: widget.summary ??
+          '${widget.gateCount} ${widget.gateCount == 1 ? 'rule' : 'rules'}, ${widget.isOrGroup ? 'any can match' : 'all must match'}, ${(widget.matchRatio * 100).round()} percent of songs',
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: _clock.wake,
