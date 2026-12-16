@@ -11,6 +11,7 @@ import '../../../widgets/add_to_playlist_dialog.dart';
 import '../../../widgets/art/navi_icons.dart';
 import '../../../widgets/cover_art.dart';
 import '../../../widgets/desktop_dialogs.dart';
+import '../../../widgets/instruments/sonar_membrane.dart';
 import '../../../widgets/ui/action_sheet.dart';
 import '../../../widgets/ui/media.dart';
 import '../../online_fetch/logic/online_fetch_providers.dart';
@@ -114,34 +115,10 @@ class _RecognizeSheetState extends ConsumerState<RecognizeSheet> {
   }
 }
 
-/// The microphone is open: a quietly breathing disc around the mic glyph.
-class _Listening extends StatefulWidget {
+/// The microphone is open: a quietly breathing acoustic sonar membrane around the mic glyph.
+class _Listening extends StatelessWidget {
   final VoidCallback onCancel;
   const _Listening({required this.onCancel});
-
-  @override
-  State<_Listening> createState() => _ListeningState();
-}
-
-class _ListeningState extends State<_Listening>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 2200),
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    reduce ? _c.stop() : _c.repeat();
-  }
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -158,26 +135,22 @@ class _ListeningState extends State<_Listening>
             SizedBox(
               width: 168,
               height: 168,
-              child: AnimatedBuilder(
-                animation: _c,
-                builder: (context, _) => CustomPaint(
-                  painter: _RipplePainter(_c.value, t.textPrimary),
+              child: SonarMembrane(
+                listening: true,
+                size: 168,
+                center: Container(
+                  width: 84,
+                  height: 84,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: t.accent,
+                  ),
                   child: Center(
-                    child: Container(
-                      width: 84,
-                      height: 84,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: t.accent,
-                      ),
-                      child: Center(
-                        child: NaviIcon(
-                          NaviGlyph.mic,
-                          size: 38,
-                          color: t.onAccent,
-                          filled: true,
-                        ),
-                      ),
+                    child: NaviIcon(
+                      NaviGlyph.mic,
+                      size: 38,
+                      color: t.onAccent,
+                      filled: true,
                     ),
                   ),
                 ),
@@ -188,38 +161,12 @@ class _ListeningState extends State<_Listening>
             const SizedBox(height: Space.xs),
             Text('Hold your phone near the music', style: t.subheadline),
             const SizedBox(height: Space.lg),
-            TintedButton(label: 'Cancel', onTap: widget.onCancel),
+            TintedButton(label: 'Cancel', onTap: onCancel),
           ],
         ),
       ),
     );
   }
-}
-
-class _RipplePainter extends CustomPainter {
-  final double t;
-  final Color color;
-  const _RipplePainter(this.t, this.color);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = size.center(Offset.zero);
-    for (var i = 0; i < 3; i++) {
-      final p = (t + i / 3) % 1.0;
-      final radius = 42 + 42 * Curves.easeOut.transform(p);
-      canvas.drawCircle(
-        c,
-        radius,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5
-          ..color = color.withValues(alpha: 0.35 * (1 - p)),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_RipplePainter old) => old.t != t || old.color != color;
 }
 
 class _Identifying extends StatelessWidget {

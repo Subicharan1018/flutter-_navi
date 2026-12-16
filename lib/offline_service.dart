@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'core/build_flavor.dart';
 import '../models/song.dart';
 import '../models/playlist.dart';
 import 'features/status/logic/download_speed.dart';
@@ -71,8 +72,9 @@ class OfflineService {
   Future<void> initialize() async {
     _prefs ??= await SharedPreferences.getInstance();
     final dir = await getApplicationDocumentsDirectory();
-    final defaultDir = resolveOfflineDir(appDocs: dir.path);
-    _offlineDir = resolveOfflineDir(appDocs: dir.path, custom: _locationStore.read());
+    final appDocs = _appDocumentsPath(dir.path);
+    final defaultDir = resolveOfflineDir(appDocs: appDocs);
+    _offlineDir = resolveOfflineDir(appDocs: appDocs, custom: _locationStore.read());
 
     // A chosen folder can disappear (SD card out, drive unplugged): fall back
     // to app storage rather than failing every download and playback.
@@ -146,7 +148,7 @@ class OfflineService {
     if (_downloadActive()) return 'Wait for the current downloads to finish, then try again.';
     if (_offlineDir == null) await initialize();
     final docs = await getApplicationDocumentsDirectory();
-    final target = resolveOfflineDir(appDocs: docs.path, custom: parent);
+    final target = resolveOfflineDir(appDocs: _appDocumentsPath(docs.path), custom: parent);
     final error = await checkWritable(target);
     if (error != null) return error;
     final from = _offlineDir!;
@@ -721,6 +723,10 @@ class OfflineService {
     await initialize(); // rebuild the in-memory file index from disk
     return moved.length;
   }
+
+  String _appDocumentsPath(String path) => kNaviVibeDevProfile
+      ? '$path${Platform.pathSeparator}NaviVibe Dev'
+      : path;
 
   String getPlayableUrl(Song song, SubsonicService subsonicService) {
     // Check if the song has been downloaded locally first.

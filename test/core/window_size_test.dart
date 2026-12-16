@@ -11,12 +11,12 @@ void main() {
   });
 
   group('WindowSize', () {
-    test('compact below 800, medium below 1200, expanded from 1200', () {
+    test('compact below 800, medium below 1280, expanded from 1280', () {
       expect(WindowSize.of(320), WindowSize.compact);
       expect(WindowSize.of(799.9), WindowSize.compact);
       expect(WindowSize.of(800), WindowSize.medium);
-      expect(WindowSize.of(1199), WindowSize.medium);
-      expect(WindowSize.of(1200), WindowSize.expanded);
+      expect(WindowSize.of(1279), WindowSize.medium);
+      expect(WindowSize.of(1280), WindowSize.expanded);
       expect(WindowSize.of(3840), WindowSize.expanded);
     });
 

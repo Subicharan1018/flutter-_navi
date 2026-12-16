@@ -5,6 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 import 'dart:convert';
 
+import 'build_flavor.dart';
 import '../utils/platform_utils.dart';
 import 'keyringless_key.dart';
 
@@ -36,7 +37,7 @@ class HiveBoxes {
 
   /// Initialize Hive and open all boxes. Must be called before runApp().
   static Future<void> init() async {
-    await Hive.initFlutter();
+    await Hive.initFlutter(kNaviVibeDevProfile ? 'NaviVibe Dev' : null);
 
     auth = await _openAuthBox();
     session = await Hive.openBox(_sessionBox);
@@ -97,7 +98,8 @@ class HiveBoxes {
     }
   }
 
-  static const _keyName = 'hive_encryption_key';
+  static const _keyName =
+      kNaviVibeDevProfile ? 'hive_encryption_key_dev' : 'hive_encryption_key';
   static const _keyringlessAuthBox = 'auth_v2_nokeyring';
 
   static Future<List<int>> _getEncryptionKey() async {

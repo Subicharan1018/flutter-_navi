@@ -9,6 +9,7 @@ import '../../../utils/format.dart';
 import '../../../utils/queue_actions.dart';
 import '../../../widgets/art/navi_icons.dart';
 import '../../../widgets/cover_art.dart';
+import '../../../widgets/instruments/collaboration_loom.dart';
 import '../../../widgets/song_tile.dart';
 import '../../../widgets/ui/artwork_page.dart';
 import '../../../widgets/ui/media.dart';
@@ -33,6 +34,7 @@ class CreditScreen extends ConsumerStatefulWidget {
 
 class _CreditScreenState extends ConsumerState<CreditScreen> {
   CreditRole? _role;
+  bool _creditsMapExpanded = false;
 
   @override
   void initState() {
@@ -132,6 +134,67 @@ class _CreditScreenState extends ConsumerState<CreditScreen> {
                   ),
                 ),
               ],
+              if (groups.length >= 2)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: Space.md, bottom: Space.lg),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Semantics(
+                          button: true,
+                          toggled: _creditsMapExpanded,
+                          label: 'Credits map, ${_creditsMapExpanded ? 'expanded' : 'collapsed'}',
+                          child: CupertinoButton(
+                            padding: const EdgeInsets.symmetric(horizontal: Space.gutter, vertical: Space.sm),
+                            onPressed: () => setState(() => _creditsMapExpanded = !_creditsMapExpanded),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'Credits map',
+                                    style: ThemeTokens.of(context).headline,
+                                  ),
+                                ),
+                                Text(
+                                  '${groups.length} films',
+                                  style: ThemeTokens.of(context).footnote.copyWith(
+                                        color: ThemeTokens.of(context).textMuted,
+                                      ),
+                                ),
+                                const SizedBox(width: Space.sm),
+                                AnimatedRotation(
+                                  turns: _creditsMapExpanded ? 0.25 : 0,
+                                  duration: Motion.standard,
+                                  child: NaviIcon(
+                                    NaviGlyph.chevron,
+                                    size: 16,
+                                    color: ThemeTokens.of(context).textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        AnimatedSize(
+                          duration: Motion.standard,
+                          curve: Curves.easeOut,
+                          child: _creditsMapExpanded
+                              ? Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: Space.gutter),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(Radii.cover),
+                                    child: CollaborationLoom(
+                                      filmSongCounts: [for (final g in groups) g.songs.length],
+                                    ),
+                                  ),
+                                )
+                              : const SizedBox.shrink(),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
             ],
     );
   }

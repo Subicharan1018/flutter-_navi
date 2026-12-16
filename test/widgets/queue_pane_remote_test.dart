@@ -16,6 +16,7 @@ import 'package:navivibe/providers/settings_provider.dart';
 import 'package:navivibe/services/session_sync_service.dart';
 import 'package:navivibe/services/subsonic_service.dart';
 import 'package:navivibe/utils/platform_utils.dart';
+import 'package:navivibe/widgets/instruments/tension_queue_spine.dart';
 
 import '../helpers/fake_queue_sync.dart';
 
@@ -67,14 +68,14 @@ void main() {
   late FakeQueueSync sync;
   late _PassivePlayer player;
 
-  Future<void> pumpPane(WidgetTester tester, {String? locked}) async {
+  Future<void> pumpPane(WidgetTester tester, {String? locked, bool emptyQueue = false}) async {
     tester.view.physicalSize = const Size(600, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     sync = FakeQueueSync(PlaybackState(
       activeDevice: 'host',
-      queue: const ['a', 'b', 'c', 'd'],
-      queueIndex: 1,
+      queue: emptyQueue ? const [] : const ['a', 'b', 'c', 'd'],
+      queueIndex: emptyQueue ? 0 : 1,
       epoch: 1,
       version: 1,
       queueLocked: locked,
@@ -202,5 +203,11 @@ void main() {
     expect(find.text('Title y'), findsOneWidget);
     expect(find.text('Title c'), findsNothing);
     expect(player.localCalls, isEmpty); // this device's own player was never involved
+  });
+
+  testWidgets('empty queue hides the spine without reserving a spacer', (tester) async {
+    await pumpPane(tester, emptyQueue: true);
+    expect(find.byType(TensionQueueSpine), findsNothing);
+    expect(find.textContaining('Nothing queued.'), findsOneWidget);
   });
 }

@@ -6,8 +6,8 @@ import '../../utils/platform_utils.dart';
 // window_size.dart — one place that turns a width into a layout class.
 //
 //   compact   < 800    phone-style shell: bottom tabs, one pane
-//   medium    < 1200   sidebar shell, Now Playing opens as a full page
-//   expanded  >= 1200  sidebar shell plus the Now Playing side panel
+//   medium    < 1280   sidebar shell, Now Playing opens on demand as an overlay
+//   expanded  >= 1280  sidebar shell plus the Now Playing side panel
 //
 // The cut-offs are the same two numbers PlatformUtils already documents, so
 // every screen that asks "is this wide?" gives the same answer.

@@ -136,7 +136,7 @@ abstract final class PlatformUtils {
 
   /// Minimum window width (logical pixels) at which the Now Playing screen
   /// renders as a persistent right-side panel instead of a full-screen push.
-  static const double kWideScreenBreakpoint = 1200.0;
+  static const double kWideScreenBreakpoint = 1280.0;
 
   /// Content width at which wide two-column content layouts (replay, song
   /// rows with extra columns) switch on inside the sidebar shell.

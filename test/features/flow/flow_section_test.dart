@@ -12,6 +12,7 @@ import 'package:navivibe/features/flow/logic/flow_controller.dart';
 import 'package:navivibe/features/flow/ui/flow_pill.dart';
 import 'package:navivibe/features/flow/ui/flow_section.dart';
 import 'package:navivibe/features/listen/data/listen_models.dart';
+import 'package:navivibe/widgets/instruments/isobar_wind_field.dart';
 import 'package:navivibe/utils/platform_utils.dart';
 
 /// Flow without a server or a player: records what the UI asked it to do.
@@ -157,6 +158,18 @@ void main() {
       expect(find.text('Fresh 3'), findsOneWidget);
       expect(find.text('New language 1'), findsOneWidget);
       handle.dispose();
+    });
+
+    testWidgets('does not reserve instrument space when blend data is absent', (tester) async {
+      await size(tester, const Size(390, 844));
+      await tester.pumpWidget(flowApp(
+        const FlowSection(),
+        const FlowState(active: true),
+        [],
+      ));
+      await tester.pumpAndSettle();
+      expect(find.byType(IsobarWindField), findsNothing);
+      expect(find.textContaining('Last batch:'), findsNothing);
     });
   });
 

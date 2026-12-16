@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 
 import '../core/hive_boxes.dart';
+import '../core/build_flavor.dart';
 import '../utils/platform_utils.dart';
 import 'android_integration.dart';
 
@@ -72,6 +73,7 @@ class AppNotifier {
   }) async {
     try {
       if (!shouldShow(foreground: inForeground(), enabled: enabledPref)) return false;
+      if (PlatformUtils.isWindows && kNaviVibeDevProfile) return false;
       if (PlatformUtils.isAndroid) {
         return await AndroidIntegration.notify(channel: channel.id, id: id, title: title, body: body);
       }
@@ -96,7 +98,7 @@ class AppNotifier {
   /// it is registered at startup, not only before the first toast. The runner
   /// sets this AppUserModelId on the process (windows/runner/main.cpp).
   static Future<void> registerWindowsIdentity() async {
-    if (_registered || !PlatformUtils.isWindows) return;
+    if (_registered || !PlatformUtils.isWindows || kNaviVibeDevProfile) return;
     _registered = true;
     try {
       Future<void> put(String name, String value, [String type = 'REG_SZ']) => Process.run('reg', [

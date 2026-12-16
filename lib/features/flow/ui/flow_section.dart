@@ -1,9 +1,11 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme.dart';
+import '../../../core/desktop_instruments.dart' show desktopOnlyInstruments;
 import '../../../utils/platform_utils.dart';
 import '../../../widgets/art/navi_icons.dart';
+import '../../../widgets/instruments/isobar_wind_field.dart';
 import '../../../widgets/ui/action_sheet.dart' show SheetAction, SheetGroup;
 import '../../../widgets/desktop_dialogs.dart' show showPlatformSheet;
 import '../../../widgets/ui/controls.dart' show FilterPills;
@@ -50,7 +52,14 @@ class FlowSection extends ConsumerWidget {
             children: [
               NaviIcon(NaviGlyph.flow, size: 24, color: t.textPrimary),
               const SizedBox(width: Space.md),
-              Semantics(header: true, child: Text('Flow', style: t.title2)),
+              Tooltip(
+                message:
+                    'Flow keeps the queue moving with songs you know and songs you have not heard yet.',
+                child: Semantics(
+                  header: true,
+                  child: Text('Flow', style: t.title2),
+                ),
+              ),
               const SizedBox(width: Space.lg),
               Expanded(child: Text(blurb, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.footnote)),
               const SizedBox(width: Space.lg),
@@ -64,7 +73,14 @@ class FlowSection extends ConsumerWidget {
                 children: [
                   NaviIcon(NaviGlyph.flow, size: 24, color: t.textPrimary),
                   const SizedBox(width: Space.sm),
-                  Semantics(header: true, child: Text('Flow', style: t.title2)),
+                  Tooltip(
+                    message:
+                        'Flow keeps the queue moving with songs you know and songs you have not heard yet.',
+                    child: Semantics(
+                      header: true,
+                      child: Text('Flow', style: t.title2),
+                    ),
+                  ),
                 ],
               ),
               const SizedBox(height: Space.xxs),
@@ -131,6 +147,19 @@ class FlowSection extends ConsumerWidget {
               if (flow.active && flow.mood != null) const FlowMoodButtons(),
               if (flow.active && flow.blend.total > 0) ...[
                 const SizedBox(height: Space.md),
+                if (desktopOnlyInstruments) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(Radii.cover),
+                    child: IsobarWindField(
+                      familiarShare: flow.blend.familiar / flow.blend.total,
+                      freshShare: flow.blend.fresh / flow.blend.total,
+                      exploreShare: flow.blend.explore / flow.blend.total,
+                      active: flow.active,
+                      height: 84,
+                    ),
+                  ),
+                  const SizedBox(height: Space.sm),
+                ],
                 FlowBlendStrip(blend: flow.blend),
               ],
               if (flow.error != null) ...[

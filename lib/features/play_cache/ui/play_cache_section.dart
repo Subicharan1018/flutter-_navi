@@ -6,6 +6,7 @@ import '../../../services/cache_settings_service.dart';
 import '../../../services/play_cache.dart';
 import '../../../widgets/art/navi_icons.dart';
 import '../../../widgets/desktop_dialogs.dart' show showPlatformSheet;
+import '../../../widgets/instruments/buffer_instruments.dart';
 import '../../../widgets/ui/action_sheet.dart';
 import '../../../widgets/ui/grouped_list.dart';
 
@@ -74,6 +75,12 @@ class _PlayCacheSectionState extends ConsumerState<PlayCacheSection> {
       footer: 'Songs you play are kept so going back to them needs no data. '
           'The oldest are removed first when the limit is reached.',
       children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: CacheSedimentStrip(
+            usedRatio: bytes == null || _limitMb <= 0 ? 0.0 : (bytes / (_limitMb * 1024 * 1024)).clamp(0.0, 1.0),
+          ),
+        ),
         GroupedRow(title: 'Cache Size', icon: NaviGlyph.signal, value: size, showChevron: false),
         GroupedRow(title: 'Cache Limit', icon: NaviGlyph.signal, value: _label(_limitMb), onTap: _chooseLimit),
         GroupedRow(

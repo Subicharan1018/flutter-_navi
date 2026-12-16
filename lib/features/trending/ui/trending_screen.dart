@@ -1,9 +1,11 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/focus/navi_focus.dart';
 import '../../../core/theme.dart';
 import '../../../utils/platform_utils.dart';
 import '../../../widgets/art/navi_icons.dart';
+import '../../../widgets/instruments/ridge_seismograph.dart';
 import '../../../widgets/ui/controls.dart';
 import '../../../widgets/ui/large_title_page.dart';
 import '../../../widgets/ui/media.dart';
@@ -128,6 +130,21 @@ class _ChartHeader extends ConsumerWidget {
             const SizedBox(height: Space.xs),
             Text(chart.note!, style: t.footnote.copyWith(color: t.textMuted)),
           ],
+          const SizedBox(height: Space.md),
+          _InstrumentDisclosure(
+            label: 'Chart shape',
+            summary: 'Rank signal',
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(Radii.cover),
+              child: RidgeSeismograph(
+                height: desk ? 48 : 148,
+                elevations: [
+                  for (final e in chart.entries)
+                    (1.0 - (e.rank - 1) / 50.0).clamp(0.1, 1.0),
+                ],
+              ),
+            ),
+          ),
           const SizedBox(height: Space.lg),
           lead(PlayShuffleButtons(
             onPlay: playable == 0 ? null : () => playChart(context, ref, chart),
@@ -147,6 +164,73 @@ class _ChartHeader extends ConsumerWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// Decorative chart context stays available without taking vertical space
+/// away from the ranked rows and their actions.
+class _InstrumentDisclosure extends StatefulWidget {
+  final String label;
+  final String summary;
+  final Widget child;
+
+  const _InstrumentDisclosure({
+    required this.label,
+    required this.summary,
+    required this.child,
+  });
+
+  @override
+  State<_InstrumentDisclosure> createState() => _InstrumentDisclosureState();
+}
+
+class _InstrumentDisclosureState extends State<_InstrumentDisclosure> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeTokens.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          button: true,
+          toggled: _open,
+          label: '${widget.label}, ${_open ? 'expanded' : 'collapsed'}',
+          child: NaviPressable(
+            onTap: () => setState(() => _open = !_open),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: Space.xs),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${widget.label} · ${widget.summary}',
+                      style: t.footnote.copyWith(color: t.textMuted),
+                    ),
+                  ),
+                  AnimatedRotation(
+                    turns: _open ? 0.25 : 0,
+                    duration: Motion.standard,
+                    child: NaviIcon(NaviGlyph.chevron, size: 16, color: t.textMuted),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        AnimatedSize(
+          duration: Motion.standard,
+          curve: Curves.easeOut,
+          child: _open
+              ? Padding(
+                  padding: const EdgeInsets.only(top: Space.xs),
+                  child: widget.child,
+                )
+              : const SizedBox.shrink(),
+        ),
+      ],
     );
   }
 }

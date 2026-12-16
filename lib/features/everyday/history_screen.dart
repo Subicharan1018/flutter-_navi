@@ -6,6 +6,7 @@ import '../../models/song.dart';
 import '../../providers/player_provider.dart';
 import '../../utils/queue_actions.dart';
 import '../../widgets/art/navi_icons.dart';
+import '../../widgets/instruments/strata_timeline.dart';
 import '../../widgets/song_tile.dart';
 import '../../widgets/ui/controls.dart';
 import '../../widgets/ui/large_title_page.dart';
@@ -80,7 +81,18 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                   : 'Try a different word, or a day like “yesterday”.',
             ),
           )
-        else
+        else ...[
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(Space.gutter, Space.sm, Space.gutter, Space.xs),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(Radii.cover),
+                child: StrataTimeline(
+                  dayCounts: [for (final d in days.take(24)) d.entries.length],
+                ),
+              ),
+            ),
+          ),
           for (final day in days) ...[
             SliverToBoxAdapter(child: _DayHeader(label: day.label)),
             for (final part in splitByPart(day))
@@ -99,6 +111,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                 ),
               ]),
           ],
+        ],
         if (!state.reachedEnd && state.entries.isNotEmpty)
           const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(Space.lg), child: LoadingState())),
       ],

@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/desktop_instruments.dart' show desktopOnlyInstruments;
 import '../../core/theme.dart';
 import '../../models/song.dart';
 import '../../providers/player_provider.dart';
 import '../../utils/format.dart';
 import '../../widgets/desktop_dialogs.dart';
+import '../../widgets/instruments/phase_bridge_ribbon.dart';
 import 'song_trim.dart';
 import 'song_trim_providers.dart';
 
@@ -71,8 +73,24 @@ class _SongTrimSheetState extends ConsumerState<SongTrimSheet> {
         children: [
           Text(widget.song.title, style: t.headline, maxLines: 1, overflow: TextOverflow.ellipsis),
           const SizedBox(height: Space.md),
+          if (desktopOnlyInstruments) ...[
+            PhaseBridgeRibbon(
+              seed: widget.song.id,
+              durationSeconds: _dur,
+              startSeconds: _start.clamp(0, _dur.toDouble()),
+              endSeconds: _end.clamp(0, _dur.toDouble()),
+              onChanged: (s, e) => setState(() {
+                _start = s;
+                _end = e;
+              }),
+            ),
+            const SizedBox(height: Space.md),
+          ],
           RangeSlider(
-            values: RangeValues(_start.clamp(0, _dur.toDouble()), _end.clamp(0, _dur.toDouble())),
+            values: RangeValues(
+              _start.clamp(0, _dur.toDouble()),
+              _end.clamp(0, _dur.toDouble()),
+            ),
             max: _dur.toDouble(),
             onChanged: (v) => setState(() {
               _start = v.start;

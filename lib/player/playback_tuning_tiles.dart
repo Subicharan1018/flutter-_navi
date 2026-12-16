@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/desktop_instruments.dart' show desktopOnlyInstruments;
 import '../core/theme.dart';
 import '../features/equalizer/ui/equalizer_screen.dart';
 import '../providers/player_provider.dart';
@@ -8,6 +9,7 @@ import '../providers/settings_provider.dart';
 import '../services/playback_tuning.dart';
 import '../widgets/art/navi_icons.dart';
 import '../widgets/desktop_dialogs.dart';
+import '../widgets/instruments/strobe_flywheel.dart';
 
 String formatSpeed(double speed) {
   final s = speed.toStringAsFixed(2);
@@ -59,12 +61,21 @@ class _SpeedSheet extends ConsumerWidget {
               style: naviText(20, FontWeight.w700, t.textPrimary),
             ),
             const SizedBox(height: 16),
-            Center(
-              child: Text(
-                formatSpeed(speed),
-                style: naviText(34, FontWeight.w700, t.textPrimary),
+            if (desktopOnlyInstruments)
+              Center(
+                child: StrobeFlywheel(
+                  speed: speed,
+                  onChanged: notifier.setPlaybackSpeed,
+                  size: 164,
+                ),
               ),
-            ),
+            if (!desktopOnlyInstruments)
+              Center(
+                child: Text(
+                  formatSpeed(speed),
+                  style: naviText(34, FontWeight.w700, t.textPrimary),
+                ),
+              ),
             Slider(
               value: speed,
               min: kMinPlaybackSpeed,

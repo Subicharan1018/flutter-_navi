@@ -3,10 +3,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme.dart';
+import '../../../utils/platform_utils.dart';
 import '../../../widgets/art/navi_icons.dart';
 import '../../../widgets/ui/action_sheet.dart' show showToast;
 import '../../../widgets/ui/grouped_list.dart';
 import '../../../widgets/ui/large_title_page.dart';
+import '../../../widgets/ui/navi_icon_button.dart';
 import '../logic/status_model.dart';
 import '../logic/status_providers.dart';
 
@@ -35,13 +37,42 @@ class StatusScreen extends ConsumerWidget {
     final now = ref.read(statusClockProvider)();
     final ctl = ref.read(statusControllerProvider.notifier);
     final checking = rows.any((r) => r.busy);
+    final latencies = [
+      for (final row in rows)
+        if (row.latency != null) row.latency!,
+    ];
+    final currentLatency = latencies.isEmpty
+        ? null
+        : latencies.reduce((a, b) => a >= b ? a : b);
+    final summary = checking
+        ? 'Checking services…'
+        : currentLatency == null
+            ? 'Current latency unavailable'
+            : 'Current latency ${formatLatency(currentLatency)}';
 
     return LargeTitlePage(
       title: 'Connection & status',
       clearPlayer: false,
+      trailing: PlatformUtils.isDesktop
+          ? NaviIconButton(
+              key: const ValueKey('copy-diagnostics'),
+              glyph: NaviGlyph.doc,
+              tooltip: 'Copy diagnostics',
+              onTap: () => _copy(context, ref),
+            )
+          : null,
       onRefresh: ctl.refreshAll,
       slivers: [
         SliverList.list(children: [
+          if (PlatformUtils.isDesktop)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Space.gutter, Space.sm, Space.gutter, Space.xs),
+              child: Semantics(
+                header: true,
+                label: summary,
+                child: Text(summary, style: t.footnote.copyWith(color: t.textMuted)),
+              ),
+            ),
           GroupedSection(
             header: 'Services',
             footer: 'Checked when this page opens, and when you refresh or retry. Nothing runs in the background.',
@@ -82,14 +113,15 @@ class StatusScreen extends ConsumerWidget {
                 onTap: checking ? null : ctl.refreshAll,
                 showChevron: false,
               ),
-              GroupedRow(
-                key: const ValueKey('copy-diagnostics'),
-                title: 'Copy diagnostics',
-                subtitle: 'A report for support. Passwords and tokens are never included.',
-                icon: NaviGlyph.doc,
-                onTap: () => _copy(context, ref),
-                showChevron: false,
-              ),
+              if (!PlatformUtils.isDesktop)
+                GroupedRow(
+                  key: const ValueKey('copy-diagnostics'),
+                  title: 'Copy diagnostics',
+                  subtitle: 'A report for support. Passwords and tokens are never included.',
+                  icon: NaviGlyph.doc,
+                  onTap: () => _copy(context, ref),
+                  showChevron: false,
+                ),
             ],
           ),
         ]),

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../../../core/hive_boxes.dart';
+import '../../../core/layout/window_size.dart';
 
 /// The desktop shell's own, remembered layout: how wide the library rail and the
 /// right panel are, and whether the rail is collapsed to icons. Each is a
@@ -13,6 +14,8 @@ abstract final class DesktopLayout {
   static const _kRail = 'desktop_rail_width';
   static const _kCollapsed = 'desktop_rail_collapsed';
   static const _kPanel = 'desktop_panel_width';
+  static const _kPanelOpenDocked = 'desktop_panel_open_docked';
+  static const _kPanelOpenOverlay = 'desktop_panel_open_overlay';
   static const _kLibraryGrid = 'desktop_library_grid';
 
   static final railWidth = ValueNotifier<double>(_readDouble(_kRail, railDefault, railMin, railMax));
@@ -46,6 +49,19 @@ abstract final class DesktopLayout {
   }
 
   static final panelWidth =ValueNotifier<double>(_readDouble(_kPanel, panelDefault, panelMin, panelMax));
+
+  /// The inspector has a separate remembered open state for docked and
+  /// overlay layouts. A wide desktop defaults open; a sub-1280 desktop
+  /// defaults on-demand.
+  static bool panelOpen(WindowSize size) => _readBool(
+        size.hasSidePanel ? _kPanelOpenDocked : _kPanelOpenOverlay,
+        size.hasSidePanel,
+      );
+
+  static void savePanelOpen(WindowSize size, bool open) => _save(
+        size.hasSidePanel ? _kPanelOpenDocked : _kPanelOpenOverlay,
+        open,
+      );
 
   static double _readDouble(String key, double fallback, double min, double max) {
     try {

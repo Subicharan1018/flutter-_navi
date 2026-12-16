@@ -20,8 +20,9 @@ static bool IsVelopackHook(const wchar_t *command_line) {
   return command_line != nullptr && wcsstr(command_line, L"--veloapp-") != nullptr;
 }
 
-// Files named on this launch (Explorer "Open with", a double-clicked .flac):
-// anything after the exe that is not a --flag, newline separated.
+#ifdef NDEBUG
+// Files named on this release launch (Explorer "Open with", a double-clicked
+// .flac): anything after the exe that is not a --flag, newline separated.
 static std::wstring FilesFromCommandLine() {
   int argc = 0;
   wchar_t **argv = ::CommandLineToArgvW(::GetCommandLineW(), &argc);
@@ -57,6 +58,7 @@ static bool ActivateRunningInstance() {
   }
   return true;
 }
+#endif
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
@@ -78,9 +80,16 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   }
 #endif
 
-  // One stable identity for the taskbar, the volume flyout (SMTC) and toasts.
-  // Must match AppNotifier._aumid in Dart, and be set before any window exists.
-  ::SetCurrentProcessExplicitAppUserModelID(L"NaviVibe");
+#ifdef _DEBUG
+  constexpr wchar_t kAppUserModelId[] = L"NaviVibe.Dev";
+  constexpr wchar_t kWindowTitle[] = L"NaviVibe Dev";
+#else
+  constexpr wchar_t kAppUserModelId[] = L"NaviVibe";
+  constexpr wchar_t kWindowTitle[] = L"NaviVibe";
+#endif
+
+  // The debug identity keeps taskbar grouping separate from the installed app.
+  ::SetCurrentProcessExplicitAppUserModelID(kAppUserModelId);
 
   // Attach to console when present (e.g., 'flutter run') or create a
   // new console when running with a debugger.
@@ -105,7 +114,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   FlutterWindow window(project);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
-  if (!window.Create(L"NaviVibe", origin, size)) {
+  if (!window.Create(kWindowTitle, origin, size)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);

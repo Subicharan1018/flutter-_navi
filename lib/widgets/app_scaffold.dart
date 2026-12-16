@@ -495,15 +495,33 @@ class _DesktopShell extends ConsumerStatefulWidget {
 }
 
 class _DesktopShellState extends ConsumerState<_DesktopShell> {
-  PanelKind? _panel = PanelKind.about;
+  PanelKind? _panel = DesktopLayout.panelOpen(WindowSize.expanded) ? PanelKind.about : null;
 
   /// The panel opened over the content when the window is too narrow to dock it.
-  PanelKind? _overlay;
+  PanelKind? _overlay = DesktopLayout.panelOpen(WindowSize.medium) ? PanelKind.about : null;
 
-  void _toggleOverlay(PanelKind p) => setState(() => _overlay = _overlay == p ? null : p);
+  void _toggleOverlay(PanelKind p) {
+    final next = _overlay == p ? null : p;
+    setState(() => _overlay = next);
+    DesktopLayout.savePanelOpen(WindowSize.medium, next != null);
+  }
 
-  void _togglePanel(PanelKind p) =>
-      setState(() => _panel = _panel == p ? null : p);
+  void _togglePanel(PanelKind p) {
+    final next = _panel == p ? null : p;
+    setState(() => _panel = next);
+    DesktopLayout.savePanelOpen(WindowSize.expanded, next != null);
+  }
+
+  void _closePanel(WindowSize size) {
+    setState(() {
+      if (size.hasSidePanel) {
+        _panel = null;
+      } else {
+        _overlay = null;
+      }
+    });
+    DesktopLayout.savePanelOpen(size, false);
+  }
 
   @override
   void initState() {
@@ -572,7 +590,7 @@ class _DesktopShellState extends ConsumerState<_DesktopShell> {
                     child: PanelOverlay(
                       panel: overlay,
                       onChange: (p) => setState(() => _overlay = p),
-                      onClose: () => setState(() => _overlay = null),
+                      onClose: () => _closePanel(size),
                       child: FocusRegion(
                         order: 2,
                         name: 'Page',
@@ -612,7 +630,7 @@ class _DesktopShellState extends ConsumerState<_DesktopShell> {
                         child: NowPlayingPanel(
                           panel: panel,
                           onChange: (p) => setState(() => _panel = p),
-                          onClose: () => setState(() => _panel = null),
+                          onClose: () => _closePanel(size),
                         ),
                       ),
                     ),

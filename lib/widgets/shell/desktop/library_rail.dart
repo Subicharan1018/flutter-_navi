@@ -116,6 +116,7 @@ class _LibraryRailState extends ConsumerState<LibraryRail> {
                     padding: EdgeInsets.fromLTRB(collapsed ? Space.sm : Space.md, Space.md, collapsed ? Space.sm : Space.md, 0),
                     child: Column(
                       children: [
+                        if (!collapsed) const _RailGroupLabel('Destinations'),
                         for (final dest in AppTab.browseTabs)
                           RailRow(
                             icon: dest.icon,
@@ -137,6 +138,7 @@ class _LibraryRailState extends ConsumerState<LibraryRail> {
                     onOpen: () => widget.onSelect(AppTab.library),
                   ),
                   if (!collapsed) ...[
+                    const _RailGroupLabel('Library filters'),
                     _Filters(
                       filter: _filter,
                       onChange: (f) => setState(() => _filter = f),
@@ -192,6 +194,20 @@ class _LibraryRailState extends ConsumerState<LibraryRail> {
 }
 
 // ── Header, filters, find ────────────────────────────────────────────────────
+
+class _RailGroupLabel extends StatelessWidget {
+  final String label;
+  const _RailGroupLabel(this.label);
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      header: true,
+      label: label,
+      child: const SizedBox.shrink(),
+    );
+  }
+}
 
 class _LibraryHeader extends StatelessWidget {
   final bool collapsed;

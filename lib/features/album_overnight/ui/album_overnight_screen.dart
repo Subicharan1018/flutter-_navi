@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme.dart';
 import '../../../widgets/art/navi_icons.dart';
 import '../../../widgets/cover_art.dart';
+import '../../../widgets/instruments/buffer_instruments.dart';
 import '../../../widgets/ui/action_sheet.dart' show confirmDestructive, showToast;
 import '../../../widgets/ui/large_title_page.dart';
 import '../../../widgets/ui/media.dart' show TintedButton;
@@ -100,9 +101,17 @@ class _Body extends ConsumerWidget {
             children: [
               Text(a.waiting == 0 ? 'Nothing waiting' : '${a.waiting} ${a.waiting == 1 ? 'track' : 'tracks'} to fetch', style: t.headline),
               const SizedBox(height: Space.xs),
-              Text(
-                a.downloadNote ?? 'Tracks download between ${a.nightFrom} and ${a.nightTo} am, up to ${a.perNight} a night.',
-                style: t.subheadline,
+              Row(
+                children: [
+                  NocturnalHorizonArc(nightFrom: a.nightFrom, nightTo: a.nightTo, queuedCount: a.waiting, size: 78),
+                  const SizedBox(width: Space.md),
+                  Expanded(
+                    child: Text(
+                      a.downloadNote ?? 'Tracks download between ${a.nightFrom} and ${a.nightTo} am, up to ${a.perNight} a night.',
+                      style: t.subheadline,
+                    ),
+                  ),
+                ],
               ),
               if (open.isNotEmpty) ...[
                 const SizedBox(height: Space.md),

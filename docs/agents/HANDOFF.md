@@ -18,6 +18,68 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2026-12-16 - Codex - main
+- Did: added opt-in `NAVIVIBE_DEV_PROFILE` isolation for Windows debug: separate Hive boxes and encryption key, SharedPreferences/app-support namespace via debug version metadata, crash log and download folder, window/taskbar identity, and no dev tray, toast, hotkey, or file registration. Built and launched `NaviVibe Dev` from `build/navivibe-dev/windows/x64/runner/Debug/navivibe.exe`.
+- Verified: `flutter build windows --debug --no-pub --dart-define=NAVIVIBE_DEV_PROFILE=true` succeeded in 88.4s; Flutter build-dir restored to `build`; `dart analyze lib` -> no issues found; dev startup log shows SharedPreferences migration complete and no auth-box recovery. The window is open as `NaviVibe Dev`. No goldens changed. No tests rerun in this profile-isolation step; the preceding Phase A entry records the focused Flow suite result (15 passed).
+- Open: the isolated profile is intentionally empty and opens at Sign In; no installed-profile credentials or server settings were copied. The live sign-in screen has a Username label wrapping onto two lines at 1280x800. Other routes were not reopened in this isolated run; the route-by-route review and captures below remain from 2026-12-15. The earlier unisolated launch and its possible effect on saved sign-in are recorded in the preceding entry.
+- Release: `[skip release]`
+
+---
+
+### 2026-12-15 · Codex · main
+- Did: rebuilt only `lib/features/flow/ui/flow_section.dart` from `HEAD`, preserving the first-use tooltip and desktop-gated Isobar host with no formatting churn in untouched code. Diff stat: 32 insertions, 3 deletions. Added no golden changes.
+- Verified: `dart.exe analyze lib` → `No issues found!`; `flutter test --no-pub test/features/flow/flow_section_test.dart` with loopback `NO_PROXY` → 15 passed; `git diff --check -- lib/features/flow/ui/flow_section.dart` clean.
+- Open: the Windows debug build compiled under `build/navivibe-dev/windows/x64/runner/Debug`, but startup reported a lock conflict on the shared credentials store and entered its recovery path. The debug run was stopped; do not use it for a visual sign-off until dev data is isolated and the installed app's sign-in state is checked. The default debug output was locked (`LNK1168`). The prior route-by-route Impeccable review remains in `docs/design-reviews/desktop-impeccable-review.md`; no current-build window surfaced for a fresh visual review. Flutter's build-dir setting is back to `build`.
+- Release: `[skip release]`
+
+### 2026-12-15 · Codex · main
+- Did: corrected the Phase A instrument boundary and hosts: physical instruments are desktop-only by default, Flow's Isobar is gated, and the existing Trending Ridge chart remains the cross-platform exception behind a collapsed expander. Status keeps latest latency as desktop summary text; the speed Slider and trim RangeSlider remain available. Removed the unapproved Moire/HalfLife host placements; added instrument semantics. No golden references were changed.
+- Verified: `dart.exe analyze lib` → `No issues found!`. `test/goldens/` has no changed files. No tests or Windows build were run in this repair pass.
+- Open: full focused verification and 1280×800/1000 px screenshots remain pending. `flow_section.dart` has a whole-file formatting diff that needs a narrow cleanup; the untracked Track DNA sheet remains untouched under the earlier scope instruction.
+- Release: `[skip release]`
+
+### 2026-12-15 · Codex · main
+- Did: attempted the affected golden tests and an `--update-goldens` run; generated references were restored. This entry is superseded by the server-availability correction below: the run was made while Navidrome/social fixtures were unavailable or returning HTTP 400, so its image diffs do not establish product drift.
+- Verified: a targeted Flow/Trending run reported 2 passed and 4 image diffs; a broader run reported 13 failures before it was stopped. Those results are inconclusive while required services are unavailable. No golden reference changes remain in the working tree.
+- Open: rerun the affected suite with the required services healthy; review any remaining diffs before considering reference updates.
+- Release: `[skip release]`
+
+### 2026-12-15 · Codex · main
+- Did: finished an earlier Phase A shell pass and review artifacts. The statement that existing instruments remained enabled on phone/TV/mobile Web was incorrect and is superseded by the correction above. TrackDnaSheet and `lib/features/ai_shuffle/**` were left untouched. Saved live Home/Library/Queue/Search/Settings captures under `docs/review/screenshots/phase-a/`; those captures are local-only and excluded from the public branch because they contain personal listening/library data.
+- Verified: the earlier analyzer and focused-suite counts (113, 61, and 21) predate the current corrections. The reported 22 golden failures are inconclusive because required services were unavailable; do not use them to justify updating references.
+- Open: exact 1280×800 and 1000 px saved screenshots remain pending. Do not begin Phase B until the current gate behavior and the affected goldens are reviewed with services healthy.
+- Release: `[skip release]`
+
+### 2026-12-15 · Codex · main
+- Did: completed the live desktop screenshot pass and expanded `docs/design-reviews/desktop-impeccable-review.md` with route-by-route findings for Home, Search, Shuffle, Jam, Stats, Library, Trending, Settings, Equalizer, Queue, Status, Lyrics, About, and the full-screen player. Recorded the Smart Shuffle awkward-space issue as deferred because `lib/features/ai_shuffle/**` is out of scope, and documented the installed-binary caveat for Phase A visual verification.
+- Verified: `git diff --check` clean apart from existing generated-plugin line-ending warnings. Focused Flutter analyzer/tests passed earlier in this task: `flutter analyze --no-pub lib` and the two focused test batches (`+19`, `+81`).
+- Open: the Windows build was not verified; no successful fresh debug build result is established. The source-level change in `windows/runner/main.cpp` is not build evidence. The installed app identity also means its screenshot does not verify these source edits. No commit or push.
+- Release: `[skip release]`
+
+### 2026-12-15 · Codex · main
+- Did: started Phase A from the corrected adoption plan. Added the desktop-only instrument gate across every currently hosted instrument, kept `TrackDnaSheet` and `lib/features/ai_shuffle/**` untouched, moved Queue’s single `TensionQueueSpine` below the Playing Next summary, changed Status to text-only current latency, collapsed Trending’s Ridge companion by default, and changed the inspector dock breakpoint to 1280 px with remembered docked/overlay preference.
+- Verified: the plan now records the exact Phase A files, the pre-instrument non-desktop golden decision, confirmed Stats and social Quiet Hours providers, and the Moire/HalfLife later-decision status. Added breakpoint and gate unit coverage. Flutter/Dart commands were silent in this environment and were stopped; no pass is claimed.
+- Open: run the focused Flutter tests/analyzer when the local Flutter tool responds; then inspect the running desktop app at 1920×1200, 1280×800, and a 1000 px-tall window before closing Phase A.
+- Release: `[skip release]`
+
+### 2026-12-15 · Codex · main
+- Did: corrected `docs/review/desktop-adoption-plan.md` per direction: kept TrackDnaSheet unchanged, moved Status/Trending/Queue decisions to Phase A, deferred LatencyOscilloscope, added the full non-desktop render audit and confirmed Stats/Quiet Hours sources and Phase A files. No Dart changes.
+- Verified: source inspection confirmed `IsobarWindField` is unguarded in Flow, Stats day counts come from `contributionGraphProvider` / `ContributionDay`, and `FriendAlertSettings` is social-only Quiet Hours state.
+- Open: wait for approval before starting Phase A coding; MoireBlendField and HalfLifeOrbit remain listed for a later placement decision.
+- Release: `[skip release]`
+
+### 2026-12-15 · Codex · main
+- Did: completed the documentation-only audit and adoption plan at `docs/review/desktop-adoption-plan.md`, using the existing desktop review as the named review-file substitute. No Dart, test, golden, server, endpoint, or package changes.
+- Verified: required repository docs and the `prototype/physical-instruments` worktree were inspected; plan records host/data gaps, shell phases, golden scope, and conflicts.
+- Open: wait for approval before starting Phase A shell coding; resolve the out-of-scope Smart Shuffle Harmonograph placement and add the `desktopInstruments` flag before later phases.
+- Release: `[skip release]`
+
+### 2026-12-15 · Codex · main
+- Did: graduated the tested physical-instrument layer from `prototype/physical-instruments` into `main`; added the desktop Impeccable review at `docs/design-reviews/desktop-impeccable-review.md`; compacted Status and Trending instruments for narrow desktop layouts and added a title-bar copy-diagnostics action. No commit or push.
+- Verified: `flutter analyze --no-pub lib` clean; focused instrument, Status, and Trending tests pass (39 tests). Impeccable changed-file detector returned no findings. Fresh Windows debug run is not verified because the existing native runner warning `C2220` stops the build.
+- Open: run the full non-golden suite and desktop golden suite when the Windows runner warning is resolved; hardware/server behavior remains unverified.
+- Release: `[skip release]`
+
 ### 2026-12-15 · Claude · main
 - Did: server Reshuffle fix `reshuffle-v2` (commit `16fe19d`, `[skip release]`). Rejected
   songs no longer count as listened to, and a reshuffle ranks with the session-opening

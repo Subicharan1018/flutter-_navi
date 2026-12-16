@@ -60,6 +60,14 @@ IDI_APP_ICON            ICON                    "resources\\app_icon.ico"
 // Version
 //
 
+#ifdef _DEBUG
+#define NAVIVIBE_COMPANY_NAME "NaviVibe Dev"
+#define NAVIVIBE_PRODUCT_NAME "NaviVibe Dev"
+#else
+#define NAVIVIBE_COMPANY_NAME "NaviVibe"
+#define NAVIVIBE_PRODUCT_NAME "NaviVibe"
+#endif
+
 #if defined(FLUTTER_VERSION_MAJOR) && defined(FLUTTER_VERSION_MINOR) && defined(FLUTTER_VERSION_PATCH) && defined(FLUTTER_VERSION_BUILD)
 #define VERSION_AS_NUMBER FLUTTER_VERSION_MAJOR,FLUTTER_VERSION_MINOR,FLUTTER_VERSION_PATCH,FLUTTER_VERSION_BUILD
 #else
@@ -89,13 +97,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "NaviVibe" "\0"
-            VALUE "FileDescription", "NaviVibe" "\0"
+            VALUE "CompanyName", NAVIVIBE_COMPANY_NAME "\0"
+            VALUE "FileDescription", NAVIVIBE_PRODUCT_NAME "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "NaviVibe" "\0"
+            VALUE "InternalName", NAVIVIBE_PRODUCT_NAME "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 NaviVibe. All rights reserved." "\0"
             VALUE "OriginalFilename", "navivibe.exe" "\0"
-            VALUE "ProductName", "NaviVibe" "\0"
+            VALUE "ProductName", NAVIVIBE_PRODUCT_NAME "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

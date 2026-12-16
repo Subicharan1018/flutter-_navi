@@ -7,6 +7,7 @@ import 'package:audio_service_mpris/audio_service_mpris.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:window_manager/window_manager.dart';
 import 'core/hive_boxes.dart';
+import 'core/build_flavor.dart';
 import 'core/idle_trim.dart';
 import 'core/web_session.dart';
 import 'utils/web_form_factor.dart';
@@ -155,7 +156,7 @@ Future<void> main(List<String> args) async {
   if (PlatformUtils.supportsWindowManager) {
     await windowManager.ensureInitialized();
     final options = WindowOptions(
-      title: 'NaviVibe',
+      title: kNaviVibeDevProfile ? 'NaviVibe Dev' : 'NaviVibe',
       size: Size(1280, 800),
       minimumSize: WindowManagerService.minimumSize,
       center: true,
@@ -274,7 +275,7 @@ Future<void> main(List<String> args) async {
     ]).install());
   }
 
-  if (DesktopTray.supported) {
+  if (DesktopTray.supported && !kNaviVibeDevProfile) {
     final player = container.read(playerProvider.notifier);
     unawaited(DesktopTray.instance
         .init(PlaybackTransport(
@@ -334,7 +335,9 @@ void _wireDesktopOpenFiles(List<String> args) {
       if (paths.isNotEmpty) await play(paths);
     });
   }
-  if (PlatformUtils.isWindows) unawaited(registerWindowsFileTypes());
+  if (PlatformUtils.isWindows && !kNaviVibeDevProfile) {
+    unawaited(registerWindowsFileTypes());
+  }
 }
 
 /// The global shortcut: leave the mini player, show and focus the window, and

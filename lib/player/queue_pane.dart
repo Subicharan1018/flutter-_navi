@@ -15,6 +15,7 @@ import '../providers/settings_provider.dart';
 import '../utils/platform_utils.dart';
 import '../utils/queue_actions.dart';
 import '../widgets/art/navi_icons.dart';
+import '../widgets/instruments/tension_queue_spine.dart';
 import '../widgets/table/song_table.dart' show SongDrag;
 import '../widgets/desktop_dialogs.dart';
 import '../widgets/options_menu.dart' show showSongActions;
@@ -218,6 +219,14 @@ class _QueuePaneState extends ConsumerState<QueuePane> {
                     ],
                   ),
                 ),
+                if (currentSong != null || upNext.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(Space.gutter, Space.xs, Space.gutter, Space.xs),
+                    child: TensionQueueSpine(
+                      historyCount: history.length,
+                      upNextCount: upNext.length,
+                    ),
+                  ),
                 // Shuffle, repeat and autoplay act on this device's player.
                 if (!remote && footer == null) const _ModePills(),
                 const SizedBox(height: 6),

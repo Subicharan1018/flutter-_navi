@@ -8,6 +8,7 @@ import '../../../models/catalog.dart';
 import '../../../providers/catalog_provider.dart';
 import '../../../utils/format.dart';
 import '../../../widgets/art/navi_icons.dart';
+import '../../../widgets/instruments/optical_sieve_field.dart';
 import '../../../widgets/ui/action_sheet.dart';
 import '../../moods/data/mood_labels.dart';
 import '../data/smart_evaluator.dart';
@@ -116,6 +117,20 @@ class _SmartPlaylistEditorState extends ConsumerState<SmartPlaylistEditor> {
             padding: const EdgeInsets.symmetric(vertical: Space.md),
           ),
           const SizedBox(height: Space.lg),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(Radii.cover),
+            child: OpticalSieveField(
+              gateCount: _rules.children.length,
+              isOrGroup: !_rules.matchAll,
+              matchRatio: facts.maybeWhen(
+                data: (f) => f.isEmpty
+                    ? 0.5
+                    : SmartEvaluator.evaluate(_draft(), f, now: DateTime.now()).length / f.length,
+                orElse: () => 0.4,
+              ),
+            ),
+          ),
+          const SizedBox(height: Space.sm),
           _MatchCount(
             state: facts.whenData((f) => SmartEvaluator.evaluate(_draft(), f, now: DateTime.now()).length),
             onRetry: () => ref.invalidate(smartFactsProvider),

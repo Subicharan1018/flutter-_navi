@@ -7,6 +7,7 @@ import '../core/theme.dart';
 import '../models/song.dart';
 import '../providers/player_provider.dart';
 import '../widgets/art/navi_icons.dart';
+import '../widgets/instruments/temporal_instruments.dart';
 
 /// Sleep timer state. Lives at app scope so closing Now Playing (or the
 /// whole player route) never silently cancels a timer the listener set.
@@ -123,6 +124,7 @@ class _SleepTimerSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ThemeTokens.of(context);
     final st = ref.watch(sleepTimerProvider);
+    final rem = st.remaining(DateTime.now());
     final n = ref.read(sleepTimerProvider.notifier);
     void done() => Navigator.of(context).pop();
     return SafeArea(
@@ -134,6 +136,16 @@ class _SleepTimerSheet extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
             child: Text('Stop playing in', style: naviText(20, FontWeight.w700, t.textPrimary)),
+          ),
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: EclipseDial(
+                minutes: rem == null ? 30 : rem.inMinutes.clamp(5, 90),
+                remainingFraction: rem == null ? 1.0 : (rem.inMinutes / 90.0).clamp(0.05, 1.0),
+                onChanged: (m) => n.setMinutes(m),
+              ),
+            ),
           ),
           for (final m in const [5, 15, 30, 45, 60, 90])
             ListTile(

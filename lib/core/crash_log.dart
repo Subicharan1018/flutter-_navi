@@ -2,6 +2,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'build_flavor.dart';
+
 /// Keeps the last uncaught error on the device so it can be shown in
 /// Settings > About when the app "closes unexpectedly" on someone's phone.
 abstract final class CrashLog {
@@ -11,7 +13,11 @@ abstract final class CrashLog {
   static Future<File?> _file() async {
     try {
       final dir = await getApplicationDocumentsDirectory();
-      return File('${dir.path}/$_fileName');
+      final profileDir = kNaviVibeDevProfile
+          ? Directory('${dir.path}${Platform.pathSeparator}NaviVibe Dev')
+          : dir;
+      if (kNaviVibeDevProfile) await profileDir.create(recursive: true);
+      return File('${profileDir.path}${Platform.pathSeparator}$_fileName');
     } catch (_) {
       return null;
     }
