@@ -13,6 +13,9 @@ import 'instrument_canvas.dart';
 /// Plots day density counts as calibrated rounded bars + a continuous smoothed
 /// upper density envelope + clean horizontal strata contour bands sliced
 /// across bars — crisp, layered geometry with zero random speckling.
+///
+/// [dayCounts] runs oldest to newest, one entry per day that has plays; the
+/// total is written under the plot. Hidden when there are no days.
 class StrataTimeline extends StatelessWidget {
   final List<int> dayCounts;
   final int? selectedDay;
@@ -38,31 +41,48 @@ class StrataTimeline extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!desktopInstruments) return const SizedBox.shrink();
+    if (!desktopInstruments || dayCounts.isEmpty) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
+    final days = dayCounts.length;
+    final total = dayCounts.fold<int>(0, (sum, count) => sum + count);
+    final busiest = dayCounts.reduce(math.max);
+    String n(int v, String one) => '$v ${v == 1 ? one : '${one}s'}';
     return instrumentSemantics(
-      label: 'Listening history by day',
-      value: '${dayCounts.length} days, ${dayCounts.fold<int>(0, (sum, count) => sum + count)} plays',
-      child: LayoutBuilder(
-        builder: (context, box) => GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: (d) => _pick(d.localPosition, box.maxWidth),
-          onHorizontalDragUpdate: (d) => _pick(d.localPosition, box.maxWidth),
-          child: RepaintBoundary(
-            child: SizedBox(
-              height: height,
-              width: double.infinity,
-              child: CustomPaint(
-                painter: _StrataPainter(
-                  counts: dayCounts,
-                  selected: selectedDay,
-                  ink: t.accent,
-                  ground: t.bgBase,
+      label: 'Plays by day',
+      value: '${n(days, 'listening day')}, ${n(total, 'play')}, busiest day ${n(busiest, 'play')}',
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LayoutBuilder(
+            builder: (context, box) => GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown: (d) => _pick(d.localPosition, box.maxWidth),
+              onHorizontalDragUpdate: (d) => _pick(d.localPosition, box.maxWidth),
+              child: RepaintBoundary(
+                child: SizedBox(
+                  height: height,
+                  width: double.infinity,
+                  child: CustomPaint(
+                    painter: _StrataPainter(
+                      counts: dayCounts,
+                      selected: selectedDay,
+                      ink: t.accent,
+                      ground: t.bgBase,
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
-        ),
+          const SizedBox(height: Space.xs),
+          ExcludeSemantics(
+            child: Text(
+              '${n(total, 'play')} over ${n(days, 'listening day')}',
+              style: t.caption1.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+            ),
+          ),
+        ],
       ),
     );
   }

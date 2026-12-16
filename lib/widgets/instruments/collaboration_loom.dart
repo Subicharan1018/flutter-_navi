@@ -14,6 +14,9 @@ import 'instrument_canvas.dart';
 /// artist/composer hub on the right. Tapping a film strums a true pinned-end
 /// transverse wave (`sin(pi * u)`) and sends smooth gradient light packets along
 /// its chord — zero particle noise.
+///
+/// The film and song totals are written under the plot. Hidden with fewer
+/// than two films, where there is nothing to connect.
 class CollaborationLoom extends StatefulWidget {
   final List<int> filmSongCounts;
   final int? selectedFilm;
@@ -68,38 +71,56 @@ class _CollaborationLoomState extends State<CollaborationLoom> with SingleTicker
 
   @override
   Widget build(BuildContext context) {
-    if (!desktopInstruments) return const SizedBox.shrink();
+    final counts = widget.filmSongCounts;
+    if (!desktopInstruments || counts.length < 2) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
-    final shown = widget.filmSongCounts.take(18).toList();
+    final shown = counts.take(18).toList();
+    final films = counts.length;
+    final songs = counts.fold<int>(0, (sum, count) => sum + count);
+    final most = counts.reduce(math.max);
+    String n(int v, String one) => '$v ${v == 1 ? one : '${one}s'}';
     return instrumentSemantics(
-      label: 'Film and credit collaboration map',
-      value: '${shown.length} films, ${shown.fold<int>(0, (sum, count) => sum + count)} credited songs',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapUp: (d) {
-          if (shown.isEmpty || widget.onSelectFilm == null) return;
-          final idx = ((d.localPosition.dy / widget.height).clamp(0.0, 0.999) * shown.length).floor();
-          HapticFeedback.selectionClick();
-          _strum[0] = 1.0;
-          widget.onSelectFilm!(idx);
-          _clock.wake();
-        },
-        child: RepaintBoundary(
-          child: SizedBox(
-            height: widget.height,
-            width: double.infinity,
-            child: CustomPaint(
-              painter: _LoomPainter(
-                clock: _clock,
-                counts: shown,
-                selected: widget.selectedFilm,
-                strum: _strum,
-                ink: t.accent,
-                ground: t.bgBase,
+      label: 'Credits map',
+      value: '${n(films, 'film')}, ${n(songs, 'credited song')}, up to $most in one film',
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapUp: (d) {
+              if (widget.onSelectFilm == null) return;
+              final idx = ((d.localPosition.dy / widget.height).clamp(0.0, 0.999) * shown.length).floor();
+              HapticFeedback.selectionClick();
+              _strum[0] = 1.0;
+              widget.onSelectFilm!(idx);
+              _clock.wake();
+            },
+            child: RepaintBoundary(
+              child: SizedBox(
+                height: widget.height,
+                width: double.infinity,
+                child: CustomPaint(
+                  painter: _LoomPainter(
+                    clock: _clock,
+                    counts: shown,
+                    selected: widget.selectedFilm,
+                    strum: _strum,
+                    ink: t.accent,
+                    ground: t.bgBase,
+                  ),
+                ),
               ),
             ),
           ),
-        ),
+          const SizedBox(height: Space.xs),
+          ExcludeSemantics(
+            child: Text(
+              '${n(songs, 'song')} across ${n(films, 'film')}',
+              style: t.caption1.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+            ),
+          ),
+        ],
       ),
     );
   }

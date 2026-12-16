@@ -14,8 +14,11 @@ import 'instrument_canvas.dart';
 /// Renders occluded isometric terrain planes with smooth directional fill
 /// gradients, subtle depth ribs, a velocity envelope across `#1..#N`, and an
 /// interactive vernier cursor — completely clean vector geometry (zero speckling).
+///
+/// [summary] is what a screen reader hears, such as "3 up, 2 down".
 class RidgeSeismograph extends StatefulWidget {
   final List<double> elevations;
+  final String? summary;
   final int? selectedIndex;
   final ValueChanged<int>? onSelect;
   final double height;
@@ -23,6 +26,7 @@ class RidgeSeismograph extends StatefulWidget {
   const RidgeSeismograph({
     super.key,
     required this.elevations,
+    this.summary,
     this.selectedIndex,
     this.onSelect,
     this.height = 148,
@@ -73,10 +77,8 @@ class _RidgeSeismographState extends State<RidgeSeismograph> with SingleTickerPr
     final t = ThemeTokens.of(context);
     return Semantics(
       container: true,
-      label: 'Trending chart rank signal',
-      value: widget.elevations.isEmpty
-          ? 'No ranked entries'
-          : '${widget.elevations.length} chart ranks',
+      label: 'Chart movement',
+      value: widget.summary ?? (widget.elevations.isEmpty ? 'No ranked entries' : '${widget.elevations.length} chart ranks'),
       child: LayoutBuilder(
         builder: (context, box) => GestureDetector(
           behavior: HitTestBehavior.opaque,

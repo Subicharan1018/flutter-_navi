@@ -109,6 +109,7 @@ class _ChartHeader extends ConsumerWidget {
     ];
     final columns = chart.kind == ChartKind.billboard && MediaQuery.sizeOf(context).width >= ChartRow.columnsFrom;
     final desk = PlatformUtils.isDesktop;
+    final ridge = desktopInstruments ? chartMovementRidge(chart.entries) : null;
     final g = desk ? pageGutter(context) : Space.gutter;
     // Windows: the buttons sit at the left under the text, not centred in the page.
     Widget lead(Widget w) => desk ? Align(alignment: Alignment.centerLeft, child: w) : Center(child: w);
@@ -131,23 +132,22 @@ class _ChartHeader extends ConsumerWidget {
             const SizedBox(height: Space.xs),
             Text(chart.note!, style: t.footnote.copyWith(color: t.textMuted)),
           ],
-          // Desktop only: the chart's shape, collapsed behind one line.
-          if (desktopInstruments) ...[
-          const SizedBox(height: Space.md),
-          _InstrumentDisclosure(
-            label: 'Chart shape',
-            summary: 'Rank signal',
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(Radii.cover),
-              child: RidgeSeismograph(
-                height: desk ? 48 : 148,
-                elevations: [
-                  for (final e in chart.entries)
-                    (1.0 - (e.rank - 1) / 50.0).clamp(0.1, 1.0),
-                ],
+          // Desktop only: how the chart moved this week, collapsed behind one
+          // line. Hidden when the source gives no movement.
+          if (ridge != null) ...[
+            const SizedBox(height: Space.md),
+            _InstrumentDisclosure(
+              label: 'Chart movement',
+              summary: chartMovementSummary(chart.entries),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(Radii.cover),
+                child: RidgeSeismograph(
+                  height: 48,
+                  elevations: ridge,
+                  summary: chartMovementSummary(chart.entries),
+                ),
               ),
             ),
-          ),
           ],
           const SizedBox(height: Space.lg),
           lead(PlayShuffleButtons(
@@ -170,6 +170,36 @@ class _ChartHeader extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// One height per chart entry from its week-on-week movement: songs that
+/// climbed sit above 0.5, songs that fell sit below, by how many places (up
+/// to 10), and new or returning songs sit high. Null when the chart says
+/// nothing about movement.
+List<double>? chartMovementRidge(List<ChartEntry> entries) {
+  if (!entries.any((e) => e.movement != null)) return null;
+  double step(int change) => change.abs().clamp(1, 10) / 25.0;
+  return [
+    for (final e in entries)
+      switch (e.movement) {
+        ChartMovement.up => 0.5 + step(e.change),
+        ChartMovement.down => 0.5 - step(e.change),
+        ChartMovement.isNew || ChartMovement.reentry => 0.9,
+        ChartMovement.same || null => 0.5,
+      },
+  ];
+}
+
+/// "3 up, 2 down, 1 new or back, 14 same", leaving out the kinds with none.
+String chartMovementSummary(List<ChartEntry> entries) {
+  int count(bool Function(ChartMovement? m) test) => entries.where((e) => test(e.movement)).length;
+  final parts = <String>[
+    if (count((m) => m == ChartMovement.up) case final n when n > 0) '$n up',
+    if (count((m) => m == ChartMovement.down) case final n when n > 0) '$n down',
+    if (count((m) => m == ChartMovement.isNew || m == ChartMovement.reentry) case final n when n > 0) '$n new or back',
+    if (count((m) => m == ChartMovement.same) case final n when n > 0) '$n same',
+  ];
+  return parts.isEmpty ? 'No movement' : parts.join(', ');
 }
 
 /// Decorative chart context stays available without taking vertical space

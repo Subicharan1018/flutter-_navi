@@ -90,7 +90,8 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(Radii.cover),
                 child: StrataTimeline(
-                  dayCounts: [for (final d in days.take(24)) d.entries.length],
+                  // The last 24 days with plays, oldest on the left.
+                  dayCounts: [for (final d in days.take(24).toList().reversed) d.entries.length],
                 ),
               ),
             ),

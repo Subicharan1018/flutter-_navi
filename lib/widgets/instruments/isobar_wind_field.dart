@@ -6,17 +6,16 @@ import 'package:flutter/widgets.dart';
 import '../../core/theme.dart';
 import 'instrument_canvas.dart';
 
-/// Monochrome barometric wind-field & streamline canvas for Flow and weather
-/// context.
+/// Monochrome wind-field & streamline canvas for the Flow mix.
 ///
 /// `familiarShare` keeps streamlines laminar and calm; `freshShare` adds gentle
-/// cross-currents; `exploreShare` introduces curling atmospheric eddies.
+/// cross-currents; `exploreShare` (songs in a new language) introduces curling
+/// eddies. There is no weather input: wind speed and the isobar count are
+/// fixed, so only the real mix moves the field. Never taller than 160 px.
 class IsobarWindField extends StatefulWidget {
   final double familiarShare;
   final double freshShare;
   final double exploreShare;
-  final double temperatureC;
-  final double humidityPct;
   final bool active;
   final double height;
 
@@ -25,8 +24,6 @@ class IsobarWindField extends StatefulWidget {
     this.familiarShare = 0.5,
     this.freshShare = 0.3,
     this.exploreShare = 0.2,
-    this.temperatureC = 26,
-    this.humidityPct = 60,
     this.active = true,
     this.height = 116,
   });
@@ -80,7 +77,7 @@ class _IsobarWindFieldState extends State<IsobarWindField> with SingleTickerProv
   void _stepField(double dt) {
     final t = _clock.elapsed;
     final turbulence = 0.25 + widget.exploreShare * 2.2 + widget.freshShare * 0.7;
-    final baseSpeed = 0.14 + (widget.temperatureC.clamp(10, 42) - 10) / 140.0;
+    const baseSpeed = 0.14 + 16 / 140.0;
     final tx = t * 0.35;
     final ty = -t * 0.2;
     for (var i = 0; i < _count; i++) {
@@ -114,15 +111,15 @@ class _IsobarWindFieldState extends State<IsobarWindField> with SingleTickerProv
     if (!desktopInstruments) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
     return instrumentSemantics(
-      label: 'Flow mix balance wind field',
+      label: 'Flow mix',
       value:
-          '${(widget.familiarShare * 100).round()} percent familiar, ${(widget.freshShare * 100).round()} percent fresh, ${(widget.exploreShare * 100).round()} percent explore',
+          '${(widget.familiarShare * 100).round()} percent familiar, ${(widget.freshShare * 100).round()} percent fresh, ${(widget.exploreShare * 100).round()} percent in a new language',
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: _clock.wake,
         child: RepaintBoundary(
           child: SizedBox(
-            height: widget.height,
+            height: math.min(widget.height, 160),
             width: double.infinity,
             child: CustomPaint(
               painter: _IsobarPainter(
@@ -132,7 +129,6 @@ class _IsobarWindFieldState extends State<IsobarWindField> with SingleTickerProv
                 py: _py,
                 vx: _vx,
                 vy: _vy,
-                humidityPct: widget.humidityPct,
                 active: widget.active,
                 ink: t.accent,
               ),
@@ -150,7 +146,6 @@ class _IsobarPainter extends CustomPainter {
   final Float32List py;
   final Float32List vx;
   final Float32List vy;
-  final double humidityPct;
   final bool active;
   final Color ink;
 
@@ -168,13 +163,12 @@ class _IsobarPainter extends CustomPainter {
     required this.py,
     required this.vx,
     required this.vy,
-    required this.humidityPct,
     required this.active,
     required this.ink,
   }) : super(repaint: repaint);
 
   void _ensureContours(Size size) {
-    final count = 3 + (humidityPct / 30).round().clamp(1, 3);
+    const count = 5; // fixed isobar count (no weather input)
     if (_cachedContours != null && _cachedSize == size && _cachedContourCount == count) return;
     _cachedSize = size;
     _cachedContourCount = count;
@@ -221,5 +215,5 @@ class _IsobarPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_IsobarPainter old) =>
-      old.active != active || old.humidityPct != humidityPct || old.ink != ink;
+      old.active != active || old.ink != ink;
 }

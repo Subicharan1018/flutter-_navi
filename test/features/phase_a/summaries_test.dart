@@ -1,6 +1,6 @@
 // Desktop Phase A: Status keeps its summary line with the latest latency in
-// words (no oscilloscope), Trending keeps the chart shape behind one collapsed
-// line, and neither changes on the phone.
+// words (no oscilloscope), Trending keeps the chart's movement behind one
+// collapsed line, and neither changes on the phone.
 import 'dart:io';
 
 import 'package:drift/native.dart';
@@ -35,7 +35,17 @@ final _charts = TrendingCharts.fromJson({
       'title': 'Tamil',
       'source': 'Test chart',
       'entries': [
-        for (var i = 1; i <= 12; i++) {'rank': i, 'title': 'Song $i', 'artist': 'Artist $i', 'song_id': 'nd$i', 'status': 'available'},
+        // Week-on-week movement: songs 1-3 climbed, 4-5 fell, 6 is new, the rest held.
+        for (var i = 1; i <= 12; i++)
+          {
+            'rank': i,
+            'title': 'Song $i',
+            'artist': 'Artist $i',
+            'song_id': 'nd$i',
+            'status': 'available',
+            'movement': i <= 3 ? 'up' : i <= 5 ? 'down' : i == 6 ? 'new' : 'same',
+            'change': i <= 5 ? 2 : 0,
+          },
       ],
     },
   ],
@@ -91,7 +101,7 @@ void main() {
   });
 
   group('Trending chart shape', () {
-    Future<void> pumpTrending(WidgetTester tester, {required bool desktop, required Size size}) async {
+    Future<void> pumpTrending(WidgetTester tester, {required bool desktop, required Size size, TrendingCharts? charts}) async {
       PlatformUtils.debugDesktopOverride = desktop;
       final dir = Directory.systemTemp.createTempSync('hive_phase_a_trending');
       await tester.runAsync(() async {
@@ -108,7 +118,7 @@ void main() {
       addTearDown(tester.view.reset);
       await tester.pumpWidget(ProviderScope(
         overrides: [
-          trendingChartsProvider.overrideWith((ref) async => _charts),
+          trendingChartsProvider.overrideWith((ref) async => charts ?? _charts),
           appDatabaseProvider.overrideWithValue(db),
           subsonicServiceProvider.overrideWithValue(_Subsonic()),
           playerProvider.overrideWith((ref) => FakePlayer(false)),
@@ -124,17 +134,36 @@ void main() {
 
     testWidgets('desktop: one collapsed line until opened, rows visible in a 1000 px tall window', (tester) async {
       await pumpTrending(tester, desktop: true, size: const Size(1280, 1000));
-      expect(find.text('Chart shape · Rank signal'), findsOneWidget);
+      expect(find.text('Chart movement · 3 up, 2 down, 1 new or back, 6 same'), findsOneWidget);
       expect(find.byType(RidgeSeismograph), findsNothing);
       expect(tester.getRect(find.text('Song 1')).bottom, lessThanOrEqualTo(1000));
-      await tester.tap(find.text('Chart shape · Rank signal'));
+      await tester.tap(find.text('Chart movement · 3 up, 2 down, 1 new or back, 6 same'));
       await tester.pumpAndSettle();
       expect(find.byType(RidgeSeismograph), findsOneWidget);
     });
 
-    testWidgets('phone: no chart shape line at all', (tester) async {
+    testWidgets('desktop: no line when the chart gives no movement', (tester) async {
+      final still = TrendingCharts.fromJson({
+        'charts': [
+          {
+            'key': 'tamil',
+            'title': 'Tamil',
+            'source': 'Test chart',
+            'entries': [
+              for (var i = 1; i <= 12; i++) {'rank': i, 'title': 'Song $i', 'artist': 'Artist $i', 'song_id': 'nd$i', 'status': 'available'},
+            ],
+          },
+        ],
+      });
+      await pumpTrending(tester, desktop: true, size: const Size(1280, 1000), charts: still);
+      expect(find.text('Song 1'), findsOneWidget);
+      expect(find.textContaining('Chart movement'), findsNothing);
+      expect(find.byType(RidgeSeismograph), findsNothing);
+    });
+
+    testWidgets('phone: no chart movement line at all', (tester) async {
       await pumpTrending(tester, desktop: false, size: const Size(420, 2400));
-      expect(find.textContaining('Chart shape'), findsNothing);
+      expect(find.textContaining('Chart movement'), findsNothing);
       expect(find.byType(RidgeSeismograph), findsNothing);
     });
   });
