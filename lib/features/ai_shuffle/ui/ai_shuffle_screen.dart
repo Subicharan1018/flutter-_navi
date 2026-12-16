@@ -25,6 +25,7 @@ import '../../../widgets/ui/large_title_page.dart';
 import '../../../widgets/ui/media.dart';
 import '../../../widgets/ui/collection_art/mix_flow.dart';
 import '../../../widgets/ui/mosaic_art.dart' show coverSeed;
+import '../../../widgets/ui/sliver_width_builder.dart';
 import '../../../widgets/ui/states.dart';
 import '../data/models/next_response.dart';
 import '../data/models/predict_response.dart';
@@ -154,124 +155,176 @@ class _AiShuffleScreenState extends ConsumerState<AiShuffleScreen> {
 
     final desk = PlatformUtils.isDesktop;
     final g = desk ? pageGutter(context) : Space.gutter;
-    return LargeTitlePage(
-      title: 'Smart Shuffle',
-      trailing: const SmartShuffleStatusButton(),
-      onRefresh: () async => _fetch(),
-      slivers: [
-        SliverPadding(
-          padding: EdgeInsets.fromLTRB(g, Space.xs, g, Space.lg),
-          sliver: SliverToBoxAdapter(
-            // Windows: tabs are as wide as their words, at the left.
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: desk ? 360 : double.infinity),
-                child: NaviSegmented<PredictMode>(
-                  segments: {for (final m in PredictMode.values) m: m.displayLabel},
-                  value: predict.mode,
-                  onChanged: _fetch,
-                ),
-              ),
+    void playFrom(String id) =>
+        _play(shown, start: mix.indexWhere((s) => s.id == id).clamp(0, mix.length - 1), points: points);
+
+    final tabs = SliverPadding(
+      padding: EdgeInsets.fromLTRB(g, Space.xs, g, Space.lg),
+      sliver: SliverToBoxAdapter(
+        // Windows: tabs are as wide as their words, at the left.
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: desk ? 360 : double.infinity),
+            child: NaviSegmented<PredictMode>(
+              segments: {for (final m in PredictMode.values) m: m.displayLabel},
+              value: predict.mode,
+              onChanged: _fetch,
             ),
           ),
         ),
-        SliverPadding(
-          padding: desk ? EdgeInsets.zero : const EdgeInsets.symmetric(horizontal: Space.gutter),
-          sliver: SliverToBoxAdapter(
-            child: _MixCard(
-              context: predict.context,
-              mode: predict.mode,
-              mix: mix,
-              busy: _applying || loading,
-              onPlay: mix.isEmpty ? null : () => _play(shown, points: points),
-              onReshuffle: loading ? null : () => _reshuffle(mix),
-            ),
-          ),
+      ),
+    );
+    final header = SliverPadding(
+      padding: desk ? EdgeInsets.zero : const EdgeInsets.symmetric(horizontal: Space.gutter),
+      sliver: SliverToBoxAdapter(
+        child: _MixCard(
+          context: predict.context,
+          mode: predict.mode,
+          mix: mix,
+          busy: _applying || loading,
+          onPlay: mix.isEmpty ? null : () => _play(shown, points: points),
+          onReshuffle: loading ? null : () => _reshuffle(mix),
         ),
-        const SliverToBoxAdapter(child: SizedBox(height: Space.xl)),
-        SliverToBoxAdapter(child: DescribeMixField(onClear: _fetch)),
-        if (starter != null) SliverToBoxAdapter(child: _StarterRow(starter: starter)),
-        if (syncing)
-          const SliverToBoxAdapter(
+      ),
+    );
+    final describe = SliverToBoxAdapter(child: DescribeMixField(onClear: _fetch));
+
+    // Loading, error and empty states stand where the songs would be.
+    final Widget? state = syncing
+        ? const SliverToBoxAdapter(
             child: Padding(
               padding: EdgeInsets.only(top: Space.xxl),
               child: LoadingState(label: 'Getting your library ready for Smart Shuffle…'),
             ),
           )
-        else if (loading && mix.isEmpty)
-          const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.only(top: Space.lg), child: TrackListSkeleton()))
-        else if (error != null && mix.isEmpty)
-          SliverToBoxAdapter(
-            child: MessageState.error(
-              title: 'Smart Shuffle isn’t reachable',
-              message: 'Check that your Smart Shuffle server is running, then try again.',
-              onRetry: _fetch,
-              illustration: 'ai',
+        : loading && mix.isEmpty
+            ? const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.only(top: Space.lg), child: TrackListSkeleton()))
+            : error != null && mix.isEmpty
+                ? SliverToBoxAdapter(
+                    child: MessageState.error(
+                      title: 'Smart Shuffle isn’t reachable',
+                      message: 'Check that your Smart Shuffle server is running, then try again.',
+                      onRetry: _fetch,
+                      illustration: 'ai',
+                    ),
+                  )
+                : mix.isEmpty
+                    ? SliverToBoxAdapter(
+                        child: MessageState(
+                          illustration: 'ai',
+                          icon: NaviGlyph.signal,
+                          title: 'No picks yet',
+                          message: predict.mode.emptyMessage,
+                        ),
+                      )
+                    : null;
+
+    final songs = <Widget>[
+      if (starter != null) SliverToBoxAdapter(child: _StarterRow(starter: starter)),
+      if (state != null)
+        state
+      else ...[
+        const SliverToBoxAdapter(child: SectionHeader(title: 'In This Mix')),
+        if (desk)
+          // Windows: the same song table as every other list.
+          SliverPadding(
+            padding: EdgeInsets.symmetric(horizontal: g),
+            sliver: SongTableSliver(
+              songs: mix,
+              whyLabel: (s) => points[s.id]?.why.short,
+              onPlay: (song, _) => playFrom(song.id),
             ),
           )
-        else if (mix.isEmpty)
-          SliverToBoxAdapter(
-            child: MessageState(
-              illustration: 'ai',
-              icon: NaviGlyph.signal,
-              title: 'No picks yet',
-              message: predict.mode.emptyMessage,
+        else
+          SliverFixedExtentList(
+            itemExtent: SongTile.extent,
+            delegate: SliverChildBuilderDelegate(
+              (context, i) => RiseIn(
+                key: ValueKey(mix[i].id),
+                index: i,
+                child: SongTile(song: mix[i], onTap: () => _play(shown, start: i, points: points)),
+              ),
+              childCount: mix.length,
             ),
+          ),
+        if (missing > 0)
+          SliverToBoxAdapter(
+            child: Builder(
+              builder: (context) => Padding(
+                padding: EdgeInsets.fromLTRB(g, Space.md, g, 0),
+                child: Text(
+                  missing == 1 ? '1 pick isn’t in your library yet.' : '$missing picks aren’t in your library yet.',
+                  style: ThemeTokens.of(context).footnote,
+                ),
+              ),
+            ),
+          ),
+      ],
+    ];
+
+    // Why These Songs: the brain stays inline on every platform, after the
+    // songs (or beside them on a wide window).
+    final Widget? brain = state == null && fieldPoints.length >= 3
+        ? SliverToBoxAdapter(
+            child: TasteStudio(
+              points: fieldPoints,
+              dial: _dial,
+              onDial: (v) => setState(() => _dial = v),
+              onResetDial: () => setState(() => _dial = null),
+              onPlaySong: playFrom,
+            ),
+          )
+        : null;
+
+    return LargeTitlePage(
+      title: 'Smart Shuffle',
+      trailing: const SmartShuffleStatusButton(),
+      onRefresh: () async => _fetch(),
+      slivers: [
+        tabs,
+        if (desk)
+          SliverWidthBuilder(
+            builder: (context, width) => width >= wideFrom
+                // Wide window: what to play on the left; how to change it and
+                // why these songs on the right, from the top of the page.
+                ? SliverCrossAxisGroup(slivers: [
+                    SliverCrossAxisExpanded(
+                      flex: 1,
+                      sliver: SliverMainAxisGroup(slivers: [header, ...songs]),
+                    ),
+                    SliverConstrainedCrossAxis(
+                      maxExtent: (width * 0.3).clamp(360.0, 440.0),
+                      sliver: SliverMainAxisGroup(slivers: [
+                        describe,
+                        ?brain,
+                      ]),
+                    ),
+                  ])
+                : SliverMainAxisGroup(slivers: [
+                    header,
+                    const SliverToBoxAdapter(child: SizedBox(height: Space.xl)),
+                    describe,
+                    ...songs,
+                    if (brain != null) const SliverToBoxAdapter(child: SizedBox(height: Space.xl)),
+                    ?brain,
+                  ]),
           )
         else ...[
-          if (fieldPoints.length >= 3)
-            SliverToBoxAdapter(
-              child: TasteStudio(
-                points: fieldPoints,
-                dial: _dial,
-                onDial: (v) => setState(() => _dial = v),
-                onResetDial: () => setState(() => _dial = null),
-                onPlaySong: (id) => _play(shown, start: mix.indexWhere((s) => s.id == id).clamp(0, mix.length - 1), points: points),
-              ),
-            ),
-          const SliverToBoxAdapter(child: SectionHeader(title: 'In This Mix')),
-          if (desk)
-            // Windows: the same song table as every other list.
-            SliverPadding(
-              padding: EdgeInsets.symmetric(horizontal: g),
-              sliver: SongTableSliver(
-                songs: mix,
-                whyLabel: (s) => points[s.id]?.why.short,
-                onPlay: (song, _) =>
-                    _play(shown, start: mix.indexWhere((s) => s.id == song.id).clamp(0, mix.length - 1), points: points),
-              ),
-            )
-          else
-            SliverFixedExtentList(
-              itemExtent: SongTile.extent,
-              delegate: SliverChildBuilderDelegate(
-                (context, i) => RiseIn(
-                  key: ValueKey(mix[i].id),
-                  index: i,
-                  child: SongTile(song: mix[i], onTap: () => _play(shown, start: i, points: points)),
-                ),
-                childCount: mix.length,
-              ),
-            ),
-          if (missing > 0)
-            SliverToBoxAdapter(
-              child: Builder(
-                builder: (context) => Padding(
-                  padding: const EdgeInsets.fromLTRB(Space.gutter, Space.md, Space.gutter, 0),
-                  child: Text(
-                    missing == 1
-                        ? '1 pick isn’t in your library yet.'
-                        : '$missing picks aren’t in your library yet.',
-                    style: ThemeTokens.of(context).footnote,
-                  ),
-                ),
-              ),
-            ),
+          header,
+          const SliverToBoxAdapter(child: SizedBox(height: Space.xl)),
+          describe,
+          ...songs,
+          if (brain != null) const SliverToBoxAdapter(child: SizedBox(height: Space.xl)),
+          ?brain,
         ],
       ],
     );
   }
+
+  /// Page width from which Smart Shuffle uses two columns on desktop.
+  static const double wideFrom = 1100;
+
 }
 
 /// The mix itself: cover mosaic, the moment it's tuned for, and the
