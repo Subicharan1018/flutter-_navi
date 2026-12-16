@@ -14,6 +14,7 @@ import 'package:navivibe/features/data_queue/logic/data_queue_providers.dart';
 import 'package:navivibe/features/data_queue/ui/data_queue_screen.dart';
 import 'package:navivibe/features/exportify_import/logic/exportify_providers.dart';
 import 'package:navivibe/features/online_fetch/data/online_fetch_api.dart';
+import 'package:navivibe/utils/platform_utils.dart';
 import 'package:navivibe/widgets/ui/states.dart';
 
 Map<String, dynamic> statusJson({int waiting = 230, bool full = true, Map<String, dynamic>? open, int real = 80}) => {
@@ -160,6 +161,32 @@ void main() {
       expect(find.text('80 · 20%'), findsOneWidget);
       expect(find.text('Batch 3 · done'), findsOneWidget);
       expect(find.text('Soundiiz'), findsOneWidget);
+    });
+
+    testWidgets('a wide desktop window puts coverage and quality beside the batch', (tester) async {
+      PlatformUtils.debugDesktopOverride = true;
+      addTearDown(() => PlatformUtils.debugDesktopOverride = null);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1400, 1600);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_app(_overrides(_FakeApi())));
+      await tester.pumpAndSettle();
+      final batch = tester.getTopLeft(find.text('Make this week’s batch'));
+      final coverage = tester.getTopLeft(find.text('Library coverage'));
+      expect(coverage.dx, greaterThan(1400 / 2 - 1), reason: 'coverage is in the right column');
+      expect(coverage.dy, lessThan(batch.dy + 200), reason: 'and starts near the top, not below the batch');
+    });
+
+    testWidgets('a narrow window keeps one column', (tester) async {
+      PlatformUtils.debugDesktopOverride = true;
+      addTearDown(() => PlatformUtils.debugDesktopOverride = null);
+      _tall(tester);
+      await tester.pumpWidget(_app(_overrides(_FakeApi())));
+      await tester.pumpAndSettle();
+      final batch = tester.getTopLeft(find.text('Make this week’s batch'));
+      final coverage = tester.getTopLeft(find.text('Library coverage'));
+      expect(coverage.dy, greaterThan(batch.dy));
+      expect(coverage.dx, lessThan(100));
     });
 
     testWidgets('making the batch shows its buttons; both files download', (tester) async {

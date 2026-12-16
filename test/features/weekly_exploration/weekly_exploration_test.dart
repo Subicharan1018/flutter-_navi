@@ -503,7 +503,7 @@ void main() {
       await tester.pump();
     });
 
-    testWidgets('on Windows the buttons are words, and the page stays a readable width', (tester) async {
+    testWidgets('on Windows the buttons are words, the week sits beside the songs, and the list stays a readable width', (tester) async {
       PlatformUtils.debugDesktopOverride = true;
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1366, 1800);
@@ -513,9 +513,24 @@ void main() {
       await _settle(tester);
       expect(find.text('Keep'), findsWidgets);
       expect(find.text('Not for me'), findsWidgets);
-      final row = tester.getTopLeft(find.text('Song 1').first).dx;
-      expect(row, greaterThan(300)); // centred in the window, not stuck to the left edge
-      expect(tester.getTopRight(find.text('Keep').first).dx, lessThan(1366 / 2 + kWeeklyMaxWidth / 2 + 1));
+      final song = tester.getTopLeft(find.text('Song 1').first);
+      final week = tester.getTopLeft(find.text('Play previews'));
+      expect(week.dx, greaterThan(100)); // centred in the window, not stuck to the left edge
+      expect(song.dx, greaterThan(week.dx + kWeeklySideWidth - 1)); // the week is a column of its own at the left
+      expect(song.dy, lessThan(week.dy)); // so the first song is not pushed below it
+      final keep = tester.getTopRight(find.text('Keep').first).dx;
+      expect(keep - song.dx, lessThan(kWeeklyMaxWidth)); // the list itself stays a readable width
+    });
+
+    testWidgets('a narrow desktop window keeps the week above the songs', (tester) async {
+      PlatformUtils.debugDesktopOverride = true;
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(900, 1800);
+      addTearDown(tester.view.reset);
+      final rig = _Rig(_Server(_page()));
+      await tester.pumpWidget(_app(const WeeklyExplorationScreen(), rig));
+      await _settle(tester);
+      expect(tester.getTopLeft(find.text('Song 1').first).dy, greaterThan(tester.getTopLeft(find.text('Play previews')).dy));
     });
   });
 

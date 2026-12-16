@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme.dart';
 import '../../../widgets/art/navi_icons.dart';
 import '../../../widgets/ui/grouped_list.dart';
+import '../../../widgets/ui/desktop_columns.dart';
 import '../../../widgets/ui/large_title_page.dart';
 import '../../../widgets/ui/media.dart';
 import '../../../widgets/ui/states.dart';
@@ -53,13 +54,20 @@ class DataQueueScreen extends ConsumerWidget {
               ),
             ],
             data: (s) => [
-              SliverToBoxAdapter(child: _Summary(status: s)),
-              SliverToBoxAdapter(child: _Batch(status: s)),
-              const SliverToBoxAdapter(child: _ActionFeedback()),
-              SliverToBoxAdapter(child: _Links(links: s.links)),
-              SliverToBoxAdapter(child: _Coverage(coverage: s.coverage)),
-              SliverToBoxAdapter(child: _Quality(status: s)),
-              const SliverToBoxAdapter(child: _History()),
+              // A wide desktop window: this week's work on the left, the numbers beside it.
+              DesktopColumns(
+                main: [
+                  SliverToBoxAdapter(child: _Summary(status: s)),
+                  SliverToBoxAdapter(child: _Batch(status: s)),
+                  const SliverToBoxAdapter(child: _ActionFeedback()),
+                  SliverToBoxAdapter(child: _Links(links: s.links)),
+                ],
+                side: [
+                  SliverToBoxAdapter(child: _Coverage(coverage: s.coverage)),
+                  SliverToBoxAdapter(child: _Quality(status: s)),
+                  const SliverToBoxAdapter(child: _History()),
+                ],
+              ),
             ],
           ),
         SliverToBoxAdapter(child: SizedBox(height: Space.xxl, width: gutter)),

@@ -8,6 +8,7 @@ import '../../../utils/platform_utils.dart';
 import '../../../widgets/art/navi_icons.dart';
 import '../../../widgets/cover_art.dart';
 import '../../../widgets/ui/action_sheet.dart' show showToast, showToastWithAction;
+import '../../../widgets/ui/desktop_columns.dart' show kDesktopColumnsFrom;
 import '../../../widgets/ui/large_title_page.dart';
 import '../../../widgets/ui/media.dart' show TintedButton;
 import '../../../widgets/ui/states.dart';
@@ -16,8 +17,13 @@ import '../data/weekly_models.dart';
 import '../logic/preview_player.dart';
 import '../logic/weekly_providers.dart';
 
-/// Widest the page gets on a desktop window: a list this wide reads as a list, not a table.
+/// Widest the list of songs gets on a desktop window: a list this wide reads as a list, not a table.
 const double kWeeklyMaxWidth = 720;
+
+/// On a wide desktop window the week (its ticks, Play previews, the download
+/// note) sits in a column this wide beside the songs, not above them.
+const double kWeeklySideWidth = 320;
+const double _wideGap = Space.xl;
 
 const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 String _day(DateTime d) => '${d.day} ${_months[d.month - 1]}';
@@ -44,7 +50,7 @@ class WeeklyExplorationScreen extends ConsumerWidget {
       slivers: [
         SliverToBoxAdapter(
           child: _Centered(
-            child: async.when(
+            builder: (wide) => async.when(
               skipLoadingOnRefresh: true,
               loading: () => const Padding(padding: EdgeInsets.only(top: Space.sm), child: TrackListSkeleton(rows: 8)),
               error: (e, _) => MessageState.error(
@@ -52,7 +58,7 @@ class WeeklyExplorationScreen extends ConsumerWidget {
                 message: _say(e),
                 onRetry: () => ref.invalidate(weeklyExplorationProvider),
               ),
-              data: (w) => _Body(w),
+              data: (w) => _Body(w, wide: wide),
             ),
           ),
         ),
@@ -61,20 +67,29 @@ class WeeklyExplorationScreen extends ConsumerWidget {
   }
 }
 
+/// The page, centred. [builder] is told whether there is room (a wide desktop
+/// window) for the week beside the songs.
 class _Centered extends StatelessWidget {
-  final Widget child;
-  const _Centered({required this.child});
+  final Widget Function(bool wide) builder;
+  const _Centered({required this.builder});
 
   @override
-  Widget build(BuildContext context) => Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: kWeeklyMaxWidth), child: child),
-      );
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, c) {
+        final wide = PlatformUtils.isDesktop && !PlatformUtils.isTv && c.maxWidth >= kDesktopColumnsFrom;
+        return Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: wide ? kWeeklySideWidth + _wideGap + kWeeklyMaxWidth : kWeeklyMaxWidth),
+            child: builder(wide),
+          ),
+        );
+      });
 }
 
 class _Body extends ConsumerWidget {
   final WeeklyExploration w;
-  const _Body(this.w);
+  final bool wide;
+  const _Body(this.w, {this.wide = false});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -110,10 +125,7 @@ class _Body extends ConsumerWidget {
     final kept = w.kept;
     final thisWeek = [for (final p in undecided) if (p.week == w.week) p];
     final earlier = [for (final p in undecided) if (p.week != w.week) p];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _Header(w),
+    final songs = <Widget>[
         if (thisWeek.isNotEmpty) ...[
           _SectionLabel(w.week.isEmpty ? 'To decide' : 'New this week'),
           for (final p in thisWeek) _PickRow(key: ValueKey('pick-${p.id}'), pick: p, night: w),
@@ -126,8 +138,24 @@ class _Body extends ConsumerWidget {
           const _SectionLabel('Kept'),
           for (final p in kept) _PickRow(key: ValueKey('pick-${p.id}'), pick: p, night: w),
         ],
-        _Footer(w),
-      ],
+    ];
+    if (wide) {
+      // The week stays in view at the left while the songs fill the rest of the window.
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: kWeeklySideWidth,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [_Header(w), _Footer(w)]),
+          ),
+          const SizedBox(width: _wideGap),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: songs)),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [_Header(w), ...songs, _Footer(w)],
     );
   }
 }

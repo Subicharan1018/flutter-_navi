@@ -26,6 +26,8 @@ import 'package:navivibe/models/song.dart';
 import 'package:navivibe/providers/library_provider.dart';
 import 'package:navivibe/providers/settings_provider.dart';
 import 'package:navivibe/services/subsonic_service.dart';
+import 'package:navivibe/utils/platform_utils.dart';
+import 'package:navivibe/widgets/shell/desktop/window_ground.dart' show windowPaletteProvider;
 
 import 'golden_fonts.dart';
 
@@ -174,8 +176,12 @@ void main() {
     });
 
     testWidgets('data, windows', (tester) async {
+      PlatformUtils.debugDesktopOverride = true; // the desktop layout: two columns, not the phone's one
       view(tester, const Size(1280, 800), 1);
-      await tester.pumpWidget(_app(BestMomentsScreen(now: now), overrides: [bestMomentsProvider.overrideWith((ref) async => _best())]));
+      await tester.pumpWidget(_app(BestMomentsScreen(now: now), overrides: [
+        bestMomentsProvider.overrideWith((ref) async => _best()),
+        windowPaletteProvider.overrideWithValue(null), // nothing playing: the window keeps its own tint
+      ]));
       await tester.pumpAndSettle();
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('peak_moments/best_windows.png'));
     });

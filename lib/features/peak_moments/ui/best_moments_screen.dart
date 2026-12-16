@@ -11,6 +11,7 @@ import '../../../utils/format.dart';
 import '../../../widgets/art/navi_icons.dart';
 import '../../../widgets/cover_art.dart';
 import '../../../widgets/ui/artwork_page.dart';
+import '../../../widgets/ui/desktop_columns.dart';
 import '../../../widgets/ui/media.dart';
 import '../../../widgets/ui/collection_art/peak_wave.dart';
 import '../../../widgets/ui/states.dart';
@@ -69,50 +70,58 @@ class BestMomentsScreen extends ConsumerWidget {
                 ),
               ]
             : [
-                if (b.hotspots.isNotEmpty) ...[
-                  const SliverToBoxAdapter(child: SectionHeader(title: 'Replayed Most')),
-                  SliverList.builder(
-                    itemCount: b.hotspots.length,
-                    itemBuilder: (_, i) => _HotspotRow(hotspot: b.hotspots[i]),
-                  ),
-                ] else
-                  const SliverToBoxAdapter(child: _HotspotNote()),
-                if (b.days.isNotEmpty) ...[
-                  const SliverToBoxAdapter(child: SectionHeader(title: 'Busiest Days')),
-                  SliverPadding(
-                    padding: EdgeInsets.symmetric(horizontal: pageGutter(context)),
-                    sliver: SliverToBoxAdapter(
-                      child: RankedBarList(
-                        items: [
-                          for (final d in b.days)
-                            RankedBarItem(
-                              label: dayLabel(d.day, today),
-                              detail: '${songCount(d.plays)} · ${sessionLength(d.seconds)}',
-                              value: d.seconds.toDouble(),
-                            ),
-                        ],
+                // A wide desktop window: the parts you replay on the left, your days and
+                // sessions beside them, instead of three full-width lists one under another.
+                DesktopColumns(
+                  main: [
+                    if (b.hotspots.isNotEmpty) ...[
+                      const SliverToBoxAdapter(child: SectionHeader(title: 'Replayed Most')),
+                      SliverList.builder(
+                        itemCount: b.hotspots.length,
+                        itemBuilder: (_, i) => _HotspotRow(hotspot: b.hotspots[i]),
                       ),
-                    ),
-                  ),
-                ],
-                if (b.sessions.isNotEmpty) ...[
-                  const SliverToBoxAdapter(child: SectionHeader(title: 'Longest Sessions')),
-                  SliverPadding(
-                    padding: EdgeInsets.symmetric(horizontal: pageGutter(context)),
-                    sliver: SliverToBoxAdapter(
-                      child: RankedBarList(
-                        items: [
-                          for (final s in b.sessions)
-                            RankedBarItem(
-                              label: '${dayLabel(s.start, today)}, ${hourLabel(s.start.hour)}',
-                              detail: '${songCount(s.songs)} · ${sessionLength(s.seconds)}',
-                              value: s.seconds.toDouble(),
-                            ),
-                        ],
+                    ] else
+                      const SliverToBoxAdapter(child: _HotspotNote()),
+                  ],
+                  side: [
+                    if (b.days.isNotEmpty) ...[
+                      const SliverToBoxAdapter(child: SectionHeader(title: 'Busiest Days')),
+                      SliverPadding(
+                        padding: EdgeInsets.symmetric(horizontal: pageGutter(context)),
+                        sliver: SliverToBoxAdapter(
+                          child: RankedBarList(
+                            items: [
+                              for (final d in b.days)
+                                RankedBarItem(
+                                  label: dayLabel(d.day, today),
+                                  detail: '${songCount(d.plays)} · ${sessionLength(d.seconds)}',
+                                  value: d.seconds.toDouble(),
+                                ),
+                            ],
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                ],
+                    ],
+                    if (b.sessions.isNotEmpty) ...[
+                      const SliverToBoxAdapter(child: SectionHeader(title: 'Longest Sessions')),
+                      SliverPadding(
+                        padding: EdgeInsets.symmetric(horizontal: pageGutter(context)),
+                        sliver: SliverToBoxAdapter(
+                          child: RankedBarList(
+                            items: [
+                              for (final s in b.sessions)
+                                RankedBarItem(
+                                  label: '${dayLabel(s.start, today)}, ${hourLabel(s.start.hour)}',
+                                  detail: '${songCount(s.songs)} · ${sessionLength(s.seconds)}',
+                                  value: s.seconds.toDouble(),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
                 const SliverToBoxAdapter(child: SizedBox(height: Space.xxl)),
               ],
       ),
@@ -130,10 +139,7 @@ class _HotspotNote extends StatelessWidget {
     final t = ThemeTokens.of(context);
     return Padding(
       padding: EdgeInsets.fromLTRB(pageGutter(context), Space.lg, pageGutter(context), 0),
-      child: Text(
-        'Parts you replay will show here. NaviVibe notices when you jump back in a song, from now on.',
-        style: t.footnote,
-      ),
+      child: Text('Parts you replay will show here. NaviVibe notices when you jump back in a song, from now on.', style: t.footnote),
     );
   }
 }
@@ -169,12 +175,7 @@ class _HotspotRow extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.body),
-                    Text(
-                      song?.artist ?? 'Not in this library',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.subheadline,
-                    ),
+                    Text(song?.artist ?? 'Not in this library', maxLines: 1, overflow: TextOverflow.ellipsis, style: t.subheadline),
                   ],
                 ),
               ),
