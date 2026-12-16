@@ -17,6 +17,8 @@ import '../models/playlist_access.dart';
 import '../models/song.dart';
 import '../providers/download_provider.dart';
 import '../providers/library_provider.dart';
+import '../features/offline/logic/offline_library.dart' show offlineShowingLine;
+import '../features/offline/ui/offline_line.dart';
 import '../providers/pins_provider.dart';
 import '../providers/player_provider.dart';
 import '../providers/settings_provider.dart';
@@ -81,9 +83,17 @@ class _PlaylistDetailsScreenState extends ConsumerState<PlaylistDetailsScreen> {
     }
   }
 
+  /// Offline, the songs on this device; else every song (Apple Music shows
+  /// a playlist this way while there is no connection).
+  List<Song> get _shown {
+    if (!ref.read(isOfflineProvider)) return _songs;
+    final dl = ref.read(downloadStateProvider);
+    return _songs.where((s) => dl[s.id]?.status == SongDownloadStatus.downloaded).toList();
+  }
+
   List<Song> get _visible => _query.isEmpty
-      ? _songs
-      : _songs
+      ? _shown
+      : _shown
           .where((s) =>
               s.title.toLowerCase().contains(_query) ||
               s.artist.toLowerCase().contains(_query) ||
@@ -289,7 +299,11 @@ class _PlaylistDetailsScreenState extends ConsumerState<PlaylistDetailsScreen> {
     final ids = {for (final s in _songs) s.id};
     final playingThis = ref.watch(playerProvider.select((s) =>
         s.isPlaying && s.currentSong != null && ids.contains(s.currentSong!.id)));
+    // Offline the list narrows to downloaded songs, so it follows both.
+    final offline = ref.watch(isOfflineProvider);
+    if (offline) ref.watch(downloadStateProvider);
     final visible = _visible;
+    final offlineLine = offline && !_loading ? offlineShowingLine(shown: _shown.length, total: _songs.length) : null;
     final svc = ref.read(subsonicServiceProvider);
     final ownCover = (_playlist.coverArt ?? '').isNotEmpty;
     final paletteId = _playlist.resolvedCoverArtId(_songs);
@@ -368,6 +382,8 @@ class _PlaylistDetailsScreenState extends ConsumerState<PlaylistDetailsScreen> {
           SliverToBoxAdapter(
             child: _ReadOnlyNote(owner: _playlist.owner ?? '', onCopy: _makeCopy),
           ),
+        if (offlineLine != null)
+          SliverToBoxAdapter(child: OfflineLine(text: offlineLine)),
         // Desktop: the table has its own find (Ctrl+F), and no Edit mode.
         if (!_loading && !_failed && _songs.isNotEmpty && !useSongTable())
           SliverPadding(
@@ -381,7 +397,8 @@ class _PlaylistDetailsScreenState extends ConsumerState<PlaylistDetailsScreen> {
                         : const SizedBox.shrink(),
                   ),
                   // The table's selection, Delete and drag replace Edit mode on desktop.
-                  if (!readOnly && !_editing && _query.isEmpty && !useSongTable())
+                  // Offline a change couldn't be saved, so there is no Edit.
+                  if (!readOnly && !_editing && !offline && _query.isEmpty && !useSongTable())
                     _BarTextAction(label: 'Edit', onTap: () => setState(() => _editing = true)),
                 ],
               ),
@@ -399,6 +416,14 @@ class _PlaylistDetailsScreenState extends ConsumerState<PlaylistDetailsScreen> {
               message: readOnly ? 'There’s nothing in it yet.' : 'Add songs from your library to start listening.',
               actionLabel: readOnly ? null : 'Add Songs',
               onAction: readOnly ? null : _addSongs,
+            ),
+          )
+        else if (offline && _shown.isEmpty)
+          const SliverToBoxAdapter(
+            child: MessageState(
+              icon: NaviGlyph.downloadCircle,
+              title: 'None of these songs are on this device',
+              message: 'Download songs from this playlist while you’re online to play them here.',
             ),
           )
         else if (visible.isEmpty)

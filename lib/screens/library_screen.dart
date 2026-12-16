@@ -1,6 +1,9 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../features/offline/ui/downloaded_screen.dart';
+import '../features/offline/ui/offline_line.dart';
+
 import '../core/layout/window_size.dart';
 import '../core/theme.dart';
 import '../features/library_extras/logic/library_extras_providers.dart' show duplicateCountProvider, sharedInboxProvider;
@@ -49,6 +52,8 @@ class LibraryScreen extends ConsumerWidget {
     final extrasShown = ref.watch(sharedInboxProvider.select((i) => i.entries.isNotEmpty)) ||
         ref.watch(duplicateCountProvider) > 0;
     final hasLocal = ref.watch(localFoldersProvider.select((f) => f.isNotEmpty));
+    // Offline, say so first and point to where the music is.
+    final offline = PlatformUtils.supportsOfflineFiles && ref.watch(isOfflineProvider);
 
     // The desktop sidebar already lists Playlists, Albums, Songs and Downloaded;
     // here only what it doesn't.
@@ -61,7 +66,7 @@ class LibraryScreen extends ConsumerWidget {
       if (!inSidebar) (NaviGlyph.note, 'Songs', const SongsPage()),
       (NaviGlyph.star, 'Favorites', const FavoritesScreen()),
       if (!inSidebar && PlatformUtils.supportsOfflineFiles)
-        (NaviGlyph.downloadCircle, 'Downloaded', const SongsPage(downloadedOnly: true)),
+        (NaviGlyph.downloadCircle, 'Downloaded', const DownloadedScreen()),
       if (hasLocal) (NaviGlyph.folder, 'On This Device', const LocalSongsPage()),
     ];
 
@@ -78,6 +83,13 @@ class LibraryScreen extends ConsumerWidget {
         ref.invalidate(playlistsProvider);
       },
       slivers: [
+        if (offline)
+          const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.only(top: Space.sm, bottom: Space.xs),
+              child: OfflineLine(text: 'You’re offline. Downloaded has the music on this device.'),
+            ),
+          ),
         // The sections come first and stay where they are; pins (which come and
         // go) sit below them, so the destinations never jump as pins are added.
         SliverList.list(children: [

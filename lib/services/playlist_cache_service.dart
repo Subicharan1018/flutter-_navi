@@ -78,6 +78,30 @@ class PlaylistCacheService {
     }
   }
 
+  /// How many songs are kept for each playlist that has any.
+  Future<Map<String, int>> cachedCounts() async {
+    try {
+      final n = _db.playlistCache.position.count();
+      final q = _db.selectOnly(_db.playlistCache)
+        ..addColumns([_db.playlistCache.playlistId, n])
+        ..groupBy([_db.playlistCache.playlistId]);
+      return {for (final r in await q.get()) r.read(_db.playlistCache.playlistId)!: r.read(n) ?? 0};
+    } catch (e) {
+      debugPrint('[PlaylistCache] cachedCounts error: $e');
+      return const {};
+    }
+  }
+
+  /// The kept songs of each of [playlistIds] that has any, in playlist order.
+  Future<Map<String, List<Song>>> songsOf(List<String> playlistIds) async {
+    final out = <String, List<Song>>{};
+    for (final id in playlistIds) {
+      final r = await getSongs(id);
+      if (r != null) out[id] = r.songs;
+    }
+    return out;
+  }
+
   Future<void> invalidate(String playlistId) async {
     try {
       await (_db.delete(

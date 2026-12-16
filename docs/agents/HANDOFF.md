@@ -18,6 +18,26 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2026-12-16 · Claude · claude/offline-downloads (on main 81a0d0f, not pushed)
+- Did, offline downloads in playlists and Apple Music style offline pages, `[skip release]`:
+  - The playlist list is kept per account (`offline_playlists_v1` in prefs) and used when
+    the server can't be reached; before, the Playlists page showed an error offline.
+  - While online with downloads, playlist songs are fetched into the playlist cache
+    (`keepPlaylistSongs`), so a playlist never opened before still knows its songs offline.
+  - Offline, a playlist page and an album page list only songs on this device, with one
+    line ("Showing 1 of 3 songs, the ones on this device"); Edit is hidden. An album
+    page offline is built from downloaded songs when the server fails.
+  - Offline, the Playlists page lists only playlists with downloaded songs, and the phone
+    Library says "You’re offline. Downloaded has the music on this device."
+  - Downloaded (phone Library and desktop sidebar) is now a hub like Apple Music's:
+    Downloading, Playlists, Artists, Albums, Songs (lib/features/offline/).
+  - Golden harness: playlist and shell shots run online with a failing suggestions
+    source, since offline now changes the playlist page.
+- Verified on Linux: `flutter analyze --no-pub` 7 infos (same as main);
+  `flutter test --no-pub --exclude-tags golden` 2649 passed, 1 skipped, 0 failed;
+  `flutter test --no-pub --tags golden` 29 failed, the same 29 as main 81a0d0f.
+- Not verified: CI, a real device going offline, the web build (it has no downloads).
+
 ### 2026-12-16 · Claude · claude/round2-e … -h (stacked on main cc82cd9, not pushed)
 - Did, round 2 (instruments everywhere, desktop gaps), all `[skip release]`:
   - E `004a6b1`: Smart Shuffle uses two columns on a desktop window 1100 px or wider

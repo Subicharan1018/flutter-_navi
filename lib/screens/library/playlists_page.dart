@@ -2,6 +2,9 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme.dart';
+import '../../features/offline/logic/offline_library.dart' show PlaylistDownloads;
+import '../../features/offline/logic/offline_providers.dart' show downloadedLibraryProvider;
+import '../../features/offline/ui/offline_line.dart';
 import '../../features/smart_playlists/data/playlist_entries.dart';
 import '../../features/smart_playlists/data/playlist_folders.dart';
 import '../../features/smart_playlists/data/smart_rules.dart';
@@ -45,6 +48,15 @@ class PlaylistsPage extends ConsumerWidget {
     final playlists = ref.watch(sortedPlaylistsProvider);
     final smart = ref.watch(smartPlaylistsProvider);
     final folders = ref.watch(playlistFoldersProvider);
+    // Offline, as in Apple Music: only playlists holding songs on this device.
+    final offline = ref.watch(isOfflineProvider);
+    final here = offline
+        ? {
+            for (final e in ref.watch(downloadedLibraryProvider).asData?.value.playlists ?? const <PlaylistDownloads>[])
+              e.playlist.id,
+          }
+        : null;
+    List<Playlist> onDevice(List<Playlist> list) => here == null ? list : [for (final p in list) if (here.contains(p.id)) p];
 
     Widget glyphTile(NaviGlyph icon) => Container(
           width: 56,
@@ -113,13 +125,21 @@ class PlaylistsPage extends ConsumerWidget {
               ),
             ];
           },
-          data: (list) {
+          data: (all) {
+            final list = onDevice(all);
             // Yours first, editable; other people's in their own section, read-only.
             final split = splitByOwner(list, ref.watch(settingsProvider.select((s) => s.username)));
             final entries = buildPlaylistEntries(folders: folders, smart: smart, server: split.mine);
             final hasCollab = (ref.watch(collabListProvider).asData?.value ?? const <CollabPlaylist>[]).any((c) => !c.invited);
             final separated = split.shared.isNotEmpty || hasCollab || ref.watch(socialEnabledProvider);
             return [
+              if (offline)
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.only(top: Space.sm),
+                    child: OfflineLine(text: 'You’re offline. Showing playlists with songs on this device.'),
+                  ),
+                ),
               // Yours first, under its own header once there is something to tell it apart from.
               if (separated) SliverToBoxAdapter(child: SectionHeader(title: LibSection.yours.title)),
               SliverList.builder(itemCount: entries.length, itemBuilder: (context, i) => row(entries[i])),

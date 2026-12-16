@@ -6,6 +6,11 @@ import '../core/theme.dart';
 import '../features/share/share_sheet.dart';
 import '../models/album.dart';
 import '../models/song.dart';
+import '../models/download_state.dart';
+import '../providers/download_provider.dart';
+import '../providers/library_provider.dart' show isOfflineProvider;
+import '../features/offline/logic/offline_library.dart' show downloadedAlbums, offlineShowingLine;
+import '../features/offline/ui/offline_line.dart';
 import '../providers/pins_provider.dart';
 import '../providers/player_provider.dart';
 import '../providers/settings_provider.dart';
@@ -26,9 +31,19 @@ import 'artist_screen.dart';
 
 /// The album's full record and tracks. Keyed by id so the page can open from
 /// a song that only knows the album's id and name.
+///
+/// When the server can't be reached, the album is made from its songs that
+/// are downloaded to this device; with none, the error stands.
 final albumPageProvider = FutureProvider.autoDispose
-    .family<({Album album, List<Song> songs}), String>((ref, id) {
-  return ref.watch(subsonicServiceProvider).getAlbumDetails(id);
+    .family<({Album album, List<Song> songs}), String>((ref, id) async {
+  try {
+    return await ref.watch(subsonicServiceProvider).getAlbumDetails(id);
+  } catch (_) {
+    final here = (await ref.read(offlineServiceProvider).getDownloadedSongsMetadata()).where((s) => s.albumId == id).toList();
+    final albums = downloadedAlbums(here);
+    if (albums.isEmpty) rethrow;
+    return (album: albums.single.album, songs: albums.single.songs);
+  }
 });
 
 /// Other albums by the same artist, for the "More by" shelf.
@@ -55,7 +70,13 @@ class AlbumDetailsScreen extends ConsumerWidget {
     // The passed-in album paints at once; the fetched record fills in year,
     // genre and the artist link.
     final full = page.asData?.value.album ?? album;
-    final songs = page.asData?.value.songs ?? const <Song>[];
+    final all = page.asData?.value.songs ?? const <Song>[];
+    // Offline, only the songs on this device, as Apple Music shows an album.
+    final offline = ref.watch(isOfflineProvider);
+    final dl = offline ? ref.watch(downloadStateProvider) : null;
+    final songs = dl == null ? all : all.where((s) => dl[s.id]?.status == SongDownloadStatus.downloaded).toList();
+    final total = all.length > album.songCount ? all.length : album.songCount;
+    final offlineLine = offline && page.hasValue ? offlineShowingLine(shown: songs.length, total: total) : null;
     final svc = ref.read(subsonicServiceProvider);
     final art = svc.getCoverArtUrl(album.coverArt);
     final playingThis = ref.watch(playerProvider.select((s) =>
@@ -114,6 +135,7 @@ class AlbumDetailsScreen extends ConsumerWidget {
             ),
           ],
           data: (_) => [
+            if (offlineLine != null) SliverToBoxAdapter(child: OfflineLine(text: offlineLine)),
             if (useSongTable())
               SongTableSliver(
                 songs: songs,

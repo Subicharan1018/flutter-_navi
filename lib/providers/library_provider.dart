@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -16,6 +17,8 @@ import 'downloaded_songs.dart';
 import '../models/download_state.dart';
 import '../database/app_database.dart';
 import '../core/hive_boxes.dart';
+import '../features/offline/logic/offline_providers.dart'
+    show keepPlaylistSongs, offlineAccountProvider, savedPlaylistsStoreProvider;
 import 'package:drift/drift.dart';
 import 'package:hive_ce_flutter/hive_ce_flutter.dart';
 
@@ -262,11 +265,35 @@ final recentlyPlayedSongsProvider = FutureProvider<List<Song>>((ref) async {
 });
 
 // MEM-OPT: autoDispose — released when the playlists tab is closed.
+//
+// The list is kept on the device each time the server gives it, and shown
+// when the server can't be reached, so playlists holding downloaded songs
+// still open offline. While online, songs of playlists the device has none
+// for are fetched and kept too (only once something is downloaded).
 final playlistsProvider = FutureProvider.autoDispose<List<Playlist>>((ref) async {
   final hasCredentials = ref.watch(_hasCredentialsProvider);
   if (!hasCredentials) return [];
   final service = ref.watch(subsonicServiceProvider);
-  return service.getPlaylists();
+  final store = ref.read(savedPlaylistsStoreProvider);
+  final account = ref.read(offlineAccountProvider);
+  try {
+    final list = await service.getPlaylists();
+    store.write(account, list);
+    final downloaded = ref.read(offlineServiceProvider).getDownloadedCount();
+    if (downloaded > 0) {
+      unawaited(keepPlaylistSongs(
+        service: service,
+        cache: ref.read(playlistCacheServiceProvider),
+        downloadedCount: downloaded,
+        playlists: list,
+      ));
+    }
+    return list;
+  } catch (_) {
+    final kept = store.read(account);
+    if (kept != null) return kept;
+    rethrow;
+  }
 });
 
 // ---------------------------------------------------------------------------

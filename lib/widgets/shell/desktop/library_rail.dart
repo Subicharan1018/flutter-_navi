@@ -14,6 +14,7 @@ import '../../../providers/library_provider.dart';
 import '../../../providers/settings_provider.dart';
 import '../../../screens/favorites_screen.dart';
 import '../../../screens/library/library_entries.dart';
+import '../../../features/offline/ui/downloaded_screen.dart';
 import '../../../screens/library/songs_page.dart';
 import '../../../screens/playlist_editor.dart';
 import '../../../screens/settings_screen.dart';
@@ -498,7 +499,7 @@ class _LibraryListState extends ConsumerState<_LibraryList> {
             subtitle: 'On this device',
             artUrl: null,
             placeholder: NaviGlyph.downloadCircle,
-            onTap: () => navigateInApp(context, const SongsPage(downloadedOnly: true), title: 'Downloaded'),
+            onTap: () => navigateInApp(context, const DownloadedScreen(), title: 'Downloaded'),
           ),
       ],
     ];

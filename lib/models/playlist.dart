@@ -36,6 +36,18 @@ class Playlist {
     );
   }
 
+  /// The fields [Playlist.fromJson] reads, so a list kept on the device
+  /// comes back the same.
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'comment': comment,
+        'songCount': songCount,
+        'duration': duration,
+        if (coverArt != null) 'coverArt': coverArt,
+        if (owner != null) 'owner': owner,
+      };
+
   /// Returns the best available cover-art ID for this playlist.
   ///
   /// Prefers the playlist's own [coverArt] field (populated by the server

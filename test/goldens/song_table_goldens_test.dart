@@ -28,6 +28,8 @@ import 'package:navivibe/models/playlist.dart';
 import 'package:navivibe/models/song.dart';
 import 'package:navivibe/player/artwork.dart';
 import 'package:navivibe/providers/catalog_provider.dart';
+import 'package:navivibe/features/ai_shuffle/data/repositories/shuffle_repository.dart';
+import 'package:navivibe/features/ai_shuffle/logic/shuffle_providers.dart';
 import 'package:navivibe/providers/library_provider.dart';
 import 'package:navivibe/providers/player_provider.dart';
 import 'package:navivibe/providers/settings_provider.dart';
@@ -166,6 +168,9 @@ class _FakeSearch extends OnlineSearchController {
 /// What the fake server answers for a playlist: its songs, none, or an error.
 enum _Server { ok, empty, fails }
 
+/// Every call fails, so nothing in a golden reaches the shuffle service.
+class _NoSuggestions extends Fake implements ShuffleRepository {}
+
 class _FakeSubsonic extends Fake implements SubsonicService {
   final _Server mode;
   _FakeSubsonic([this.mode = _Server.ok]);
@@ -207,7 +212,7 @@ void main() {
     debugCoverImageOverride = null;
   });
 
-  Future<void> shot(WidgetTester tester, Widget page, Size size, String name, {List<Override> extra = const [], bool signedOut = false, _Server server = _Server.ok, List<Song>? pagedSongs, Future<void> Function(WidgetTester)? before}) async {
+  Future<void> shot(WidgetTester tester, Widget page, Size size, String name, {bool offline = true, List<Override> extra = const [], bool signedOut = false, _Server server = _Server.ok, List<Song>? pagedSongs, Future<void> Function(WidgetTester)? before}) async {
     covers = (await tester.runAsync(_covers))!;
     debugCoverImageOverride = (url, key) => MemoryImage(covers[url.replaceFirst('cover://', '')] ?? covers['g0']!);
     tester.view.devicePixelRatio = 1;
@@ -220,7 +225,10 @@ void main() {
         settingsProvider.overrideWith((ref) => signedOut ? _SignedOut() : _FakeSettings()),
         subsonicServiceProvider.overrideWithValue(_FakeSubsonic(server)),
         catalogSongProvider.overrideWith((ref, id) => null),
-        isOfflineProvider.overrideWithValue(true), // no suggestions shelf, no network in a golden
+        // Offline hides the suggestions shelf. A playlist page online gets a
+        // suggestions source that fails, so the shelf stays away with no network.
+        isOfflineProvider.overrideWithValue(offline),
+        shuffleRepositoryProvider.overrideWithValue(_NoSuggestions()),
         updateCheckProvider.overrideWith((ref) async => null),
         invitationCountProvider.overrideWithValue(0),
         sortedPlaylistsProvider.overrideWithValue(AsyncData([for (final n in ["Late Night Drive", "Gym", "Focus", "Tamil Classics", "Road Trip", "Rainy Day"]) Playlist(id: n, name: n, comment: "", songCount: 14, duration: 3000)])),
@@ -259,6 +267,7 @@ void main() {
         PlaylistDetailsScreen(playlist: Playlist(id: 'p1', name: 'Late Night Drive', comment: '', songCount: 14, duration: 3100)),
         size,
         'playlist_$tag',
+        offline: false, // the table as it looks online; offline it lists only downloads
       );
     });
     testWidgets('songs table $tag', (tester) async {
@@ -295,7 +304,7 @@ void main() {
     final tag = '${size.width.toInt()}x${size.height.toInt()}';
     testWidgets('shell $tag', (tester) async {
       DesktopLayout.debugReset();
-      await shot(tester, shellPage(size), size, 'shell_$tag');
+      await shot(tester, shellPage(size), size, 'shell_$tag', offline: false);
     });
   }
 
