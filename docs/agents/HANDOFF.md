@@ -18,6 +18,32 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2026-12-16 · Claude · claude/round2-e … -h (stacked on main cc82cd9, not pushed)
+- Did, round 2 (instruments everywhere, desktop gaps), all `[skip release]`:
+  - E `004a6b1`: Smart Shuffle uses two columns on a desktop window 1100 px or wider
+    (songs left; Describe and the brain right). The brain stays inline on every layout.
+  - F `d53499f`: new `DesktopColumns` (lib/widgets/ui/desktop_columns.dart). Best moments,
+    Data queue and Weekly exploration fill wide windows with a side column; one column
+    below 1000 px, on phone and on TV.
+  - G `21f1854`: reply-time scope on Status from checks made in this app run
+    (`latencyHistoryProvider`, last 24, shows after 2 checks); song shape (harmonograph)
+    in Taste Studio, only when a song has all audio features and a tempo.
+  - H `2618fdc`: `desktopInstruments` → `physicalInstruments` (every platform; off on a
+    low-memory device). 48 px targets on touch and TV, TV up/down move focus. Phone
+    layouts: sleep dial sized to the sheet, EQ plate under the curve below 560 px, full
+    speed slider kept, queue spine under Playing Next. Spine label is "Queue position";
+    EQ plate says "No boost or cut". Trim sheet overflow at 358 px fixed.
+  - Tests that said "hidden on a phone" were rewritten to check the phone layout.
+- Verified on Linux at `2618fdc`: `flutter analyze --no-pub` 7 infos, the same 7 as `main`
+  (tool/ prints); `flutter test --no-pub --exclude-tags golden` 2629 passed, 1 skipped,
+  0 failed; `flutter test --no-pub --tags golden` 29 failed: the 19 that fail on `main` on
+  Linux plus 10 expected changes (data_queue windows, peak_moments windows,
+  weekly_exploration windows, film_credits phone, flow phone running, player_surfaces
+  queue ×3, trending ×2). Re-record those and smart_shuffle_screen on Windows.
+- Not verified: CI on these branches, Windows goldens, real Android phone/TV, frame times.
+- Open: "Playing Next" is cut to "Playin…" in the phone queue header (was so on `main`).
+- Release: `[skip release]`.
+
 ### 2026-12-16 · Claude · claude/desktop-phase-b, -c, -d (stacked, not pushed)
 - Did: desktop instrument Phases B, C and D, desktop only (`desktopInstruments`), phone and
   TV unchanged, `lib/features/ai_shuffle/**` untouched, no new packages.
