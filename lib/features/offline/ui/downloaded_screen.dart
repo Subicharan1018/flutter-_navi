@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme.dart';
+import '../../../models/playlist_access.dart' show PlaylistOwnership;
 import '../../../models/song.dart';
 import '../../../providers/player_provider.dart';
 import '../../../providers/settings_provider.dart';
@@ -17,6 +18,7 @@ import '../../../widgets/ui/media.dart';
 import '../../../widgets/ui/states.dart';
 import '../../../widgets/ui/swipe_actions.dart';
 import '../../smart_playlists/ui/smart_widgets.dart' show GlyphTile;
+import '../logic/offline_library.dart' show PlaylistDownloads;
 import '../logic/offline_providers.dart';
 
 String _count(int n, String one, String many) => '$n ${n == 1 ? one : many}';
@@ -88,6 +90,9 @@ class DownloadedPlaylistsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final list = ref.watch(downloadedLibraryProvider).asData?.value.playlists;
     final svc = ref.read(subsonicServiceProvider);
+    final me = ref.watch(settingsProvider.select((s) => s.username));
+    final mine = [for (final e in list ?? const <PlaylistDownloads>[]) if (e.playlist.isOwnedBy(me)) e];
+    final shared = [for (final e in list ?? const <PlaylistDownloads>[]) if (!e.playlist.isOwnedBy(me)) e];
     return LargeTitlePage(
       title: 'Downloaded Playlists',
       slivers: [
@@ -102,22 +107,28 @@ class DownloadedPlaylistsPage extends ConsumerWidget {
               message: 'Playlists show here once one of their songs is downloaded and the app has seen the playlist online.',
             ),
           )
-        else
-          SliverList.builder(
-            itemCount: list.length,
-            itemBuilder: (context, i) {
-              final e = list[i];
-              final p = e.playlist;
-              final art = (p.coverArt ?? '').isEmpty ? null : svc.getCoverArtUrl(p.coverArt);
-              return CollectionRow(
-                key: ValueKey('dl-playlist-${p.id}'),
-                title: p.name,
-                subtitle: e.downloaded == e.total ? _count(e.total, 'song', 'songs') : '${e.downloaded} of ${e.total} songs downloaded',
-                leading: CoverArt(url: art, size: 56, radius: Radii.cover, placeholderIcon: NaviGlyph.playlist),
-                onTap: () => navigateInApp(context, PlaylistDetailsScreen(playlist: p)),
-              );
-            },
-          ),
+        else ...[
+          // Yours first; other people's (an admin sees everyone's) under their own header.
+          for (final (i, part) in [mine, shared].indexed)
+            if (part.isNotEmpty) ...[
+              if (i == 1) const SliverToBoxAdapter(child: SectionHeader(title: 'Shared with you')),
+              SliverList.builder(
+                itemCount: part.length,
+                itemBuilder: (context, i) {
+                  final e = part[i];
+                  final p = e.playlist;
+                  final art = (p.coverArt ?? '').isEmpty ? null : svc.getCoverArtUrl(p.coverArt);
+                  return CollectionRow(
+                    key: ValueKey('dl-playlist-${p.id}'),
+                    title: p.name,
+                    subtitle: e.downloaded == e.total ? _count(e.total, 'song', 'songs') : '${e.downloaded} of ${e.total} songs downloaded',
+                    leading: CoverArt(url: art, size: 56, radius: Radii.cover, placeholderIcon: NaviGlyph.playlist),
+                    onTap: () => navigateInApp(context, PlaylistDetailsScreen(playlist: p)),
+                  );
+                },
+              ),
+            ],
+        ],
       ],
     );
   }
