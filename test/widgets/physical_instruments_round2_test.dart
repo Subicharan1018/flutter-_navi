@@ -97,9 +97,9 @@ void main() {
       children: [
         const TensionQueueSpine(historyCount: 6, upNextCount: 14),
         const LatencyOscilloscope(traces: [
-          ServiceTrace(label: 'Navidrome', latencyMs: 120),
-          ServiceTrace(label: 'Shuffle', latencyMs: 1650),
-          ServiceTrace(label: 'Lyrics', latencyMs: null, down: true),
+          ServiceTrace(label: 'Navidrome', samples: [140, 120]),
+          ServiceTrace(label: 'Shuffle', samples: [1500, 1650]),
+          ServiceTrace(label: 'Lyrics', samples: [300, null]),
         ]),
         const NocturnalHorizonArc(nightFrom: 2, nightTo: 6, queuedCount: 9, size: 72),
         const CacheSedimentStrip(usedRatio: 0.62),

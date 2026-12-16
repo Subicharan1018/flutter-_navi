@@ -23,6 +23,7 @@ import '../../../services/cache_settings_service.dart';
 import '../../../services/play_cache.dart';
 import '../../../utils/format.dart' show formatBytes;
 import 'download_speed.dart';
+import 'latency_history.dart';
 import 'status_model.dart';
 
 /// Row ids, in the order the screen lists them.
@@ -257,6 +258,11 @@ class StatusController extends Notifier<List<HealthRow>> {
     if (!ref.mounted) return;
     final at = ref.read(statusClockProvider)();
     _put(id, (r) => r.withResult(result, at));
+    // The reply time joins this run's history (the latency scope's data); a
+    // failed check is a gap. Rows that are not timed (library, downloads) add nothing.
+    if (result.latency != null || result.level == HealthLevel.down) {
+      ref.read(latencyHistoryProvider.notifier).record(id, result.latency);
+    }
   }
 
   void _put(String id, HealthRow Function(HealthRow) f) {

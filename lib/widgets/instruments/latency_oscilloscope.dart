@@ -1,33 +1,41 @@
 import 'dart:math' as math;
-import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 
 import '../../core/theme.dart';
+import 'instrument_adjust.dart';
 import 'instrument_canvas.dart';
 
+/// One service's measured reply times, oldest first. `null` is a check that
+/// got no reply. Only real measurements: nothing here is drawn from a guess.
 class ServiceTrace {
   final String label;
-  final int? latencyMs;
-  final bool down;
-  final bool checking;
+  final List<int?> samples;
 
-  const ServiceTrace({
-    required this.label,
-    required this.latencyMs,
-    this.down = false,
-    this.checking = false,
-  });
+  const ServiceTrace({required this.label, required this.samples});
+
+  /// The newest reply, or null when the newest check failed.
+  int? get latest => samples.isEmpty ? null : samples.last;
 }
 
-/// Laboratory dual-trace phosphor oscilloscope for `StatusScreen`.
+/// "120 ms" / "1.4 s" / "no reply".
+String latencyWords(int? ms) => ms == null
+    ? 'no reply'
+    : ms >= 1000
+        ? '${(ms / 1000).toStringAsFixed(1)} s'
+        : '$ms ms';
+
+/// Phosphor oscilloscope of the reply times the status page has measured in
+/// this run of the app: one trace per service, newest at the right, with
+/// 250 / 500 / 1000 / 1500 ms graticule lines and the slow line.
 ///
-/// Uses continuous swept `ui.Gradient.linear` persistence glow along each trace,
-/// subtle under-curve shading, calibrated `250 / 500 / 1000 / 1500 ms` graticule
-/// crosshairs, and an anti-aliased phosphor beam head. Static traces and area
-/// shaders are cached per `(Size, traces)` so 30 fps sweep ticks avoid rebuilding
-/// geometry or gradients.
+/// A check that got no reply is a short mark at the top in the danger colour,
+/// and the trace breaks there. Static: it changes only when a check adds a
+/// reply, so reduced motion needs nothing different.
+///
+/// The left and right arrow keys (or a tap or drag) move a cursor through the
+/// checks; a screen reader hears every service's reply at the cursor, and the
+/// line under the scope says the same in text.
 class LatencyOscilloscope extends StatefulWidget {
   final List<ServiceTrace> traces;
   final int slowThresholdMs;
@@ -37,312 +45,212 @@ class LatencyOscilloscope extends StatefulWidget {
     super.key,
     required this.traces,
     this.slowThresholdMs = 1500,
-    this.height = 128,
+    this.height = 112,
   });
 
   @override
   State<LatencyOscilloscope> createState() => _LatencyOscilloscopeState();
 }
 
-class _LatencyOscilloscopeState extends State<LatencyOscilloscope> with SingleTickerProviderStateMixin {
-  late final InstrumentTicker _clock = InstrumentTicker(
-    vsync: this,
-    awakeFor: const Duration(seconds: 7),
-  );
+class _LatencyOscilloscopeState extends State<LatencyOscilloscope> {
+  /// The check under the cursor, counted from the oldest; null follows the newest.
+  int? _at;
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _clock.syncDependencies(context, enabled: desktopInstruments);
+  int get _checks => widget.traces.fold(0, (n, t) => math.max(n, t.samples.length));
+  int get _cursor => (_at ?? _checks - 1).clamp(0, math.max(0, _checks - 1));
+
+  /// Sample of [t] at check [i] of the shared timeline (traces end together).
+  static int? _sampleAt(ServiceTrace t, int i, int checks) {
+    final j = i - (checks - t.samples.length);
+    return j < 0 ? null : t.samples[j];
   }
 
-  @override
-  void didUpdateWidget(LatencyOscilloscope old) {
-    super.didUpdateWidget(old);
-    if (old.traces.length != widget.traces.length) {
-      _clock.reduced ? _clock.bump() : _clock.wake();
-    }
+  static bool _checkedAt(ServiceTrace t, int i, int checks) => i - (checks - t.samples.length) >= 0;
+
+  String _words(int i) {
+    final n = _checks;
+    final parts = [
+      for (final t in widget.traces)
+        if (_checkedAt(t, i, n)) '${t.label}: ${latencyWords(_sampleAt(t, i, n))}',
+    ];
+    final when = i == n - 1 ? 'Latest check' : 'Check ${i + 1} of $n';
+    return '$when. ${parts.join('; ')}';
   }
 
-  @override
-  void dispose() {
-    _clock.dispose();
-    super.dispose();
+  void _moveTo(double dx, double width) {
+    final n = _checks;
+    if (n < 2 || width <= 0) return;
+    final i = ((dx / width) * (n - 1)).round().clamp(0, n - 1);
+    setState(() => _at = i == n - 1 ? null : i);
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!desktopInstruments) return const SizedBox.shrink();
+    if (!desktopInstruments || widget.traces.isEmpty) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
-    return instrumentSemantics(
-      label: 'Service latency history',
-      value: widget.traces.isEmpty
-          ? 'No latency measurements'
-          : widget.traces
-              .map((trace) =>
-                  '${trace.label}: ${trace.checking ? 'checking' : trace.down ? 'unavailable' : trace.latencyMs == null ? 'no measurement' : '${trace.latencyMs} milliseconds'}')
-              .join('; '),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: _clock.wake,
-        child: RepaintBoundary(
-          child: SizedBox(
-            height: widget.height,
-            width: double.infinity,
-            child: CustomPaint(
-              painter: _ScopePainter(
-                clock: _clock,
-                traces: widget.traces,
-                slowMs: widget.slowThresholdMs,
-                ink: t.accent,
-                danger: t.danger,
+    final n = _checks;
+    final cursor = _cursor;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InstrumentAdjust(
+          label: 'Reply times',
+          value: cursor.toDouble(),
+          min: 0,
+          max: math.max(0, n - 1).toDouble(),
+          step: 1,
+          valueText: (v) => _words(v.round()),
+          onChanged: (v) => setState(() => _at = v.round() >= n - 1 ? null : v.round()),
+          child: LayoutBuilder(
+            builder: (context, c) => GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown: (d) => _moveTo(d.localPosition.dx, c.maxWidth),
+              onHorizontalDragUpdate: (d) => _moveTo(d.localPosition.dx, c.maxWidth),
+              child: RepaintBoundary(
+                child: SizedBox(
+                  height: widget.height,
+                  width: double.infinity,
+                  child: CustomPaint(
+                    painter: _ScopePainter(
+                      traces: widget.traces,
+                      checks: n,
+                      cursor: cursor,
+                      slowMs: widget.slowThresholdMs,
+                      ink: t.accent,
+                      danger: t.danger,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
         ),
-      ),
+        const SizedBox(height: Space.xs),
+        // The same reading as text: what the scope shows at the cursor.
+        ExcludeSemantics(
+          child: Text(_words(cursor), style: t.footnote.copyWith(color: t.textMuted), maxLines: 2, overflow: TextOverflow.ellipsis),
+        ),
+      ],
     );
   }
 }
 
-class _CachedTrace {
-  final Path path;
-  final Path area;
-  final Float32List xs;
-  final Float32List ys;
-  final ui.Shader areaShader;
-
-  _CachedTrace(this.path, this.area, this.xs, this.ys, this.areaShader);
-}
-
 class _ScopePainter extends CustomPainter {
-  static const int _steps = 84;
-
-  final InstrumentTicker clock;
   final List<ServiceTrace> traces;
+  final int checks;
+  final int cursor;
   final int slowMs;
   final Color ink;
   final Color danger;
 
-  final Paint _gridPaint = Paint()..strokeWidth = 0.65;
-  final Paint _threshPaint = Paint()..strokeWidth = 0.9;
-  final Paint _curtainPaint = Paint();
-  final Paint _beamLinePaint = Paint()..strokeWidth = 1.0;
-  final Paint _faultPaint = Paint()..strokeWidth = 1.35;
-  final Paint _traceStroke = Paint()
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 1.45
-    ..strokeCap = StrokeCap.round;
-  final Paint _areaPaint = Paint();
-  final Paint _headPaint = Paint();
-
-  // Dynamic reusable geometry for active checking traces.
-  final Path _dynPath = Path();
-  final Path _dynArea = Path();
-  final Float32List _dynXs = Float32List(_steps + 1);
-  final Float32List _dynYs = Float32List(_steps + 1);
-
-  List<_CachedTrace?>? _cache;
-  List<ui.Shader?>? _dynAreaShaders;
-  Size? _cachedSize;
-  int _cachedSlowMs = -1;
-  int _cachedLen = -1;
-  Color? _cachedInk;
-  int _cachedLatSig = 0;
-
   _ScopePainter({
-    required this.clock,
     required this.traces,
+    required this.checks,
+    required this.cursor,
     required this.slowMs,
     required this.ink,
     required this.danger,
-  }) : super(repaint: clock);
+  });
 
-  void _ensureStaticTraces(Size size) {
-    var sig = 0;
-    for (final tr in traces) {
-      sig = sig * 31 ^ (tr.latencyMs ?? -1) ^ (tr.down ? 1 : 0) ^ (tr.checking ? 2 : 0);
-    }
-    if (_cache != null &&
-        _cachedSize == size &&
-        _cachedSlowMs == slowMs &&
-        _cachedLen == traces.length &&
-        _cachedInk == ink &&
-        _cachedLatSig == sig) {
-      return;
-    }
-    _cachedSize = size;
-    _cachedSlowMs = slowMs;
-    _cachedLen = traces.length;
-    _cachedInk = ink;
-    _cachedLatSig = sig;
-
-    final rowH = size.height / traces.length;
-    _cache = List<_CachedTrace?>.filled(traces.length, null);
-    _dynAreaShaders = List<ui.Shader?>.filled(traces.length, null);
-
-    for (var i = 0; i < traces.length; i++) {
-      final tr = traces[i];
-      if (tr.down) continue;
-      final baseY = rowH * (i + 0.68);
-      final maxAmp = rowH * 0.56;
-      final areaShader = ui.Gradient.linear(
-        Offset(0, baseY - maxAmp),
-        Offset(0, baseY),
-        [ink.withValues(alpha: 0.14), ink.withValues(alpha: 0.0)],
-      );
-      _dynAreaShaders![i] = areaShader;
-      if (tr.checking) continue;
-
-      final latNorm = ((tr.latencyMs ?? 80) / slowMs).clamp(0.10, 1.15);
-      final pulseX = 0.22 + (i / math.max(1, traces.length)) * 0.44;
-      final xs = Float32List(_steps + 1);
-      final ys = Float32List(_steps + 1);
-      for (var s = 0; s <= _steps; s++) {
-        final u = s / _steps;
-        final d = (u - pulseX) / 0.042;
-        final spike = math.exp(-d * d) * math.cos(d * 2.8) * latNorm;
-        xs[s] = u * size.width;
-        ys[s] = baseY - spike * maxAmp;
+  /// The top of the scale: the slow line, or the slowest reply if higher.
+  double get _top {
+    var hi = slowMs.toDouble();
+    for (final t in traces) {
+      for (final s in t.samples) {
+        if (s != null && s > hi) hi = s.toDouble();
       }
-
-      final path = Path()..moveTo(xs[0], ys[0]);
-      for (var s = 0; s < _steps; s++) {
-        path.quadraticBezierTo(xs[s], ys[s], (xs[s] + xs[s + 1]) * 0.5, (ys[s] + ys[s + 1]) * 0.5);
-      }
-      path.lineTo(xs[_steps], ys[_steps]);
-      final area = Path.from(path)
-        ..lineTo(size.width, baseY)
-        ..lineTo(0, baseY)
-        ..close();
-
-      _cache![i] = _CachedTrace(path, area, xs, ys, areaShader);
     }
+    return hi * 1.1;
   }
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (traces.isEmpty) return;
-    _ensureStaticTraces(size);
+    paintEtchedPlate(canvas, size, ink, grainCount: 90);
+    const pad = 6.0;
+    final w = size.width - pad * 2;
+    final h = size.height - pad * 2;
+    final top = _top;
+    double x(int i) => pad + (checks < 2 ? w : w * i / (checks - 1));
+    double y(int ms) => pad + h - (ms / top).clamp(0.0, 1.0) * h;
 
-    final sweep = (0.25 + clock.elapsed * 0.28) % 1.0;
-
-    // Machined phosphor graticule crosshairs & division hairlines.
-    _gridPaint.color = ink.withValues(alpha: 0.08);
-    for (var i = 1; i < 6; i++) {
-      final gx = size.width * (i / 6.0);
-      canvas.drawLine(Offset(gx, 4), Offset(gx, size.height - 4), _gridPaint);
+    // Graticule: the calibrated lines that fit, the slow one stronger.
+    final grid = Paint()..strokeWidth = 0.6;
+    for (final ms in const [250, 500, 1000, 1500]) {
+      if (ms > top) continue;
+      grid.color = ink.withValues(alpha: ms == slowMs ? 0.32 : 0.12);
+      canvas.drawLine(Offset(pad, y(ms)), Offset(pad + w, y(ms)), grid);
     }
 
-    // 1500 ms slow-threshold dashed line + top tick.
-    final threshX = size.width * 0.72;
-    _threshPaint.color = ink.withValues(alpha: 0.24);
-    for (var y = 6.0; y < size.height - 6.0; y += 7.0) {
+    // Cursor: the check being read out.
+    if (checks > 1) {
       canvas.drawLine(
-        Offset(threshX, y),
-        Offset(threshX, math.min(y + 3.5, size.height - 6.0)),
-        _threshPaint,
+        Offset(x(cursor), pad),
+        Offset(x(cursor), pad + h),
+        Paint()
+          ..color = ink.withValues(alpha: 0.28)
+          ..strokeWidth = 1,
       );
     }
 
-    // Moving soft-feathered scan beam curtain.
-    final beamX = sweep * size.width;
-    final curtainLeft = math.max<double>(0.0, beamX - 28.0);
-    _curtainPaint.shader = ui.Gradient.linear(
-      Offset(curtainLeft, 0),
-      Offset(beamX, 0),
-      [ink.withValues(alpha: 0.0), ink.withValues(alpha: 0.12)],
-    );
-    canvas.drawRect(Rect.fromLTRB(curtainLeft, 0, beamX, size.height), _curtainPaint);
-    _beamLinePaint.color = ink.withValues(alpha: 0.26);
-    canvas.drawLine(Offset(beamX, 4), Offset(beamX, size.height - 4), _beamLinePaint);
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final dot = Paint();
+    final fault = Paint()
+      ..color = danger
+      ..strokeWidth = 1.5;
 
-    final rowH = size.height / traces.length;
-    final leftFade = (beamX - 0.5).clamp(1.0, size.width);
-    final sweepStartX = math.max<double>(0.0, leftFade - size.width * 0.45);
-    final headIdx = (sweep * _steps).round().clamp(0, _steps);
-
-    for (var i = 0; i < traces.length; i++) {
-      final tr = traces[i];
-      final baseY = rowH * (i + 0.68);
-      final maxAmp = rowH * 0.56;
-
-      if (tr.down) {
-        _faultPaint.color = danger.withValues(alpha: 0.72);
-        for (var x = 4.0; x < size.width - 4.0; x += 10.0) {
-          canvas.drawLine(
-            Offset(x, baseY),
-            Offset(math.min(x + 5.0, size.width - 4.0), baseY),
-            _faultPaint,
-          );
+    for (var k = 0; k < traces.length; k++) {
+      final tr = traces[k];
+      // Monochrome traces told apart by strength: the first is brightest.
+      final alpha = math.max(0.35, 1.0 - k * 0.3);
+      stroke.color = ink.withValues(alpha: alpha);
+      dot.color = ink.withValues(alpha: alpha);
+      final offset = checks - tr.samples.length;
+      final path = Path();
+      var open = false;
+      for (var j = 0; j < tr.samples.length; j++) {
+        final s = tr.samples[j];
+        final px = x(offset + j);
+        if (s == null) {
+          canvas.drawLine(Offset(px, pad), Offset(px, pad + 8), fault);
+          open = false;
+          continue;
         }
-        continue;
+        final p = Offset(px, y(s));
+        if (open) {
+          path.lineTo(p.dx, p.dy);
+        } else {
+          path.moveTo(p.dx, p.dy);
+          open = true;
+        }
+        final at = offset + j == cursor;
+        canvas.drawCircle(p, at ? 3.2 : 1.6, dot);
       }
-
-      late final Path path;
-      late final Path area;
-      late final Float32List xs;
-      late final Float32List ys;
-      late final ui.Shader areaShader;
-
-      final cached = _cache![i];
-      if (cached != null) {
-        path = cached.path;
-        area = cached.area;
-        xs = cached.xs;
-        ys = cached.ys;
-        areaShader = cached.areaShader;
-      } else {
-        for (var s = 0; s <= _steps; s++) {
-          final u = s / _steps;
-          final spike = math.sin(u * 26 + sweep * math.pi * 2 + i) * 0.20;
-          _dynXs[s] = u * size.width;
-          _dynYs[s] = baseY - spike * maxAmp;
-        }
-        _dynPath
-          ..reset()
-          ..moveTo(_dynXs[0], _dynYs[0]);
-        for (var s = 0; s < _steps; s++) {
-          _dynPath.quadraticBezierTo(
-            _dynXs[s],
-            _dynYs[s],
-            (_dynXs[s] + _dynXs[s + 1]) * 0.5,
-            (_dynYs[s] + _dynYs[s + 1]) * 0.5,
-          );
-        }
-        _dynPath.lineTo(_dynXs[_steps], _dynYs[_steps]);
-        _dynArea
-          ..reset()
-          ..addPath(_dynPath, Offset.zero)
-          ..lineTo(size.width, baseY)
-          ..lineTo(0, baseY)
-          ..close();
-
-        path = _dynPath;
-        area = _dynArea;
-        xs = _dynXs;
-        ys = _dynYs;
-        areaShader = _dynAreaShaders![i]!;
-      }
-
-      _traceStroke.shader = ui.Gradient.linear(
-        Offset(sweepStartX, baseY),
-        Offset(beamX + 1.0, baseY),
-        [ink.withValues(alpha: 0.22), ink.withValues(alpha: tr.checking ? 0.55 : 0.96)],
-      );
-      canvas.drawPath(path, _traceStroke);
-
-      _areaPaint.shader = areaShader;
-      canvas.drawPath(area, _areaPaint);
-
-      final head = Offset(xs[headIdx], ys[headIdx]);
-      _headPaint.color = ink.withValues(alpha: 0.22);
-      canvas.drawCircle(head, 4.5, _headPaint);
-      _headPaint.color = ink;
-      canvas.drawCircle(head, 2.0, _headPaint);
+      canvas.drawPath(path, stroke);
     }
   }
 
   @override
-  bool shouldRepaint(_ScopePainter old) => old.traces.length != traces.length || old.ink != ink;
+  bool shouldRepaint(_ScopePainter old) =>
+      old.cursor != cursor ||
+      old.checks != checks ||
+      old.slowMs != slowMs ||
+      old.ink != ink ||
+      old.danger != danger ||
+      !_sameTraces(old.traces, traces);
+
+  static bool _sameTraces(List<ServiceTrace> a, List<ServiceTrace> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].label != b[i].label || a[i].samples.length != b[i].samples.length) return false;
+      for (var j = 0; j < a[i].samples.length; j++) {
+        if (a[i].samples[j] != b[i].samples[j]) return false;
+      }
+    }
+    return true;
+  }
 }

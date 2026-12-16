@@ -5,10 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme.dart';
 import '../../../utils/platform_utils.dart';
 import '../../../widgets/art/navi_icons.dart';
+import '../../../widgets/instruments/latency_oscilloscope.dart';
 import '../../../widgets/ui/action_sheet.dart' show showToast;
 import '../../../widgets/ui/grouped_list.dart';
 import '../../../widgets/ui/large_title_page.dart';
 import '../../../widgets/ui/navi_icon_button.dart';
+import '../logic/latency_history.dart';
 import '../logic/status_model.dart';
 import '../logic/status_providers.dart';
 
@@ -44,6 +46,13 @@ class StatusScreen extends ConsumerWidget {
     final currentLatency = latencies.isEmpty
         ? null
         : latencies.reduce((a, b) => a >= b ? a : b);
+    // Reply times measured in this run of the app; a service shows on the
+    // scope once it has been checked twice (one point is not a line).
+    final history = ref.watch(latencyHistoryProvider);
+    final traces = [
+      for (final r in rows)
+        if ((history[r.id]?.length ?? 0) >= 2) ServiceTrace(label: r.title, samples: history[r.id]!),
+    ];
     final summary = checking
         ? 'Checking services…'
         : currentLatency == null
@@ -85,6 +94,11 @@ class StatusScreen extends ConsumerWidget {
                 label: summary,
                 child: Text(summary, style: t.footnote.copyWith(color: t.textMuted)),
               ),
+            ),
+          if (traces.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Space.gutter, Space.xs, Space.gutter, Space.sm),
+              child: LatencyOscilloscope(traces: traces),
             ),
           GroupedSection(
             header: 'Services',

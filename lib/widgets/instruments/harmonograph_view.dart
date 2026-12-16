@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 
 import '../../core/theme.dart';
+import 'instrument_adjust.dart';
 import 'instrument_canvas.dart';
 
 /// Monochrome damped-pendulum Harmonograph / Lissajous signature driven by
@@ -45,6 +46,9 @@ class _HarmonographViewState extends State<HarmonographView> with SingleTickerPr
 
   double _phase = 0;
   double _tilt = 0;
+
+  /// Degrees turned with the keyboard (or a screen reader), on top of the drift.
+  double _turn = 0;
   bool _dragging = false;
 
   @override
@@ -87,8 +91,8 @@ class _HarmonographViewState extends State<HarmonographView> with SingleTickerPr
     final f3 = 3.0 - widget.acousticness * 0.5;
     final damp = 0.012 + widget.acousticness * 0.032;
     final amp = 0.62 + widget.energy * 0.32;
-    final p1 = _phase;
-    final p2 = _phase * 0.7 + widget.valence * math.pi * 0.8 + _tilt;
+    final p1 = _phase + _turn * math.pi / 180;
+    final p2 = p1 * 0.7 + widget.valence * math.pi * 0.8 + _tilt;
 
     for (var i = 0; i < _samples; i++) {
       final t = i * 0.038;
@@ -117,10 +121,23 @@ class _HarmonographViewState extends State<HarmonographView> with SingleTickerPr
   Widget build(BuildContext context) {
     if (!desktopInstruments) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
-    return instrumentSemantics(
-      label: 'Track DNA harmonograph',
-      value:
-          'Energy ${(widget.energy * 100).round()} percent, valence ${(widget.valence * 100).round()} percent, acousticness ${(widget.acousticness * 100).round()} percent, danceability ${(widget.danceability * 100).round()} percent, tempo ${widget.tempo.round()} beats per minute',
+    String pct(double v) => '${(v * 100).round()} percent';
+    final words = 'energy ${pct(widget.energy)}, mood ${pct(widget.valence)}, acoustic ${pct(widget.acousticness)}, '
+        'danceable ${pct(widget.danceability)}, tempo ${widget.tempo.round()} beats per minute';
+    // Arrow keys (and a screen reader's adjust) turn the figure in 15° steps;
+    // a drag turns and tilts it. The numbers it is drawn from are the value.
+    return InstrumentAdjust(
+      label: 'Song shape',
+      value: _turn,
+      min: 0,
+      max: 345,
+      step: 15,
+      valueText: (v) => '$words, turned ${v.round()} degrees',
+      onChanged: (v) {
+        setState(() => _turn = v);
+        _recomputePoints();
+        _clock.bump();
+      },
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onPanStart: (_) {

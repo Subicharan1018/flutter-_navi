@@ -9,11 +9,17 @@ class AudioFeatures {
   final double acousticness;
   final double danceability;
 
+  /// True when the server sent all four numbers. A missing one reads as 0
+  /// above, so anything that draws from them (the song shape) checks this
+  /// first rather than draw a 0 that was never measured.
+  final bool complete;
+
   const AudioFeatures({
     required this.energy,
     required this.valence,
     required this.acousticness,
     required this.danceability,
+    this.complete = true,
   });
 
   factory AudioFeatures.fromJson(Map<String, dynamic> json) => AudioFeatures(
@@ -21,7 +27,12 @@ class AudioFeatures {
     valence: _parseDouble(json['valence']),
     acousticness: _parseDouble(json['acousticness']),
     danceability: _parseDouble(json['danceability']),
+    complete: hasAll(json),
   );
+
+  /// All four features are numbers in [json].
+  static bool hasAll(Map<String, dynamic> json) => const ['energy', 'valence', 'acousticness', 'danceability']
+      .every((k) => json[k] is num || double.tryParse(json[k]?.toString() ?? '') != null);
 
   static double _parseDouble(dynamic v) {
     if (v is double) return v;
@@ -192,6 +203,7 @@ class RecommendedSong {
                 valence: 0,
                 acousticness: 0,
                 danceability: 0,
+                complete: false,
               ),
         scores: json['scores'] is Map
             ? SongScores.fromJson(Map<String, dynamic>.from(json['scores'] as Map))
@@ -245,6 +257,7 @@ class RecommendedSong {
         valence:      _parseDouble(af['valence']),
         acousticness: _parseDouble(af['acousticness']),
         danceability: _parseDouble(af['danceability']),
+        complete: AudioFeatures.hasAll(af),
       ),
       scores: SongScores(
         contextHistory:  _parseDouble(sc['history']),

@@ -18,8 +18,16 @@ class TastePoint {
   final double valence;
   final double dance;
 
+  /// Acousticness and tempo (BPM), only when the server measured them and
+  /// the other three features: null otherwise, never a stand-in 0.
+  final double? acousticness;
+  final double? tempo;
+
   /// Why the server picked it, in words (see [pickWhy]).
   final PickWhy why;
+
+  /// Every number the song shape (harmonograph) draws from is real.
+  bool get hasShape => acousticness != null && tempo != null;
 
   const TastePoint({
     required this.id,
@@ -29,6 +37,8 @@ class TastePoint {
     required this.energy,
     required this.valence,
     required this.dance,
+    this.acousticness,
+    this.tempo,
     this.why = PickWhy.generic,
   });
 
@@ -40,6 +50,8 @@ class TastePoint {
         energy: rec.audio.energy.clamp(0.0, 1.0),
         valence: rec.audio.valence.clamp(0.0, 1.0),
         dance: rec.audio.danceability.clamp(0.0, 1.0),
+        acousticness: rec.audio.complete ? rec.audio.acousticness.clamp(0.0, 1.0) : null,
+        tempo: rec.audio.complete && (rec.tempo ?? 0) > 0 ? rec.tempo : null,
         why: pickWhy(rec),
       );
 }

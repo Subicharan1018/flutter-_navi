@@ -3,6 +3,7 @@ import 'package:flutter/cupertino.dart';
 import '../../../../core/theme.dart';
 import '../../../../utils/platform_utils.dart';
 import '../../../../widgets/art/navi_icons.dart';
+import '../../../../widgets/instruments/harmonograph_view.dart';
 import '../../../../widgets/ui/media.dart';
 import 'brain_field.dart';
 import 'energy_dial.dart';
@@ -116,6 +117,33 @@ class _TasteStudioState extends State<TasteStudio> {
           )
         : null;
 
+    // The picked song's shape, drawn only from numbers the server measured.
+    final shape = picked != null && picked.hasShape
+        ? Column(
+            key: ValueKey('song-shape-${picked.id}'),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: Space.md),
+              HarmonographView(
+                energy: picked.energy,
+                valence: picked.valence,
+                acousticness: picked.acousticness!,
+                danceability: picked.dance,
+                tempo: picked.tempo!,
+                height: desk ? 200 : 168,
+              ),
+              const SizedBox(height: Space.xs),
+              Text(
+                'Song shape · ${picked.tempo!.round()} BPM · energy ${(picked.energy * 100).round()} · '
+                'mood ${(picked.valence * 100).round()} · acoustic ${(picked.acousticness! * 100).round()} · '
+                'dance ${(picked.dance * 100).round()}',
+                style: t.footnote,
+                textAlign: TextAlign.center,
+              ),
+            ],
+          )
+        : null;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -127,6 +155,8 @@ class _TasteStudioState extends State<TasteStudio> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               field,
               if (dial != null) ...[const SizedBox(height: Space.sm), dial],
+              // Last, so picking a song never moves the brain or the dial.
+              ?shape,
             ]),
           ),
         ),
