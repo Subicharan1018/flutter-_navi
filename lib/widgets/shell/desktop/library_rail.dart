@@ -40,6 +40,12 @@ import 'desktop_layout.dart';
 
 enum RailFilter { playlists, albums, artists }
 
+/// First-timer explanations on the rail, one sentence each.
+const Map<AppTab, String> railHints = {
+  AppTab.shuffle: 'Smart Shuffle builds a mix from what you play and skip, and learns as you listen.',
+  AppTab.jam: 'Jam lets you and friends listen to one shared queue at the same time.',
+};
+
 enum RailSort { library, alphabetical }
 
 class LibraryRail extends ConsumerStatefulWidget {
@@ -112,6 +118,8 @@ class _LibraryRailState extends ConsumerState<LibraryRail> {
             child: FocusTraversalGroup(
               child: Column(
                 children: [
+                  // Four groups, in this order: Destinations, the Library and its
+                  // filters, Your playlists, Shared playlists; Settings sits at the foot.
                   Padding(
                     padding: EdgeInsets.fromLTRB(collapsed ? Space.sm : Space.md, Space.md, collapsed ? Space.sm : Space.md, 0),
                     child: Column(
@@ -125,6 +133,7 @@ class _LibraryRailState extends ConsumerState<LibraryRail> {
                             selected: widget.tab == dest,
                             // A live Jam or a waiting invitation: a dot on Jam.
                             dot: dest == AppTab.jam && (jamLive || invites > 0),
+                            hint: railHints[dest],
                             onTap: () => widget.onSelect(dest),
                           ),
                         const _DownloadsRow(),
@@ -701,6 +710,10 @@ class RailRow extends StatelessWidget {
 
   /// A small dot on the glyph: something is live or waiting here.
   final bool dot;
+
+  /// One sentence for someone who has not used this yet, shown on hover even
+  /// when the rail shows labels.
+  final String? hint;
   final VoidCallback onTap;
   const RailRow({
     super.key,
@@ -710,6 +723,7 @@ class RailRow extends StatelessWidget {
     this.selected = false,
     this.iconOnly = false,
     this.dot = false,
+    this.hint,
     required this.onTap,
   });
 
@@ -771,7 +785,11 @@ class RailRow extends StatelessWidget {
         onTap: onTap,
         semanticLabel: label,
         hoverTint: !selected,
-        child: iconOnly ? Tooltip(message: label, child: marked) : marked,
+        child: hint != null
+            ? Tooltip(message: iconOnly ? '$label\n$hint' : hint!, child: marked)
+            : iconOnly
+                ? Tooltip(message: label, child: marked)
+                : marked,
       ),
     );
   }

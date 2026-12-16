@@ -92,6 +92,23 @@ void main() {
     addTearDown(tester.view.reset);
   }
 
+  group('first-timer explanation', () {
+    testWidgets('desktop: the Flow heading explains Flow in one sentence on hover', (tester) async {
+      await size(tester, const Size(1280, 400), desktop: true);
+      await tester.pumpWidget(flowApp(const FlowSection(), const FlowState(), []));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip(flowHint), findsOneWidget);
+      expect(RegExp(r'\.').allMatches(flowHint), hasLength(1), reason: 'one sentence');
+    });
+
+    testWidgets('phone: no tooltip, the blurb already explains it', (tester) async {
+      await size(tester, const Size(390, 844));
+      await tester.pumpWidget(flowApp(const FlowSection(), const FlowState(), []));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip(flowHint), findsNothing);
+    });
+  });
+
   group('phone', () {
     testWidgets('a picked mood is named before Flow starts', (tester) async {
       await size(tester, const Size(390, 844));

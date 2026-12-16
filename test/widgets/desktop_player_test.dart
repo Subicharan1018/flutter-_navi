@@ -152,11 +152,12 @@ void main() {
     addTearDown(tester.view.reset);
   }
 
-  Future<void> bar(WidgetTester tester, {double w = 1366, void Function(PanelKind)? onToggle, PanelKind? panel}) async {
+  Future<void> bar(WidgetTester tester,
+      {double w = 1366, void Function(PanelKind)? onToggle, PanelKind? panel, bool overlayPanel = false}) async {
     await size(tester, w, 300);
     await tester.pumpWidget(_app(Align(
       alignment: Alignment.bottomCenter,
-      child: DesktopPlayerBar(panel: panel, onTogglePanel: onToggle ?? (_) {}),
+      child: DesktopPlayerBar(panel: panel, onTogglePanel: onToggle ?? (_) {}, overlayPanel: overlayPanel),
     )));
     await tester.pump(const Duration(milliseconds: 100));
   }
@@ -197,6 +198,43 @@ void main() {
         await bar(tester, w: w);
         expect(tester.takeException(), isNull, reason: 'width $w');
       }
+    });
+  });
+
+  group('player bar: transport only (Phase A)', () {
+    testWidgets('shuffle and repeat sit in the bar while the Queue is closed', (tester) async {
+      await bar(tester, panel: PanelKind.lyrics);
+      expect(find.byTooltip('Shuffle (S)'), findsOneWidget);
+      expect(find.byTooltip('Repeat (R)'), findsOneWidget);
+    });
+
+    testWidgets('with the Queue open the bar is transport only: no shuffle or repeat repeated there', (tester) async {
+      await bar(tester, panel: PanelKind.queue);
+      expect(find.byTooltip('Shuffle (S)'), findsNothing);
+      expect(find.byTooltip('Repeat (R)'), findsNothing);
+      expect(find.byTooltip('Previous (Ctrl+←)'), findsOneWidget);
+      expect(find.byTooltip('Next (Ctrl+→)'), findsOneWidget);
+      expect(find.bySemanticsLabel('Pause'), findsOneWidget);
+    });
+
+    testWidgets('an open panel button names how to close it; Esc only where the panel opens over the page', (tester) async {
+      await bar(tester, panel: PanelKind.queue, overlayPanel: true);
+      expect(find.byTooltip('Hide the queue (Esc)'), findsOneWidget);
+      await bar(tester, panel: PanelKind.queue);
+      expect(find.byTooltip('Hide the queue'), findsOneWidget, reason: 'docked: Esc goes back, it does not close the panel');
+      await bar(tester, panel: PanelKind.lyrics, overlayPanel: true);
+      expect(find.byTooltip('Hide lyrics (Esc)'), findsOneWidget);
+    });
+
+    testWidgets('the right-hand icons carry their shortcut in the tooltip where one exists', (tester) async {
+      await bar(tester);
+      expect(find.byTooltip('Mute (M)'), findsOneWidget);
+      expect(find.byTooltip('Keyboard shortcuts (Ctrl+/)'), findsOneWidget);
+    });
+
+    testWidgets('the bar still fits at 1000 wide with the Queue open', (tester) async {
+      await bar(tester, w: 1000, panel: PanelKind.queue, overlayPanel: true);
+      expect(tester.takeException(), isNull);
     });
   });
 

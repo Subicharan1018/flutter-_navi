@@ -54,9 +54,10 @@ import 'settings_folders.dart';
 /// sections as built by the screen. A section the platform doesn't offer is
 /// absent from [items]; a folder left empty is left out.
 @visibleForTesting
-Map<SettingsFolder, List<Widget>> groupSettings(Map<SettingsSection, Widget> items) => {
+Map<SettingsFolder, List<Widget>> groupSettings(Map<SettingsSection, Widget> items, {bool desktop = false}) => {
       for (final f in SettingsFolder.values)
-        if (f.sections.any(items.containsKey)) f: [for (final s in f.sections) ?items[s]],
+        if (f.sectionsFor(desktop: desktop).any(items.containsKey))
+          f: [for (final s in f.sectionsFor(desktop: desktop)) ?items[s]],
     };
 
 bool _hit(String text, List<String> terms) {
@@ -76,12 +77,12 @@ String _rowText(Widget w) => switch (w) {
 /// section built here shrinks to its matching rows; a folder named in the
 /// query keeps all of its sections.
 @visibleForTesting
-Map<SettingsFolder, List<Widget>> searchSettings(Map<SettingsSection, Widget> items, String query) {
+Map<SettingsFolder, List<Widget>> searchSettings(Map<SettingsSection, Widget> items, String query, {bool desktop = false}) {
   final terms = query.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
   final out = <SettingsFolder, List<Widget>>{};
   for (final f in SettingsFolder.values) {
     final kept = <Widget>[];
-    for (final id in f.sections) {
+    for (final id in f.sectionsFor(desktop: desktop)) {
       final w = items[id];
       if (w == null) continue;
       if (_hit(f.title, terms)) {
@@ -329,6 +330,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   title: 'Sign Out',
                   destructive: true,
                   onTap: () async {
+                    // Desktop browser: a destructive action asks first.
+                    if (PlatformUtils.isDesktop) {
+                      final ok = await confirmDestructive(
+                        context,
+                        title: 'Sign out?',
+                        message: 'Playback stops and this browser forgets its sign-in. Your library stays on the server.',
+                        confirmLabel: 'Sign Out',
+                      );
+                      if (!ok) return;
+                    }
                     await ref.read(playerProvider.notifier).stop();
                     notifier.signOutWeb();
                     // A fresh page: Jam polling, the session socket and every
@@ -661,7 +672,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           if (PlatformUtils.supportsOfflineFiles) SettingsSection.downloadLocation: const DownloadLocationSection(),
           if (PlatformUtils.supportsOfflineFiles) SettingsSection.localMusic: const LocalMusicSection(),
           if (downloads > 0 && PlatformUtils.supportsOfflineFiles)
-            SettingsSection.deleteDownloads: GroupedSection(children: [
+            SettingsSection.deleteDownloads: GroupedSection(
+              // Desktop gathers what deletes data under Account & server.
+              header: PlatformUtils.isDesktop ? 'Remove data' : null,
+              children: [
               GroupedRow(
                 title: 'Delete All Downloads',
                 destructive: true,
@@ -703,7 +717,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ],
           ),
-          SettingsSection.clearRecommendations: GroupedSection(children: [
+          SettingsSection.clearRecommendations: GroupedSection(
+            header: PlatformUtils.isDesktop && !(downloads > 0 && PlatformUtils.supportsOfflineFiles) ? 'Remove data' : null,
+            children: [
             GroupedRow(
               title: 'Clear Recommendation Data',
               destructive: true,
@@ -769,9 +785,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
     };
 
-    final groups = groupSettings(items);
+    final groups = groupSettings(items, desktop: PlatformUtils.isDesktop);
     final query = _query.text;
-    final results = query.trim().isEmpty || !PlatformUtils.isDesktop ? null : searchSettings(items, query);
+    final results = query.trim().isEmpty || !PlatformUtils.isDesktop ? null : searchSettings(items, query, desktop: true);
     final search = NaviSearchField(
       controller: _query,
       placeholder: 'Search settings',

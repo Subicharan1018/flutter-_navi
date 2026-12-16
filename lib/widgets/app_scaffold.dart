@@ -652,6 +652,7 @@ class _DesktopShellState extends ConsumerState<_DesktopShell> {
                   panel: panel ?? overlay,
                   onTogglePanel: size.hasSidePanel ? _togglePanel : _toggleOverlay,
                   compact: size == WindowSize.compact,
+                  overlayPanel: !size.hasSidePanel,
                 ),
               ),
           ],

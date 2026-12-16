@@ -12,7 +12,11 @@ import '../../../widgets/ui/controls.dart' show FilterPills;
 import '../../../widgets/ui/media.dart';
 import '../../listen/data/listen_models.dart';
 import '../../moods/ui/flow_mood_buttons.dart';
+
 import '../logic/flow_controller.dart';
+
+/// The one-sentence explanation shown on hover over the desktop Flow heading.
+const String flowHint = 'Flow is non-stop radio that mixes songs you know with ones you haven’t heard yet.';
 
 /// "Any mood" in the chips, which key the moods by their server name.
 const String _anyMood = '';
@@ -52,13 +56,10 @@ class FlowSection extends ConsumerWidget {
             children: [
               NaviIcon(NaviGlyph.flow, size: 24, color: t.textPrimary),
               const SizedBox(width: Space.md),
+              // Desktop only: a first-timer explanation on hover.
               Tooltip(
-                message:
-                    'Flow keeps the queue moving with songs you know and songs you have not heard yet.',
-                child: Semantics(
-                  header: true,
-                  child: Text('Flow', style: t.title2),
-                ),
+                message: flowHint,
+                child: Semantics(header: true, child: Text('Flow', style: t.title2)),
               ),
               const SizedBox(width: Space.lg),
               Expanded(child: Text(blurb, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.footnote)),
@@ -73,14 +74,7 @@ class FlowSection extends ConsumerWidget {
                 children: [
                   NaviIcon(NaviGlyph.flow, size: 24, color: t.textPrimary),
                   const SizedBox(width: Space.sm),
-                  Tooltip(
-                    message:
-                        'Flow keeps the queue moving with songs you know and songs you have not heard yet.',
-                    child: Semantics(
-                      header: true,
-                      child: Text('Flow', style: t.title2),
-                    ),
-                  ),
+                  Semantics(header: true, child: Text('Flow', style: t.title2)),
                 ],
               ),
               const SizedBox(height: Space.xxs),

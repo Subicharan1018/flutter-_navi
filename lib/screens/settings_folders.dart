@@ -93,4 +93,16 @@ enum SettingsFolder {
   /// The folder that holds [section].
   static SettingsFolder of(SettingsSection section) =>
       values.firstWhere((f) => f.sections.contains(section));
+
+  /// What deletes or forgets data. On desktop these leave their topic and join
+  /// Account & server, so every destructive action sits in one place.
+  static const destructive = [SettingsSection.deleteDownloads, SettingsSection.clearRecommendations];
+
+  /// The sections this folder shows: [sections] on the phone and TV; on desktop
+  /// the destructive ones move to [account].
+  List<SettingsSection> sectionsFor({required bool desktop}) {
+    if (!desktop) return sections;
+    if (this == account) return [...sections, ...destructive];
+    return [for (final s in sections) if (!destructive.contains(s)) s];
+  }
 }

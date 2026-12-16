@@ -120,16 +120,30 @@ class _DesktopLibraryPageState extends ConsumerState<DesktopLibraryPage> {
         onDuplicates: () => navigateInApp(context, const DuplicatesScreen(), title: 'Merge Duplicates'),
       ),
     );
+    final n = entries.length;
+    final noun = switch (_kind) {
+      LibKind.playlists => n == 1 ? 'playlist' : 'playlists',
+      LibKind.albums => n == 1 ? 'album' : 'albums',
+      LibKind.artists => n == 1 ? 'artist' : 'artists',
+    };
     return LargeTitlePage(
       title: 'Library',
+      // Title and count, one filter row, then the collection.
+      desktopCount: '$n $noun',
       slivers: [
+        // The filter row sits right under the title; in the list view it
+        // follows the table's width so its sort and view buttons line up.
+        ValueListenableBuilder<bool>(
+          valueListenable: DesktopLayout.libraryGrid,
+          builder: (context, grid, _) =>
+              grid || entries.isEmpty ? toolbar : SliverConstrainedCrossAxis(maxExtent: _listMaxWidth, sliver: toolbar),
+        ),
         if (pins.isNotEmpty) ...[
           const SliverToBoxAdapter(child: SectionHeader(title: 'Pinned')),
           PinsGrid(pins: pins),
           const SliverToBoxAdapter(child: SizedBox(height: Space.xl)),
         ],
         if (entries.isEmpty) ...[
-          toolbar,
           SliverToBoxAdapter(
             child: MessageState(
               icon: NaviGlyph.library,
@@ -148,7 +162,6 @@ class _DesktopLibraryPageState extends ConsumerState<DesktopLibraryPage> {
                 // Tiles: as many columns as the width holds, so a wide window gets
                 // more tiles, not bigger gaps.
                 ? SliverMainAxisGroup(slivers: [
-                    toolbar,
                     // Each section is its own grid under its own header.
                     for (final group in _groups(rows)) ...[
                       if (group.$1 != null) SliverToBoxAdapter(child: _PageSectionHeader(header: group.$1!, onToggle: toggleShared)),
@@ -161,7 +174,6 @@ class _DesktopLibraryPageState extends ConsumerState<DesktopLibraryPage> {
                 : SliverConstrainedCrossAxis(
                     maxExtent: _listMaxWidth,
                     sliver: SliverMainAxisGroup(slivers: [
-                      toolbar,
                       _ListHeader(kind: _kind, sort: _sort, asc: _asc, onSort: _pickSort, columns: columns),
                       SliverList(
                         delegate: SliverChildBuilderDelegate(

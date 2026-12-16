@@ -219,8 +219,16 @@ class _TopSearchState extends ConsumerState<_TopSearch> {
           decoration: BoxDecoration(
             color: focused ? t.bgElevated : t.fill,
             borderRadius: BorderRadius.circular(Radii.capsule),
-            border: Border.all(color: focused ? t.textSecondary : Colors.transparent, width: 1),
+            border: Border.all(color: Colors.transparent, width: 1),
           ),
+          // Focused, the field is where you are (the Search page): it carries the
+          // shell's 2 px white focus ring, since the rail has no Search row to light.
+          foregroundDecoration: focused
+              ? BoxDecoration(
+                  borderRadius: BorderRadius.circular(Radii.capsule),
+                  border: Border.all(color: t.textPrimary, width: 2),
+                )
+              : null,
           child: Row(
             children: [
               const SizedBox(width: Space.md),

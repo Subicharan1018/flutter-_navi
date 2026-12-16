@@ -36,7 +36,17 @@ class DesktopPlayerBar extends ConsumerWidget {
 
   /// A very narrow window: no panel buttons, a shorter volume bar.
   final bool compact;
-  const DesktopPlayerBar({super.key, required this.panel, required this.onTogglePanel, this.compact = false});
+
+  /// The panel opens over the page (the window is too narrow to dock it), so
+  /// Esc closes it and the buttons' tooltips say so.
+  final bool overlayPanel;
+  const DesktopPlayerBar({
+    super.key,
+    required this.panel,
+    required this.onTogglePanel,
+    this.compact = false,
+    this.overlayPanel = false,
+  });
 
   static const double height = 72;
 
@@ -51,6 +61,9 @@ class DesktopPlayerBar extends ConsumerWidget {
     final repeat = ref.watch(playerProvider.select((s) => s.repeatMode));
     final quality = ref.watch(currentAudioQualityProvider);
     final n = ref.read(playerProvider.notifier);
+    final queueOpen = panel == PanelKind.queue;
+    // Esc closes the panel only when it opens over the page (a narrow window).
+    final esc = overlayPanel ? ' (Esc)' : '';
     final url = ref.read(subsonicServiceProvider).getCoverArtUrl(song.coverArt);
 
     // No ground of its own: the window's one tint (the playing cover) shows through,
@@ -127,13 +140,17 @@ class DesktopPlayerBar extends ConsumerWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        BarIconButton(icon: NaviGlyph.shuffle, tooltip: 'Shuffle (S)', active: shuffle, onTap: n.toggleShuffle),
+                        // Shuffle and repeat are queue controls: while the Queue is open they
+                        // live in its control band, so the bar shows transport only.
+                        if (!queueOpen)
+                          BarIconButton(icon: NaviGlyph.shuffle, tooltip: 'Shuffle (S)', active: shuffle, onTap: n.toggleShuffle),
                         BarIconButton(icon: NaviGlyph.previous, tooltip: 'Previous (Ctrl+←)', size: 20, onTap: n.playPrev),
                         const SizedBox(width: Space.xs),
                         BarPlayButton(playing: playing, onTap: n.togglePlay),
                         const SizedBox(width: Space.xs),
                         BarIconButton(icon: NaviGlyph.next, tooltip: 'Next (Ctrl+→)', size: 20, onTap: n.playNext),
-                        BarIconButton(
+                        if (!queueOpen)
+                          BarIconButton(
                           icon: repeat == LoopMode.one ? NaviGlyph.repeatOne : NaviGlyph.repeat,
                           tooltip: switch (repeat) {
                             LoopMode.off => 'Repeat (R)',
@@ -163,20 +180,20 @@ class DesktopPlayerBar extends ConsumerWidget {
                     if (!compact) ...[
                       BarIconButton(
                         icon: NaviGlyph.lyrics,
-                        tooltip: 'Lyrics',
+                        tooltip: panel == PanelKind.lyrics ? 'Hide lyrics$esc' : 'Lyrics',
                         active: panel == PanelKind.lyrics,
                         onTap: () => onTogglePanel(PanelKind.lyrics),
                       ),
                       BarIconButton(
                         icon: NaviGlyph.queue,
-                        tooltip: 'Queue',
+                        tooltip: queueOpen ? 'Hide the queue$esc' : 'Queue',
                         active: panel == PanelKind.queue,
                         onTap: () => onTogglePanel(PanelKind.queue),
                       ),
                       if (!narrow)
                         BarIconButton(
                           icon: NaviGlyph.info,
-                          tooltip: 'About this song',
+                          tooltip: panel == PanelKind.about ? 'Hide About this song$esc' : 'About this song',
                           active: panel == PanelKind.about,
                           onTap: () => onTogglePanel(PanelKind.about),
                         ),

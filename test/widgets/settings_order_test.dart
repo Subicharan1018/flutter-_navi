@@ -30,6 +30,42 @@ void main() {
     expect(SettingsFolder.of(SettingsSection.albumOvernight), SettingsFolder.flow);
   });
 
+  test('desktop gathers every destructive section under Account & server; phone keeps them in their topic', () {
+    final account = SettingsFolder.account.sectionsFor(desktop: true);
+    expect(account.first, SettingsSection.account);
+    expect(account, containsAll(SettingsFolder.destructive));
+    for (final f in SettingsFolder.values.where((f) => f != SettingsFolder.account)) {
+      for (final d in SettingsFolder.destructive) {
+        expect(f.sectionsFor(desktop: true), isNot(contains(d)), reason: '${f.name} on desktop');
+      }
+    }
+    // Still exactly one home for every section on desktop.
+    final seen = [for (final f in SettingsFolder.values) ...f.sectionsFor(desktop: true)];
+    expect(seen.length, SettingsSection.values.length);
+    expect(seen.toSet(), SettingsSection.values.toSet());
+    // Phone and TV: unchanged.
+    for (final f in SettingsFolder.values) {
+      expect(f.sectionsFor(desktop: false), f.sections);
+    }
+  });
+
+  test('desktop grouping and search follow the desktop folders', () {
+    final withDeletes = <SettingsSection, Widget>{
+      SettingsSection.account: section('Account', ['Server']),
+      SettingsSection.deleteDownloads: section('Remove data', ['Delete All Downloads']),
+      SettingsSection.clearRecommendations: section('', ['Clear Recommendation Data']),
+      SettingsSection.smartShuffle: section('Smart Shuffle', ['Recommendations']),
+    };
+    final desk = groupSettings(withDeletes, desktop: true);
+    expect(desk[SettingsFolder.account], hasLength(3));
+    expect(desk[SettingsFolder.downloads], isNull);
+    expect(desk[SettingsFolder.flow], hasLength(1));
+    final phone = groupSettings(withDeletes);
+    expect(phone[SettingsFolder.account], hasLength(1));
+    expect(phone[SettingsFolder.downloads], hasLength(1));
+    expect(searchSettings(withDeletes, 'delete', desktop: true).keys, [SettingsFolder.account]);
+  });
+
   final items = <SettingsSection, Widget>{
     SettingsSection.about: section('About', ['Version']),
     SettingsSection.playback: section('Playback', ['Autoplay']),

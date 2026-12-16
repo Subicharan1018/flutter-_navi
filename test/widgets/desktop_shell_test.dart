@@ -31,6 +31,7 @@ import 'package:navivibe/widgets/shell/desktop/library_rail.dart';
 import 'package:navivibe/widgets/shell/desktop/resize_handle.dart';
 import 'package:navivibe/widgets/shell/desktop/top_bar.dart';
 import 'package:navivibe/widgets/shell/nav_stack.dart';
+import 'package:navivibe/widgets/ui/large_title_page.dart';
 
 class _FakeSettings extends StateNotifier<SettingsState> implements SettingsNotifier {
   _FakeSettings() : super(const SettingsState(serverUrl: 'https://music.example', username: 'yogesh', password: 'p'));
@@ -286,6 +287,118 @@ void main() {
       await tester.tapAt(tester.getCenter(find.text('Gym')), buttons: kSecondaryButton);
       await tester.pumpAndSettle();
       expect(find.text('Shuffle'), findsWidgets);
+    });
+  });
+
+  group('Phase A: rail groups, Search focus, route header', () {
+    Future<void> rail(WidgetTester tester, {double w = 1366, bool forceCollapsed = false, AppTab tab = AppTab.home}) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(w, 1400);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_app(Row(children: [
+        LibraryRail(tab: tab, onSelect: (_) {}, forceCollapsed: forceCollapsed),
+        const Expanded(child: SizedBox()),
+      ])));
+      await tester.pump();
+    }
+
+    testWidgets('the rail runs Destinations, Library filters, Your playlists, then Settings at the foot', (tester) async {
+      await rail(tester);
+      double y(Finder f) => tester.getTopLeft(f).dy;
+      final destinations = find.bySemanticsLabel('Destinations');
+      final filters = find.bySemanticsLabel('Library filters');
+      expect(destinations, findsOneWidget);
+      expect(filters, findsOneWidget);
+      expect(y(destinations), lessThan(y(filters)));
+      expect(y(filters), lessThan(y(find.text('Late Night Drive'))));
+      expect(y(find.text('Late Night Drive')), lessThan(y(find.text('Settings'))));
+      // Settings is pinned to the bottom of the rail, not after the list.
+      final railBottom = tester.getBottomLeft(find.byType(LibraryRail)).dy;
+      expect(railBottom - tester.getBottomLeft(find.text('Settings')).dy, lessThan(48));
+    });
+
+    testWidgets('Smart Shuffle and Jam explain themselves on hover; Home does not', (tester) async {
+      await rail(tester);
+      expect(find.byTooltip(railHints[AppTab.shuffle]!), findsOneWidget);
+      expect(find.byTooltip(railHints[AppTab.jam]!), findsOneWidget);
+      expect(railHints.containsKey(AppTab.home), isFalse);
+    });
+
+    testWidgets('the collapsed rail is icons with tooltips', (tester) async {
+      await rail(tester, w: 700, forceCollapsed: true);
+      for (final label in ['Home', 'Stats', 'Settings']) {
+        expect(find.byTooltip(label), findsOneWidget, reason: label);
+      }
+      expect(find.byTooltip('Shuffle\n${railHints[AppTab.shuffle]}'), findsOneWidget);
+      expect(find.text('Home'), findsNothing, reason: 'no labels, only icons');
+    });
+
+    testWidgets('on the Search page no rail row claims to be selected', (tester) async {
+      await rail(tester, tab: AppTab.search);
+      final selected = tester.widgetList<RailRow>(find.byType(RailRow)).where((r) => r.selected);
+      expect(selected, isEmpty);
+    });
+
+    testWidgets('focusing the search field opens Search and draws the 2 px focus ring', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1366, 768);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_app(const DesktopTopBar()));
+      await tester.pump();
+      tabRequest.value = null;
+      AppTab? asked;
+      void seen() => asked = tabRequest.value;
+      tabRequest.addListener(seen);
+      addTearDown(() => tabRequest.removeListener(seen));
+      BoxDecoration? ring() {
+        // The field's own capsule: the 36 tall box around the text field.
+        final c = tester.widget<Container>(find.ancestor(
+          of: find.byType(TextField),
+          matching: find.byWidgetPredicate((w) => w is Container && w.constraints?.maxHeight == 36),
+        ));
+        return c.foregroundDecoration as BoxDecoration?;
+      }
+      expect(ring(), isNull, reason: 'no ring before focus');
+      desktopSearchFocus.requestFocus();
+      await tester.pump();
+      await tester.pump(); // the field rebuilds on the frame after focus lands
+      expect(asked, AppTab.search);
+      final border = ring()!.border! as Border;
+      expect(border.top.width, 2);
+      expect(border.top.color, AppThemeTokens.fallback.textPrimary);
+      desktopSearchFocus.unfocus();
+      await tester.pump();
+      await tester.pump();
+      expect(ring(), isNull);
+    });
+
+    testWidgets('a desktop route shows its title with a count line under it', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 800);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_app(const LargeTitlePage(
+        title: 'Library',
+        desktopCount: '3 playlists',
+        slivers: [SliverToBoxAdapter(child: Text('table'))],
+      )));
+      await tester.pump();
+      double y(String t) => tester.getTopLeft(find.text(t)).dy;
+      expect(y('Library'), lessThan(y('3 playlists')));
+      expect(y('3 playlists'), lessThan(y('table')));
+    });
+
+    testWidgets('the phone never shows the count line', (tester) async {
+      PlatformUtils.debugDesktopOverride = false;
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(400, 800);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_app(const LargeTitlePage(
+        title: 'Library',
+        desktopCount: '3 playlists',
+        slivers: [SliverToBoxAdapter(child: Text('table'))],
+      )));
+      await tester.pump();
+      expect(find.text('3 playlists'), findsNothing);
     });
   });
 

@@ -35,6 +35,10 @@ class LargeTitlePage extends StatelessWidget {
   /// Desktop: false for a page whose name the rail and top bar already say (Home).
   final bool showTitleOnDesktop;
 
+  /// Desktop: one quiet line under the title that counts what the page holds
+  /// ("24 playlists"). Phone and TV never show it.
+  final String? desktopCount;
+
   const LargeTitlePage({
     super.key,
     required this.title,
@@ -51,6 +55,7 @@ class LargeTitlePage extends StatelessWidget {
     this.controller,
     this.clearPlayer = true,
     this.showTitleOnDesktop = true,
+    this.desktopCount,
   });
 
   @override
@@ -91,7 +96,7 @@ class LargeTitlePage extends StatelessWidget {
             if (desktop)
               SliverToBoxAdapter(
                 child: showTitleOnDesktop
-                    ? _DesktopTitle(title: title, trailing: deskTrailing)
+                    ? _DesktopTitle(title: title, count: desktopCount, trailing: deskTrailing)
                     : const SizedBox(height: Space.lg),
               )
             else
@@ -197,8 +202,9 @@ class PageSliver extends StatelessWidget {
 /// the right. No bar, no centred collapsed title.
 class _DesktopTitle extends StatelessWidget {
   final String title;
+  final String? count;
   final Widget? trailing;
-  const _DesktopTitle({required this.title, this.trailing});
+  const _DesktopTitle({required this.title, this.count, this.trailing});
 
   @override
   Widget build(BuildContext context) {
@@ -206,9 +212,7 @@ class _DesktopTitle extends StatelessWidget {
     final g = pageGutter(context);
     // One frame for every desktop page: a 24 margin, the title left, the page's
     // tools right, at the same height everywhere.
-    return Padding(
-      padding: EdgeInsets.fromLTRB(g, Space.xl, g, Space.sm),
-      child: SizedBox(
+    final row = SizedBox(
         height: 44,
         child: Row(
           children: [
@@ -223,7 +227,18 @@ class _DesktopTitle extends StatelessWidget {
             ?trailing,
           ],
         ),
-      ),
+      );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(g, Space.xl, g, Space.sm),
+      child: count == null
+          ? row
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                row,
+                Text(count!, style: t.footnote.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+              ],
+            ),
     );
   }
 }
