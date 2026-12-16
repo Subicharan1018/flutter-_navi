@@ -238,7 +238,7 @@ class _PhaseBridgeRibbonState extends State<PhaseBridgeRibbon> {
 
   @override
   Widget build(BuildContext context) {
-    if (!desktopInstruments) return const SizedBox.shrink();
+    if (!physicalInstruments) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
     return widget.crossfadeSeconds != null ? _crossfade(t) : _trim(t);
   }

@@ -8,7 +8,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../core/motion.dart';
 
-export '../../core/desktop_instruments.dart' show desktopInstruments, desktopOnlyInstruments;
+export '../../core/physical_instruments.dart' show physicalInstruments;
 
 /// Gives a canvas instrument one concise screen-reader description while
 /// leaving any real controls in its child tree available to accessibility.

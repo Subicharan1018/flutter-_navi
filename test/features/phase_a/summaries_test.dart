@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
+import 'package:navivibe/core/focus/navi_focus.dart' show NaviPressable;
 import 'package:navivibe/core/hive_boxes.dart';
 import 'package:navivibe/core/theme.dart';
 import 'package:navivibe/database/app_database.dart';
@@ -161,10 +162,17 @@ void main() {
       expect(find.byType(RidgeSeismograph), findsNothing);
     });
 
-    testWidgets('phone: no chart movement line at all', (tester) async {
-      await pumpTrending(tester, desktop: false, size: const Size(420, 2400));
-      expect(find.textContaining('Chart movement'), findsNothing);
+    testWidgets('phone: the same collapsed line, a finger-sized target, and the ridge on a tap', (tester) async {
+      await pumpTrending(tester, desktop: false, size: const Size(390, 2400));
+      final line = find.text('Chart movement · 3 up, 2 down, 1 new or back, 6 same');
+      expect(line, findsOneWidget);
       expect(find.byType(RidgeSeismograph), findsNothing);
+      final target = find.ancestor(of: line, matching: find.byType(NaviPressable)).first;
+      expect(tester.getSize(target).height, greaterThanOrEqualTo(48));
+      await tester.tap(line);
+      await tester.pumpAndSettle();
+      expect(find.byType(RidgeSeismograph), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }

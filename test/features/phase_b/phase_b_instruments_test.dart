@@ -1,7 +1,7 @@
 // Desktop Phase B: the instruments that replace a plain slider or dial.
 // Each one reads its value in words to a screen reader, shows it as text,
-// moves with the keyboard (arrows, Shift ×10, Home/End), and never shows up
-// on a phone.
+// moves with the keyboard (arrows, Shift ×10, Home/End). Round 2: they show
+// on a phone too, and are hidden only on a low-memory device.
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -86,9 +86,14 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets('is hidden on a phone', (tester) async {
+    testWidgets('shows on a phone, and is hidden only on a low-memory device', (tester) async {
       PlatformUtils.debugDesktopOverride = false;
+      addTearDown(() => PlatformUtils.debugLowRamOverride = null);
+      PlatformUtils.debugLowRamOverride = false;
       await tester.pumpWidget(_wrap(EclipseDial(minutes: 30, onChanged: (_) {})));
+      expect(find.text('30 min'), findsOneWidget);
+      PlatformUtils.debugLowRamOverride = true;
+      await tester.pumpWidget(_wrap(EclipseDial(key: const ValueKey('again'), minutes: 30, onChanged: (_) {})));
       expect(find.text('30 min'), findsNothing);
     });
   });
@@ -201,7 +206,8 @@ void main() {
     test('names the biggest change in words', () {
       expect(chladniSummary(const [0, 0, 4, 6, 0, -2], enabled: true), 'Peak +6 dB at 1KHz');
       expect(chladniSummary(const [0, -8, 0, 0, 3, 0], enabled: true), 'Deepest cut -8 dB at 150Hz');
-      expect(chladniSummary(const [0, 0, 0, 0, 0, 0], enabled: true), 'Flat');
+      // The plate sits under the preset name, which can also read "Flat".
+      expect(chladniSummary(const [0, 0, 0, 0, 0, 0], enabled: true), 'No boost or cut');
       expect(chladniSummary(const [0, 0, 4, 6, 0, -2], enabled: false), 'Equalizer off');
     });
 

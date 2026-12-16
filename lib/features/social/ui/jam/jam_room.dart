@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../../../../core/desktop_instruments.dart';
+import '../../../../core/physical_instruments.dart';
 import '../../../../core/motion.dart';
 import '../../../../core/theme.dart';
 import '../../../../providers/settings_provider.dart';
@@ -286,7 +286,7 @@ class SyncLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final pill = SyncPill(jam: jam, driftMs: driftMs);
     final ms = driftMs;
-    if (!desktopInstruments || jam.youAreHost || !jam.playing || ms == null) return pill;
+    if (!physicalInstruments || jam.youAreHost || !jam.playing || ms == null) return pill;
     final t = ThemeTokens.of(context);
     return Row(
       mainAxisSize: MainAxisSize.min,

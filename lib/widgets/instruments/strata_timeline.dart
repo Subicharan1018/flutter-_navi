@@ -41,7 +41,7 @@ class StrataTimeline extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!desktopInstruments || dayCounts.isEmpty) return const SizedBox.shrink();
+    if (!physicalInstruments || dayCounts.isEmpty) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
     final days = dayCounts.length;
     final total = dayCounts.fold<int>(0, (sum, count) => sum + count);

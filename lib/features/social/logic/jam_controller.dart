@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/desktop_instruments.dart';
+import '../../../core/physical_instruments.dart';
 import '../../../models/song.dart';
 import '../../../providers/player_provider.dart';
 import '../../../providers/settings_provider.dart';
@@ -435,7 +435,7 @@ class JamController extends Notifier<JamUiState> {
 
   /// Publishes the drift to the screens only when it is worth a rebuild.
   void _showDrift(int? ms) {
-    if (!driftWorthShowing(state.driftMs, ms, fine: desktopInstruments)) return;
+    if (!driftWorthShowing(state.driftMs, ms, fine: physicalInstruments)) return;
     state = JamUiState(jam: state.jam, notice: state.notice, busy: state.busy, driftMs: ms);
   }
 

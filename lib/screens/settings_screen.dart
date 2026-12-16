@@ -8,7 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../core/motion.dart' show MotionLevel;
-import '../core/desktop_instruments.dart';
+import '../core/physical_instruments.dart';
 import '../core/theme.dart';
 import '../core/focus/navi_focus.dart';
 import '../utils/platform_utils.dart';
@@ -594,7 +594,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   onTap: () => navigateInApp(context, const EqualizerScreen(), title: 'Equalizer'),
                 ),
               // Desktop: the crossfade ribbon joins this row in one tile.
-              if (desktopInstruments) CrossfadeInstrumentTile(row: crossfadeRow) else crossfadeRow,
+              if (physicalInstruments) CrossfadeInstrumentTile(row: crossfadeRow) else crossfadeRow,
               GroupedRow(
                 title: 'Shuffle Style',
                 icon: NaviGlyph.shuffle,

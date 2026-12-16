@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/desktop_instruments.dart' show desktopOnlyInstruments;
+import '../../core/physical_instruments.dart' show physicalInstruments;
 import '../../core/theme.dart';
 import '../../models/song.dart';
 import '../../player/playback_tuning_tiles.dart' show fallbackSlider;
@@ -74,7 +74,7 @@ class _SongTrimSheetState extends ConsumerState<SongTrimSheet> {
         children: [
           Text(widget.song.title, style: t.headline, maxLines: 1, overflow: TextOverflow.ellipsis),
           const SizedBox(height: Space.md),
-          if (desktopOnlyInstruments) ...[
+          if (physicalInstruments) ...[
             PhaseBridgeRibbon(
               seed: widget.song.id,
               durationSeconds: _dur,
@@ -103,8 +103,12 @@ class _SongTrimSheetState extends ConsumerState<SongTrimSheet> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(trim.hasStart ? 'Starts ${formatTrackDuration(trim.startMs ~/ 1000)}' : 'Starts at the beginning', style: t.footnote),
-              Text(trim.hasEnd ? 'Ends ${formatTrackDuration(trim.endMs ~/ 1000)}' : 'Plays to the end', style: t.footnote),
+              // Flexible: on a narrow phone the two lines share the width instead of overflowing.
+              Flexible(child: Text(trim.hasStart ? 'Starts ${formatTrackDuration(trim.startMs ~/ 1000)}' : 'Starts at the beginning', style: t.footnote)),
+              const SizedBox(width: Space.sm),
+              Flexible(
+                child: Text(trim.hasEnd ? 'Ends ${formatTrackDuration(trim.endMs ~/ 1000)}' : 'Plays to the end', style: t.footnote, textAlign: TextAlign.end),
+              ),
             ],
           ),
           if (isPlayingThis) ...[

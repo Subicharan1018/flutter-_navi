@@ -2,7 +2,7 @@ import 'package:flutter/material.dart' show TextButton;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/desktop_instruments.dart';
+import '../../../core/physical_instruments.dart';
 import '../../../core/theme.dart';
 import '../../../providers/download_provider.dart';
 import '../../../services/cache_settings_service.dart';
@@ -125,7 +125,7 @@ class _PlayCacheSectionState extends ConsumerState<PlayCacheSection> {
   Widget build(BuildContext context) {
     final bytes = ref.watch(playCacheBytesProvider).asData?.value;
     final size = bytes == null ? '—' : ref.read(offlineServiceProvider).formatSize(bytes);
-    final strip = desktopInstruments && showCacheStrip(usedBytes: bytes, limitMb: _limitMb);
+    final strip = physicalInstruments && showCacheStrip(usedBytes: bytes, limitMb: _limitMb);
     final clear = _clearing || (bytes ?? 0) == 0 ? null : _clear;
     return GroupedSection(
       header: 'Cached Songs',

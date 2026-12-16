@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/desktop_instruments.dart';
+import '../../../core/physical_instruments.dart';
 import '../../../core/theme.dart';
 import '../../../widgets/instruments/chladni_plate.dart';
 import '../../../providers/player_provider.dart';
@@ -194,9 +194,9 @@ class EqualizerPanel extends StatelessWidget {
   }
 }
 
-/// Desktop: one Chladni plate to the right of the band curve, with the curve
-/// in words under it. Display only: the bands stay the source of truth. Below
-/// 560 px, on a phone or on TV it is just the curve.
+/// One Chladni plate beside the band curve (under it when narrower than
+/// 560 px, as on a phone), with the curve in words under the plate. Display
+/// only: the bands stay the source of truth.
 class _CurveWithPlate extends StatelessWidget {
   const _CurveWithPlate({required this.curve, required this.gains, required this.enabled});
   final Widget curve;
@@ -207,25 +207,31 @@ class _CurveWithPlate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!desktopInstruments) return curve;
+    if (!physicalInstruments) return curve;
     return LayoutBuilder(
       builder: (context, box) {
-        if (box.maxWidth < 560) return curve;
+        final plate = ChladniPlate(
+          gains: gains,
+          enabled: enabled,
+          peakBoostDb: gains.fold<double>(0.0, (m, g) => math.max(m, g)),
+          showSummary: true,
+        );
+        if (box.maxWidth < 560) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              curve,
+              const SizedBox(height: Space.md),
+              Center(child: SizedBox(width: _plate, height: 240, child: plate)),
+            ],
+          );
+        }
         return Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(child: curve),
             const SizedBox(width: Space.lg),
-            SizedBox(
-              width: _plate,
-              height: 240,
-              child: ChladniPlate(
-                gains: gains,
-                enabled: enabled,
-                peakBoostDb: gains.fold<double>(0.0, (m, g) => math.max(m, g)),
-                showSummary: true,
-              ),
-            ),
+            SizedBox(width: _plate, height: 240, child: plate),
           ],
         );
       },

@@ -61,7 +61,7 @@ class _HarmonographViewState extends State<HarmonographView> with SingleTickerPr
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _clock.syncDependencies(context, enabled: desktopInstruments);
+    _clock.syncDependencies(context, enabled: physicalInstruments);
   }
 
   @override
@@ -119,7 +119,7 @@ class _HarmonographViewState extends State<HarmonographView> with SingleTickerPr
 
   @override
   Widget build(BuildContext context) {
-    if (!desktopInstruments) return const SizedBox.shrink();
+    if (!physicalInstruments) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
     String pct(double v) => '${(v * 100).round()} percent';
     final words = 'energy ${pct(widget.energy)}, mood ${pct(widget.valence)}, acoustic ${pct(widget.acousticness)}, '

@@ -8,7 +8,8 @@ import '../../core/theme.dart';
 import '../../features/equalizer/logic/eq_model.dart' show kEqFrequencyLabels;
 import 'instrument_canvas.dart';
 
-/// The curve in words: its biggest change (a boost or a cut), else "Flat".
+/// The curve in words: its biggest change (a boost or a cut), else "No boost
+/// or cut". (Not "Flat": the preset name above it can already say that.)
 String chladniSummary(List<double> gains, {required bool enabled}) {
   if (!enabled) return 'Equalizer off';
   var peak = 0;
@@ -23,10 +24,10 @@ String chladniSummary(List<double> gains, {required bool enabled}) {
     return r > 0 ? '+$s' : s;
   }
   String at(int i) => i < kEqFrequencyLabels.length ? kEqFrequencyLabels[i] : 'band ${i + 1}';
-  if (gains.isEmpty) return 'Flat';
+  if (gains.isEmpty) return 'No boost or cut';
   final up = gains[peak];
   final down = gains[dip];
-  if (up < 0.05 && down > -0.05) return 'Flat';
+  if (up < 0.05 && down > -0.05) return 'No boost or cut';
   return up >= -down ? 'Peak ${db(up)} dB at ${at(peak)}' : 'Deepest cut ${db(down)} dB at ${at(dip)}';
 }
 
@@ -112,7 +113,7 @@ class _ChladniPlateState extends State<ChladniPlate> with SingleTickerProviderSt
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _clock.syncDependencies(context, enabled: desktopInstruments);
+    _clock.syncDependencies(context, enabled: physicalInstruments);
     if (_clock.reduced) {
       _preSettleStatic(24);
       _clock.bump();
@@ -287,7 +288,7 @@ class _ChladniPlateState extends State<ChladniPlate> with SingleTickerProviderSt
 
   @override
   Widget build(BuildContext context) {
-    if (!desktopInstruments) return const SizedBox.shrink();
+    if (!physicalInstruments) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
     final summary = chladniSummary(widget.gains, enabled: widget.enabled);
     final plate = IgnorePointer(

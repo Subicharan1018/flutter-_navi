@@ -5,7 +5,7 @@ import 'package:just_audio/just_audio.dart';
 
 import '../core/motion.dart';
 import '../core/theme.dart';
-import '../core/desktop_instruments.dart';
+import '../core/physical_instruments.dart';
 import '../features/everyday/recent_queues_providers.dart';
 import '../features/everyday/recent_queues_sheet.dart';
 import '../models/composer.dart';
@@ -226,8 +226,8 @@ class _QueuePaneState extends ConsumerState<QueuePane> {
                     children: queueActions(),
                   ),
                 ),
-                // Desktop only: the one queue spine, under the summary.
-                if (desktopInstruments && (currentSong != null || upNext.isNotEmpty))
+                // The one queue spine, under the summary, on every platform.
+                if (physicalInstruments && (currentSong != null || upNext.isNotEmpty))
                   Padding(
                     padding: const EdgeInsets.fromLTRB(Space.gutter, Space.xs, Space.gutter, Space.xs),
                     child: TensionQueueSpine(

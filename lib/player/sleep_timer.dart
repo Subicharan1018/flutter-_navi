@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/theme.dart';
-import '../core/desktop_instruments.dart';
+import '../core/physical_instruments.dart';
 import '../models/song.dart';
 import '../providers/player_provider.dart';
 import '../widgets/art/navi_icons.dart';
@@ -118,6 +118,10 @@ class _SleepTimerTileState extends ConsumerState<SleepTimerTile> {
   }
 }
 
+/// The sleep dial's size in a sheet [width] wide: full size on a desktop or
+/// tablet, smaller on a phone so the presets beside it keep room for their words.
+double dialSize(double width) => width >= 480 ? 168 : width >= 360 ? 132 : 112;
+
 class _SleepTimerSheet extends ConsumerWidget {
   const _SleepTimerSheet();
 
@@ -164,15 +168,18 @@ class _SleepTimerSheet extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
             child: Text('Stop playing in', style: naviText(20, FontWeight.w700, t.textPrimary)),
           ),
-          // Desktop: the dial sits left of the presets, so the sheet still
-          // fits a 1000 px tall window. The presets stay the standard control.
-          if (desktopInstruments)
+          // The dial sits left of the presets, so the sheet is no taller than
+          // without it: it still fits a 1000 px tall window, and a phone's
+          // sheet (which stops at about half the screen). Smaller on a phone.
+          // The presets stay the standard control.
+          if (physicalInstruments)
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(24, 8, 8, 8),
                   child: EclipseDial(
+                    size: dialSize(MediaQuery.sizeOf(context).width),
                     // The minutes still to go, rounded up; null while no timer runs.
                     minutes: rem == null ? null : ((rem.inSeconds + 59) ~/ 60).clamp(1, 90),
                     remainingFraction: rem == null ? 1.0 : (rem.inSeconds / (90 * 60)).clamp(0.0, 1.0),

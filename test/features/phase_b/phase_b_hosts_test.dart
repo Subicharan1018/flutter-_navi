@@ -1,5 +1,6 @@
-// Desktop Phase B hosts: where each instrument sits, that the standard control
-// stays beside it, and that the phone keeps today's sheet.
+// Desktop Phase B hosts: where each instrument sits, and that the standard
+// control stays beside it. Round 2: the phone gets the instruments too, with
+// its standard controls kept at full touch size.
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,7 +17,6 @@ import 'package:navivibe/providers/player_provider.dart';
 import 'package:navivibe/providers/settings_provider.dart';
 import 'package:navivibe/utils/platform_utils.dart';
 import 'package:navivibe/widgets/instruments/chladni_plate.dart';
-import 'package:navivibe/widgets/instruments/instrument_adjust.dart';
 import 'package:navivibe/widgets/instruments/phase_bridge_ribbon.dart';
 import 'package:navivibe/widgets/instruments/strobe_flywheel.dart';
 import 'package:navivibe/widgets/instruments/temporal_instruments.dart';
@@ -62,6 +62,12 @@ void main() {
     PlatformUtils.debugTvOverride = null;
   });
 
+  Future<void> phone(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+  }
+
   Future<void> bigWindow(WidgetTester tester) async {
     tester.view.physicalSize = const Size(1280, 1000);
     tester.view.devicePixelRatio = 1;
@@ -95,14 +101,18 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets('phone: no dial, the same presets', (tester) async {
+    testWidgets('phone: a smaller dial beside the same presets, and the sheet still fits', (tester) async {
       _desktop(false);
-      await open(tester);
-      expect(find.byType(EclipseDial), findsNothing);
-      expect(find.text('Off'), findsOneWidget); // only the tile's subtitle
-      expect(find.text('5 min'), findsNothing);
+      await phone(tester);
+      await tester.pumpWidget(_app(const SleepTimerTile()));
+      await tester.tap(find.text('Sleep timer'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(EclipseDial), findsOneWidget);
+      expect(tester.getSize(find.byType(EclipseDial)).width, lessThanOrEqualTo(132));
       for (final p in ['5 minutes', '15 minutes', '30 minutes', '45 minutes', '1 hour', '1 hour 30 minutes', 'End of this song']) {
         expect(find.text(p), findsOneWidget);
+        expect(tester.getRect(find.text(p)).right, lessThanOrEqualTo(390), reason: '$p is on screen');
       }
     });
   });
@@ -120,15 +130,17 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('phone: the big number and the full slider, no flywheel', (tester) async {
+    testWidgets('phone: the flywheel, with the slider kept at full touch size', (tester) async {
       _desktop(false);
+      await phone(tester);
       await tester.pumpWidget(_app(const PlaybackSpeedTile()));
       await tester.tap(find.text('Playback speed'));
       await tester.pumpAndSettle();
-      expect(find.text('1×'), findsWidgets);
+      expect(tester.takeException(), isNull);
+      expect(find.byType(StrobeFlywheel), findsOneWidget);
       expect(find.byType(Slider), findsOneWidget);
       expect(tester.getSize(find.byType(Slider)).height, greaterThan(32));
-      expect(find.byType(InstrumentAdjust), findsNothing);
+      await tester.pumpWidget(const SizedBox());
     });
   });
 
@@ -151,11 +163,13 @@ void main() {
       expect(find.text('Crossfade · 12 seconds'), findsOneWidget);
     });
 
-    testWidgets('phone: only the row', (tester) async {
+    testWidgets('phone: the ribbon joins the row too', (tester) async {
       _desktop(false);
+      await phone(tester);
       await tester.pumpWidget(_app(GroupedSection(children: [CrossfadeInstrumentTile(row: row())])));
       expect(find.text('Crossfade'), findsOneWidget);
-      expect(find.textContaining('Crossfade ·'), findsNothing);
+      expect(find.text('Crossfade · Off, songs play gapless'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 
@@ -169,10 +183,12 @@ void main() {
       expect(tester.getSize(find.byType(RangeSlider)).height, lessThanOrEqualTo(32));
     });
 
-    testWidgets('phone: the range slider only', (tester) async {
+    testWidgets('phone: the ribbon, with the range slider kept at full touch size', (tester) async {
       _desktop(false);
+      await phone(tester);
       await tester.pumpWidget(_app(SongTrimSheet(song: miniSong)));
-      expect(find.bySemanticsLabel('Trim start'), findsNothing);
+      expect(tester.takeException(), isNull);
+      expect(find.bySemanticsLabel('Trim start'), findsOneWidget);
       expect(find.byType(RangeSlider), findsOneWidget);
       expect(tester.getSize(find.byType(RangeSlider)).height, greaterThan(32));
     });
@@ -207,11 +223,17 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('phone: no plate', (tester) async {
+    testWidgets('phone: the plate under the curve, with its value as text', (tester) async {
       _desktop(false);
+      await phone(tester);
       await pumpEq(tester);
-      expect(find.text('Peak +6 dB at 1KHz'), findsNothing);
-      expect(find.bySemanticsLabel('Equalizer plate'), findsNothing);
+      expect(find.byType(ChladniPlate), findsOneWidget);
+      final plate = tester.getRect(find.byType(ChladniPlate));
+      final curve = tester.getRect(find.byType(EqCurve));
+      expect(plate.top, greaterThanOrEqualTo(curve.bottom));
+      expect(plate.right, lessThanOrEqualTo(390));
+      expect(find.text('Peak +6 dB at 1KHz'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
     });
   });
 }

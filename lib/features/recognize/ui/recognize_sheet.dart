@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/desktop_instruments.dart';
+import '../../../core/physical_instruments.dart';
 import '../../../core/theme.dart';
 import '../../../models/song.dart';
 import '../../../providers/player_provider.dart';
@@ -137,7 +137,7 @@ class _ListeningState extends State<_Listening>
     super.didChangeDependencies();
     final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     // Desktop draws the sonar membrane, which keeps its own clock.
-    reduce || desktopInstruments ? _c.stop() : _c.repeat();
+    reduce || physicalInstruments ? _c.stop() : _c.repeat();
   }
 
   @override
@@ -160,7 +160,7 @@ class _ListeningState extends State<_Listening>
             const SizedBox(height: Space.md),
             // Desktop: the sonar membrane in place of the ripple. There is no
             // live microphone level, so it only breathes (amplitude 0).
-            if (desktopInstruments)
+            if (physicalInstruments)
               SonarMembrane(listening: true, amplitude: 0, size: 168, center: _micDisc(t))
             else
               SizedBox(
@@ -236,7 +236,7 @@ class _Identifying extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              if (desktopInstruments)
+              if (physicalInstruments)
                 const SonarMembrane(listening: false, identifying: true, amplitude: 0, size: 132)
               else
                 SizedBox(

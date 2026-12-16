@@ -31,7 +31,7 @@ class TensionQueueSpine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!desktopInstruments) return const SizedBox.shrink();
+    if (!physicalInstruments) return const SizedBox.shrink();
     if (historyCount == 0 && upNextCount == 0 && !playing) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
     final words = [
@@ -39,8 +39,9 @@ class TensionQueueSpine extends StatelessWidget {
       if (playing) '1 playing',
       '$upNextCount up next',
     ].join(', ');
+    // Not "Queue": that is the name of the button that opens this pane.
     return instrumentSemantics(
-      label: 'Queue',
+      label: 'Queue position',
       value: words,
       child: SizedBox(
         height: height,

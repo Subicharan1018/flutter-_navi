@@ -52,7 +52,7 @@ class EclipseDial extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!desktopInstruments) return const SizedBox.shrink();
+    if (!physicalInstruments) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
     final m = minutes;
     return InstrumentAdjust(
@@ -185,7 +185,7 @@ class VernierSyncRing extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!desktopInstruments || driftMs == null) return const SizedBox.shrink();
+    if (!physicalInstruments || driftMs == null) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
     final inSync = driftMs!.abs() <= 1500;
     return instrumentSemantics(
@@ -256,7 +256,7 @@ class HalfLifeOrbit extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!desktopInstruments) return const SizedBox.shrink();
+    if (!physicalInstruments) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
     final daysLeft = until.difference(DateTime.now()).inHours / 24.0;
     final progress = (1.0 - (daysLeft / 90.0).clamp(0.0, 1.0));

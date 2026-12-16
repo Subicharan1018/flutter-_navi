@@ -62,7 +62,7 @@ class _OpticalSieveFieldState extends State<OpticalSieveField> with SingleTicker
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _clock.syncDependencies(context, enabled: desktopInstruments);
+    _clock.syncDependencies(context, enabled: physicalInstruments);
   }
 
   @override
@@ -97,7 +97,7 @@ class _OpticalSieveFieldState extends State<OpticalSieveField> with SingleTicker
 
   @override
   Widget build(BuildContext context) {
-    if (!desktopInstruments) return const SizedBox.shrink();
+    if (!physicalInstruments) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
     return instrumentSemantics(
       label: 'Rule match',

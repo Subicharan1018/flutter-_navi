@@ -47,7 +47,7 @@ class _CollaborationLoomState extends State<CollaborationLoom> with SingleTicker
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _clock.syncDependencies(context, enabled: desktopInstruments);
+    _clock.syncDependencies(context, enabled: physicalInstruments);
   }
 
   @override
@@ -72,7 +72,7 @@ class _CollaborationLoomState extends State<CollaborationLoom> with SingleTicker
   @override
   Widget build(BuildContext context) {
     final counts = widget.filmSongCounts;
-    if (!desktopInstruments || counts.length < 2) return const SizedBox.shrink();
+    if (!physicalInstruments || counts.length < 2) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
     final shown = counts.take(18).toList();
     final films = counts.length;

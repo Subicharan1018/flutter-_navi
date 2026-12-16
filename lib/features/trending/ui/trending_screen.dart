@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/focus/navi_focus.dart';
 import '../../../core/theme.dart';
-import '../../../core/desktop_instruments.dart';
+import '../../../core/physical_instruments.dart';
 import '../../../utils/platform_utils.dart';
 import '../../../widgets/art/navi_icons.dart';
 import '../../../widgets/instruments/ridge_seismograph.dart';
@@ -109,7 +109,7 @@ class _ChartHeader extends ConsumerWidget {
     ];
     final columns = chart.kind == ChartKind.billboard && MediaQuery.sizeOf(context).width >= ChartRow.columnsFrom;
     final desk = PlatformUtils.isDesktop;
-    final ridge = desktopInstruments ? chartMovementRidge(chart.entries) : null;
+    final ridge = physicalInstruments ? chartMovementRidge(chart.entries) : null;
     final g = desk ? pageGutter(context) : Space.gutter;
     // Windows: the buttons sit at the left under the text, not centred in the page.
     Widget lead(Widget w) => desk ? Align(alignment: Alignment.centerLeft, child: w) : Center(child: w);
@@ -132,8 +132,8 @@ class _ChartHeader extends ConsumerWidget {
             const SizedBox(height: Space.xs),
             Text(chart.note!, style: t.footnote.copyWith(color: t.textMuted)),
           ],
-          // Desktop only: how the chart moved this week, collapsed behind one
-          // line. Hidden when the source gives no movement.
+          // How the chart moved this week, collapsed behind one line on every
+          // platform. Hidden when the source gives no movement.
           if (ridge != null) ...[
             const SizedBox(height: Space.md),
             _InstrumentDisclosure(
@@ -234,22 +234,26 @@ class _InstrumentDisclosureState extends State<_InstrumentDisclosure> {
           label: '${widget.label}, ${_open ? 'expanded' : 'collapsed'}',
           child: NaviPressable(
             onTap: () => setState(() => _open = !_open),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: Space.xs),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '${widget.label} · ${widget.summary}',
-                      style: t.footnote.copyWith(color: t.textMuted),
+            // A finger needs 48 px; a pointer is fine with less.
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: PlatformUtils.isDesktop ? 32 : 48),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: Space.xs),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${widget.label} · ${widget.summary}',
+                        style: t.footnote.copyWith(color: t.textMuted),
+                      ),
                     ),
-                  ),
-                  AnimatedRotation(
-                    turns: _open ? 0.25 : 0,
-                    duration: Motion.standard,
-                    child: NaviIcon(NaviGlyph.chevron, size: 16, color: t.textMuted),
-                  ),
-                ],
+                    AnimatedRotation(
+                      turns: _open ? 0.25 : 0,
+                      duration: Motion.standard,
+                      child: NaviIcon(NaviGlyph.chevron, size: 16, color: t.textMuted),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

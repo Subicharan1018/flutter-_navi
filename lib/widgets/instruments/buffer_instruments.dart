@@ -39,7 +39,7 @@ class _NocturnalHorizonArcState extends State<NocturnalHorizonArc> with SingleTi
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _clock.syncDependencies(context, enabled: desktopInstruments);
+    _clock.syncDependencies(context, enabled: physicalInstruments);
   }
 
   @override
@@ -58,7 +58,7 @@ class _NocturnalHorizonArcState extends State<NocturnalHorizonArc> with SingleTi
 
   @override
   Widget build(BuildContext context) {
-    if (!desktopInstruments) return const SizedBox.shrink();
+    if (!physicalInstruments) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
     return instrumentSemantics(
       label: 'Overnight fetch',
@@ -219,7 +219,7 @@ class CacheSedimentStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!desktopInstruments) return const SizedBox.shrink();
+    if (!physicalInstruments) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
     final percent = (usedRatio.clamp(0.0, 1.0) * 100).round();
     return instrumentSemantics(

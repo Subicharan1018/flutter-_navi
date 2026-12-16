@@ -60,7 +60,7 @@ class _IsobarWindFieldState extends State<IsobarWindField> with SingleTickerProv
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _clock.syncDependencies(context, enabled: desktopInstruments && widget.active);
+    _clock.syncDependencies(context, enabled: physicalInstruments && widget.active);
   }
 
   @override
@@ -108,7 +108,7 @@ class _IsobarWindFieldState extends State<IsobarWindField> with SingleTickerProv
 
   @override
   Widget build(BuildContext context) {
-    if (!desktopInstruments) return const SizedBox.shrink();
+    if (!physicalInstruments) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
     return instrumentSemantics(
       label: 'Flow mix',

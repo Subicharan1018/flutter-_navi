@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/desktop_instruments.dart';
+import '../../../core/physical_instruments.dart';
 import '../../../core/theme.dart';
 import '../../../models/catalog.dart';
 import '../../../providers/catalog_provider.dart';
@@ -124,7 +124,7 @@ class _SmartPlaylistEditorState extends ConsumerState<SmartPlaylistEditor> {
           const SizedBox(height: Space.lg),
           // Desktop: the sieve summarises the rules over the real match count,
           // and is hidden until the library has been read.
-          if (desktopInstruments && total != null && total > 0 && matched != null) ...[
+          if (physicalInstruments && total != null && total > 0 && matched != null) ...[
             ClipRRect(
               borderRadius: BorderRadius.circular(Radii.cover),
               child: OpticalSieveField(

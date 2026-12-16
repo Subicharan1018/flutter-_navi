@@ -60,7 +60,7 @@ class _SonarMembraneState extends State<SonarMembrane> with SingleTickerProvider
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _clock.syncDependencies(context, enabled: desktopInstruments && (widget.listening || widget.identifying));
+    _clock.syncDependencies(context, enabled: physicalInstruments && (widget.listening || widget.identifying));
   }
 
   @override
@@ -79,7 +79,7 @@ class _SonarMembraneState extends State<SonarMembrane> with SingleTickerProvider
 
   @override
   Widget build(BuildContext context) {
-    if (!desktopInstruments) return const SizedBox.shrink();
+    if (!physicalInstruments) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
     return instrumentSemantics(
       label: 'Song recognition sonar',

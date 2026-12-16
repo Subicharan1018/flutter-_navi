@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme.dart';
-import '../../../core/desktop_instruments.dart' show desktopOnlyInstruments;
+import '../../../core/physical_instruments.dart' show physicalInstruments;
 import '../../../utils/platform_utils.dart';
 import '../../../widgets/art/navi_icons.dart';
 import '../../../widgets/instruments/isobar_wind_field.dart';
@@ -141,7 +141,7 @@ class FlowSection extends ConsumerWidget {
               if (flow.active && flow.mood != null) const FlowMoodButtons(),
               if (flow.active && flow.blend.total > 0) ...[
                 const SizedBox(height: Space.md),
-                if (desktopOnlyInstruments) ...[
+                if (physicalInstruments) ...[
                   ClipRRect(
                     borderRadius: BorderRadius.circular(Radii.cover),
                     child: IsobarWindField(

@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../core/desktop_instruments.dart' show desktopOnlyInstruments;
+import '../core/physical_instruments.dart' show physicalInstruments;
 import '../core/theme.dart';
 import '../features/equalizer/ui/equalizer_screen.dart';
 import '../providers/player_provider.dart';
 import '../providers/settings_provider.dart';
 import '../services/playback_tuning.dart';
+import '../utils/platform_utils.dart';
 import '../widgets/art/navi_icons.dart';
 import '../widgets/desktop_dialogs.dart';
 import '../widgets/instruments/phase_bridge_ribbon.dart';
@@ -18,9 +19,9 @@ String formatSpeed(double speed) {
 }
 
 /// On desktop, where an instrument leads, the standard slider stays as a
-/// smaller fallback in the same tile (32 px tall, thin track). Elsewhere the
-/// slider is returned unchanged.
-Widget fallbackSlider(Widget slider) => !desktopOnlyInstruments
+/// smaller fallback in the same tile (32 px tall, thin track). On a touch
+/// screen it keeps its full size, so a finger can still use it.
+Widget fallbackSlider(Widget slider) => !physicalInstruments || !PlatformUtils.isDesktop
     ? slider
     : Builder(
         builder: (context) => SliderTheme(
@@ -33,16 +34,16 @@ Widget fallbackSlider(Widget slider) => !desktopOnlyInstruments
         ),
       );
 
-/// Settings › Playback "Crossfade" tile. On desktop the crossfade ribbon sits
-/// under [row] in the same tile; [row] still opens the 0–12 s list. On a phone
-/// or TV this is just [row].
+/// Settings › Playback "Crossfade" tile. The crossfade ribbon sits under [row]
+/// in the same tile; [row] still opens the 0–12 s list. On a low-memory device
+/// this is just [row].
 class CrossfadeInstrumentTile extends ConsumerWidget {
   const CrossfadeInstrumentTile({super.key, required this.row});
   final Widget row;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (!desktopOnlyInstruments) return row;
+    if (!physicalInstruments) return row;
     final seconds = ref.watch(settingsProvider.select((s) => s.crossfadeSeconds));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -106,7 +107,7 @@ class _SpeedSheet extends ConsumerWidget {
               style: naviText(20, FontWeight.w700, t.textPrimary),
             ),
             const SizedBox(height: 16),
-            if (desktopOnlyInstruments)
+            if (physicalInstruments)
               Center(
                 child: StrobeFlywheel(
                   speed: speed,
@@ -114,7 +115,7 @@ class _SpeedSheet extends ConsumerWidget {
                   size: 164,
                 ),
               ),
-            if (!desktopOnlyInstruments)
+            if (!physicalInstruments)
               Center(
                 child: Text(
                   formatSpeed(speed),

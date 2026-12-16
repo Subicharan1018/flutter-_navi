@@ -71,7 +71,7 @@ void main() {
     testWidgets('reads and shows played, playing and up next', (tester) async {
       final handle = tester.ensureSemantics();
       await tester.pumpWidget(_wrap(const TensionQueueSpine(historyCount: 3, upNextCount: 18)));
-      expect(_value(tester, 'Queue'), '3 played, 1 playing, 18 up next');
+      expect(_value(tester, 'Queue position'), '3 played, 1 playing, 18 up next');
       expect(find.text('3 played · 18 up next'), findsOneWidget);
       final h = tester.getSize(find.byType(TensionQueueSpine)).height;
       expect(h, inInclusiveRange(48, 64));
@@ -81,17 +81,21 @@ void main() {
     testWidgets('makes no claim about songs being prepared', (tester) async {
       final handle = tester.ensureSemantics();
       await tester.pumpWidget(_wrap(const TensionQueueSpine(historyCount: 0, upNextCount: 4, playing: false)));
-      expect(_value(tester, 'Queue'), '0 played, 4 up next');
-      expect(_value(tester, 'Queue'), isNot(contains('prepared')));
+      expect(_value(tester, 'Queue position'), '0 played, 4 up next');
+      expect(_value(tester, 'Queue position'), isNot(contains('prepared')));
       handle.dispose();
     });
 
-    testWidgets('hides with an empty queue, and on a phone', (tester) async {
+    testWidgets('hides with an empty queue; a phone shows it, a low-memory device does not', (tester) async {
       await tester.pumpWidget(_wrap(const TensionQueueSpine(historyCount: 0, upNextCount: 0, playing: false)));
       expect(tester.getSize(find.byType(TensionQueueSpine)).height, 0);
       PlatformUtils.debugDesktopOverride = false;
       await tester.pumpWidget(_wrap(const TensionQueueSpine(historyCount: 3, upNextCount: 18)));
-      expect(find.text('3 played · 18 up next'), findsNothing);
+      expect(find.text('3 played · 18 up next'), findsOneWidget);
+      PlatformUtils.debugLowRamOverride = true;
+      await tester.pumpWidget(_wrap(const TensionQueueSpine(historyCount: 3, upNextCount: 19)));
+      expect(find.text('3 played · 19 up next'), findsNothing);
+      PlatformUtils.debugLowRamOverride = null;
     });
   });
 
@@ -116,19 +120,27 @@ void main() {
       expect(ring.right, lessThanOrEqualTo(tester.getRect(find.byType(SyncPill)).left));
     });
 
-    testWidgets('the admin, a paused room and a phone get the plain sync line', (tester) async {
+    testWidgets('the admin, a paused room and no drift get the plain sync line', (tester) async {
       for (final (jam, drift) in [(_jam(host: true), 220), (_jam(host: false, playing: false), 220), (_jam(host: false), null)]) {
         await tester.pumpWidget(_wrap(SyncLine(jam: jam, driftMs: drift)));
         expect(find.byType(VernierSyncRing), findsNothing);
         expect(find.byType(SyncPill), findsOneWidget);
       }
-      PlatformUtils.debugDesktopOverride = false;
-      await tester.pumpWidget(_wrap(SyncLine(jam: _jam(host: false), driftMs: 220)));
-      expect(find.byType(VernierSyncRing), findsNothing);
-      expect(find.text('220 ms'), findsNothing);
     });
 
-    test('desktop publishes drift in 100 ms steps; the phone only on a band change', () {
+    testWidgets('a phone shows the ring beside the sync line too', (tester) async {
+      PlatformUtils.debugDesktopOverride = false;
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_wrap(SyncLine(jam: _jam(host: false), driftMs: 220)));
+      expect(find.byType(VernierSyncRing), findsOneWidget);
+      expect(find.text('220 ms'), findsOneWidget);
+      expect(tester.getRect(find.byType(VernierSyncRing)).right, lessThanOrEqualTo(tester.getRect(find.byType(SyncPill)).left));
+      expect(tester.takeException(), isNull);
+    });
+
+    test('drift is published in 100 ms steps where the ring shows, else only on a band change', () {
       expect(driftWorthShowing(220, 260, fine: true), isFalse);
       expect(driftWorthShowing(220, 320, fine: true), isTrue);
       expect(driftWorthShowing(220, 1400, fine: false), isFalse);
@@ -204,8 +216,22 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('phone: the ripple and the spinner as before', (tester) async {
+    testWidgets('phone: the membrane shows too, with the hint kept', (tester) async {
       PlatformUtils.debugDesktopOverride = false;
+      await pump(tester, RecognizePhase.listening);
+      expect(find.byType(SonarMembrane), findsOneWidget);
+      expect(find.text('Hold your phone near the music'), findsOneWidget);
+      await pump(tester, RecognizePhase.identifying);
+      expect(tester.widget<SonarMembrane>(find.byType(SonarMembrane)).identifying, isTrue);
+      expect(find.text('Identifying…'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('low-memory device: the ripple and the spinner as before', (tester) async {
+      PlatformUtils.debugDesktopOverride = false;
+      PlatformUtils.debugLowRamOverride = true;
+      addTearDown(() => PlatformUtils.debugLowRamOverride = null);
       await pump(tester, RecognizePhase.listening);
       expect(find.byType(SonarMembrane), findsNothing);
       expect(find.text('Hold your phone near the music'), findsOneWidget);

@@ -86,7 +86,7 @@ class _LatencyOscilloscopeState extends State<LatencyOscilloscope> {
 
   @override
   Widget build(BuildContext context) {
-    if (!desktopInstruments || widget.traces.isEmpty) return const SizedBox.shrink();
+    if (!physicalInstruments || widget.traces.isEmpty) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
     final n = _checks;
     final cursor = _cursor;

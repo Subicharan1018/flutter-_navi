@@ -97,11 +97,14 @@ void main() {
     expect(find.text('Clear'), findsNothing);
   });
 
-  testWidgets('phone: actions stay in the header, no spine, no band', (tester) async {
+  testWidgets('phone: actions stay in the header, one spine under it, no band', (tester) async {
     await pumpPane(tester, desktop: false);
     expect(band, findsNothing);
-    expect(find.byType(TensionQueueSpine), findsNothing);
+    expect(find.byType(TensionQueueSpine), findsOneWidget);
     expect(find.text('Save'), findsOneWidget);
     expect(find.text('Clear'), findsWidgets);
+    expect(tester.getTopLeft(find.byType(TensionQueueSpine)).dy,
+        greaterThan(tester.getBottomLeft(find.text('Playing Next')).dy));
+    expect(tester.takeException(), isNull);
   });
 }

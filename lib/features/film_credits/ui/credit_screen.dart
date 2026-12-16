@@ -2,7 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme.dart';
-import '../../../core/desktop_instruments.dart';
+import '../../../core/physical_instruments.dart';
 import '../../../models/song.dart';
 import '../../../providers/player_provider.dart';
 import '../../../providers/settings_provider.dart';
@@ -135,7 +135,7 @@ class _CreditScreenState extends ConsumerState<CreditScreen> {
                   ),
                 ),
               ],
-              if (desktopInstruments && groups.length >= 2)
+              if (physicalInstruments && groups.length >= 2)
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.only(top: Space.md, bottom: Space.lg),

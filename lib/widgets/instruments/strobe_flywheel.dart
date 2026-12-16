@@ -72,7 +72,7 @@ class _StrobeFlywheelState extends State<StrobeFlywheel> with SingleTickerProvid
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _clock.syncDependencies(context, enabled: desktopInstruments);
+    _clock.syncDependencies(context, enabled: physicalInstruments);
   }
 
   @override
@@ -131,7 +131,7 @@ class _StrobeFlywheelState extends State<StrobeFlywheel> with SingleTickerProvid
 
   @override
   Widget build(BuildContext context) {
-    if (!desktopInstruments) return const SizedBox.shrink();
+    if (!physicalInstruments) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
     return InstrumentAdjust(
       label: 'Playback speed',

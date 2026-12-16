@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme.dart';
-import '../../../core/desktop_instruments.dart';
+import '../../../core/physical_instruments.dart';
 import '../../../widgets/art/navi_icons.dart';
 import '../../../widgets/cover_art.dart';
 import '../../../widgets/instruments/buffer_instruments.dart';
@@ -102,7 +102,7 @@ class _Body extends ConsumerWidget {
             children: [
               Text(a.waiting == 0 ? 'Nothing waiting' : '${a.waiting} ${a.waiting == 1 ? 'track' : 'tracks'} to fetch', style: t.headline),
               const SizedBox(height: Space.xs),
-              if (!desktopInstruments)
+              if (!physicalInstruments)
                 Text(
                   a.downloadNote ?? 'Tracks download between ${a.nightFrom} and ${a.nightTo} am, up to ${a.perNight} a night.',
                   style: t.subheadline,

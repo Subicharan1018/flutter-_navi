@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/theme.dart';
+import '../../utils/platform_utils.dart';
 
 /// The keyboard and screen-reader frame around an adjustable instrument.
 ///
@@ -11,7 +12,10 @@ import '../../core/theme.dart';
 ///   step it up or down like a slider.
 /// * While keys (not the mouse) drive the focus, a 2 px white ring sits 2 px
 ///   outside the instrument (DESIGN.md).
-/// * The target is never smaller than 32 × 32.
+/// * The target is never smaller than 32 × 32 on desktop, or 48 × 48 on a
+///   touch screen.
+/// * On Android TV only left and right adjust: up and down are left to the
+///   D-pad, so focus moves on instead of getting stuck on an instrument.
 class InstrumentAdjust extends StatefulWidget {
   final String label;
   final double value;
@@ -87,9 +91,10 @@ class _InstrumentAdjustState extends State<InstrumentAdjust> {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
     final k = event.logicalKey;
     final big = HardwareKeyboard.instance.isShiftPressed ? 10 : 1;
-    if (k == LogicalKeyboardKey.arrowRight || k == LogicalKeyboardKey.arrowUp) {
+    final vertical = !PlatformUtils.isTv;
+    if (k == LogicalKeyboardKey.arrowRight || (vertical && k == LogicalKeyboardKey.arrowUp)) {
       _step(widget.step * big);
-    } else if (k == LogicalKeyboardKey.arrowLeft || k == LogicalKeyboardKey.arrowDown) {
+    } else if (k == LogicalKeyboardKey.arrowLeft || (vertical && k == LogicalKeyboardKey.arrowDown)) {
       _step(-widget.step * big);
     } else if (k == LogicalKeyboardKey.home) {
       _set(widget.min);
@@ -123,7 +128,9 @@ class _InstrumentAdjustState extends State<InstrumentAdjust> {
         onFocusChange: (f) => setState(() => _focused = f),
         onKeyEvent: _onKey,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+          constraints: PlatformUtils.isDesktop
+              ? const BoxConstraints(minWidth: 32, minHeight: 32)
+              : const BoxConstraints(minWidth: 48, minHeight: 48),
           child: Stack(
             clipBehavior: Clip.none,
             fit: StackFit.passthrough,

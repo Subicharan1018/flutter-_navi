@@ -60,11 +60,15 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets('hides with no days, and on a phone', (tester) async {
+    testWidgets('hides with no days and on a low-memory device; a phone shows it', (tester) async {
       await tester.pumpWidget(_wrap(const StrataTimeline(dayCounts: [])));
       expect(tester.getSize(find.byType(StrataTimeline)).height, 0);
       PlatformUtils.debugDesktopOverride = false;
       await tester.pumpWidget(_wrap(const StrataTimeline(dayCounts: [2, 7, 3])));
+      expect(find.text('12 plays over 3 listening days'), findsOneWidget);
+      PlatformUtils.debugLowRamOverride = true;
+      addTearDown(() => PlatformUtils.debugLowRamOverride = null);
+      await tester.pumpWidget(_wrap(const StrataTimeline(dayCounts: [2, 7, 4])));
       expect(find.textContaining('plays over'), findsNothing);
     });
   });
