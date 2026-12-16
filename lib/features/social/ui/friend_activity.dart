@@ -10,6 +10,7 @@ import '../../../widgets/cover_art.dart';
 import '../../../widgets/ui/media.dart';
 import '../data/social_models.dart';
 import '../logic/social_providers.dart';
+import '../logic/social_rules.dart' show friendCaption;
 import 'social_widgets.dart';
 
 /// "What are my friends playing" — now playing first, then each person's
@@ -75,9 +76,7 @@ class _FriendRow extends ConsumerWidget {
       (_, final r?) => r.title,
       _ => '',
     };
-    final caption = now != null
-        ? (now.minutesAgo == null || now.minutesAgo == 0 ? 'Listening now' : '${now.minutesAgo} min ago')
-        : 'Recently played';
+    final caption = friendCaption(friend);
 
     return CupertinoClickable(
       onTap: shown != null && shown.playable

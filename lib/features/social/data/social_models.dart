@@ -3,6 +3,16 @@ import '../../../models/song.dart';
 String _s(Object? v) => v?.toString() ?? '';
 int _i(Object? v) => v is num ? v.toInt() : int.tryParse(_s(v)) ?? 0;
 
+/// A server time as Unix seconds. Some routes send milliseconds; a value that
+/// large can only be milliseconds (seconds won't reach it for millennia).
+/// Null or zero means "no time".
+int? unixSeconds(Object? v) {
+  if (v == null) return null;
+  final n = _i(v);
+  if (n <= 0) return null;
+  return n > 100000000000 ? n ~/ 1000 : n;
+}
+
 /// What a person has chosen to share. Everything starts off.
 class SocialSettings {
   final bool enabled;
@@ -148,7 +158,18 @@ class Person {
   final PresenceState state;
   final FriendSong? nowPlaying;
   final PersonRoom? room;
-  const Person({required this.username, this.state = PresenceState.offline, this.nowPlaying, this.room});
+
+  /// When the server last saw them, Unix seconds, if the server sends it
+  /// (`last_seen`). Servers that don't leave it null; the app then falls back
+  /// to what this device saw (see `recordSeen`).
+  final int? lastSeenAt;
+  const Person({
+    required this.username,
+    this.state = PresenceState.offline,
+    this.nowPlaying,
+    this.room,
+    this.lastSeenAt,
+  });
 
   bool get isActive => state == PresenceState.active;
 
@@ -158,6 +179,7 @@ class Person {
         nowPlaying:
             j['now_playing'] is Map ? FriendSong.fromJson(Map<String, dynamic>.from(j['now_playing'] as Map)) : null,
         room: j['room'] is Map ? PersonRoom.fromJson(Map<String, dynamic>.from(j['room'] as Map)) : null,
+        lastSeenAt: unixSeconds(j['last_seen']),
       );
 }
 

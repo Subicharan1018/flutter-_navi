@@ -143,13 +143,59 @@ class HiveReactionSeenStore implements ReactionSeenStore {
 
 final reactionSeenStoreProvider = Provider<ReactionSeenStore>((ref) => HiveReactionSeenStore());
 
+// ── last seen (this device) ──────────────────────────────────────────────────
+
+/// When each person was last seen (lower-case name -> Unix seconds): the last
+/// poll that found them online or idle, a friend's latest play, or the
+/// server's own time when it sends one. Kept on this device, so it only knows
+/// what this app saw while it was polling.
+abstract class LastSeenStore {
+  Map<String, int> read();
+  void write(Map<String, int> value);
+}
+
+class HiveLastSeenStore implements LastSeenStore {
+  static const _key = 'people_last_seen_v1';
+
+  @override
+  Map<String, int> read() {
+    try {
+      final v = HiveBoxes.prefs.get(_key);
+      if (v is! Map) return const {};
+      return {
+        for (final e in v.entries)
+          if (e.value is int) e.key.toString(): e.value as int,
+      };
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  @override
+  void write(Map<String, int> value) {
+    try {
+      HiveBoxes.prefs.put(_key, value);
+    } catch (_) {}
+  }
+}
+
+final lastSeenStoreProvider = Provider<LastSeenStore>((ref) => HiveLastSeenStore());
+
 // ── People, polled ───────────────────────────────────────────────────────────
 
 class PeopleState {
   final PeopleList? list;
   final bool loading;
   final bool failed;
-  const PeopleState({this.list, this.loading = false, this.failed = false});
+
+  /// Last-seen times, lower-case name -> Unix seconds (see [LastSeenStore]).
+  final Map<String, int> lastSeen;
+  const PeopleState({this.list, this.loading = false, this.failed = false, this.lastSeen = const {}});
+
+  PeopleState withLastSeen(Map<String, int> seen) =>
+      PeopleState(list: list, loading: loading, failed: failed, lastSeen: seen);
+
+  int? lastSeenOf(String username) => lastSeen[username.toLowerCase()];
 }
 
 /// Polls /social/people while social features are on and either the People view
@@ -179,8 +225,18 @@ class PeopleNotifier extends Notifier<PeopleState> {
     final alerts = ref.watch(friendAlertSettingsProvider.select((s) => s.enabled));
     _schedule(enabled && (alerts || _viewers > 0));
     if (!enabled) _previous = null;
-    return const PeopleState();
+    return PeopleState(lastSeen: ref.read(lastSeenStoreProvider).read());
   }
+
+  /// Saves [next] when it differs from what is kept, and shows it.
+  void _keepSeen(Map<String, int> next, PeopleState base) {
+    if (!mapEquals(next, base.lastSeen)) ref.read(lastSeenStoreProvider).write(next);
+    state = base.withLastSeen(next);
+  }
+
+  /// The friend feed loaded: its plays move last-seen times forward.
+  void notePlays(FriendFeed feed) =>
+      _keepSeen(seenFromFeed(state.lastSeen, feed, DateTime.now().millisecondsSinceEpoch ~/ 1000), state);
 
   /// The People view calls this while it is on screen (and the returned
   /// function when it leaves) so the list refreshes quickly while looked at.
@@ -231,24 +287,26 @@ class PeopleNotifier extends Notifier<PeopleState> {
   Future<void> refresh() async {
     if (_busy || !ref.read(socialEnabledProvider)) return;
     _busy = true;
-    if (state.list == null) state = const PeopleState(loading: true);
+    if (state.list == null) state = PeopleState(loading: true, lastSeen: state.lastSeen);
     try {
       final list = await ref.read(socialApiProvider).people();
+      final now = DateTime.now();
       final alerts = _policy.evaluate(
         previous: _previous,
         current: list,
         settings: ref.read(friendAlertSettingsProvider),
-        now: DateTime.now(),
+        now: now,
       );
       _previous = list;
-      state = PeopleState(list: list);
+      _keepSeen(recordSeen(state.lastSeen, list.people, now.millisecondsSinceEpoch ~/ 1000),
+          PeopleState(list: list, lastSeen: state.lastSeen));
       for (final a in alerts) {
         unawaited(ref.read(friendAlertSinkProvider).show(a));
       }
       _announceReactions(list);
     } on SocialException catch (e) {
       debugPrint('[People] ${e.message}');
-      state = PeopleState(list: state.list, failed: true);
+      state = PeopleState(list: state.list, failed: true, lastSeen: state.lastSeen);
     } finally {
       _busy = false;
     }

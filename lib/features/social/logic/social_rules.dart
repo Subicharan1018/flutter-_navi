@@ -104,8 +104,10 @@ List<Person> sortPeople(Iterable<Person> people) {
   return list;
 }
 
-/// What a person's row says under their name.
-String presenceLine(Person p) {
+/// What a person's row says under their name. Someone offline with a known
+/// [lastSeenAt] (Unix seconds) reads "Last seen 2 hr ago"; someone not sharing
+/// never shows a time.
+String presenceLine(Person p, {int? lastSeenAt, DateTime? now}) {
   switch (p.state) {
     case PresenceState.active:
       final s = p.nowPlaying;
@@ -115,10 +117,62 @@ String presenceLine(Person p) {
     case PresenceState.idle:
       return 'Idle';
     case PresenceState.offline:
-      return 'Offline';
+      if (lastSeenAt == null) return 'Offline';
+      final nowS = (now ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000;
+      return 'Last seen ${agoText((nowS - lastSeenAt).clamp(0, 1 << 31))}';
     case PresenceState.hidden:
       return 'Not sharing what they listen to';
   }
+}
+
+/// Last-seen times (lower-case name -> Unix seconds) after a People poll at
+/// [nowS]: everyone online or idle is seen now, a newer server time replaces an
+/// older one, and older times are kept. Someone not sharing is dropped: they
+/// chose not to show their activity.
+Map<String, int> recordSeen(Map<String, int> kept, Iterable<Person> people, int nowS) {
+  final next = {...kept};
+  for (final p in people) {
+    final key = p.username.toLowerCase();
+    if (p.state == PresenceState.hidden) {
+      next.remove(key);
+      continue;
+    }
+    final online = p.state == PresenceState.active || p.state == PresenceState.idle;
+    final at = online ? nowS : p.lastSeenAt;
+    if (at != null && at > (next[key] ?? 0)) next[key] = at;
+  }
+  return next;
+}
+
+/// Last-seen times moved forward by the friend feed: a play counts as seen at
+/// the time of the play, a song playing now as seen [FriendSong.minutesAgo]
+/// minutes before [nowS].
+Map<String, int> seenFromFeed(Map<String, int> kept, FriendFeed feed, int nowS) {
+  final next = {...kept};
+  for (final f in feed.friends) {
+    final key = f.username.toLowerCase();
+    final n = f.nowPlaying;
+    final times = <int>[
+      if (n != null) nowS - (n.minutesAgo ?? 0) * 60,
+      for (final r in f.recent) ?unixSeconds(r.playedAt),
+    ];
+    for (final at in times) {
+      if (at > (next[key] ?? 0)) next[key] = at;
+    }
+  }
+  return next;
+}
+
+/// The small line under a friend in Friends: "Listening now", "4 min ago",
+/// "Played 2 hr ago", or "Recently played" when the play has no time.
+String friendCaption(FriendActivity f, {DateTime? now}) {
+  final n = f.nowPlaying;
+  if (n != null) return n.minutesAgo == null || n.minutesAgo == 0 ? 'Listening now' : '${n.minutesAgo} min ago';
+  final at = f.recent.isEmpty ? null : unixSeconds(f.recent.first.playedAt);
+  if (at == null) return 'Recently played';
+  final nowS = (now ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000;
+  final ago = agoText((nowS - at).clamp(0, 1 << 31));
+  return ago == 'just now' ? 'Played just now' : 'Played $ago';
 }
 
 /// Whether the Join action is offered: they are in a room that is open to

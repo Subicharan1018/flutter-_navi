@@ -6,6 +6,7 @@ import '../../ai_shuffle/data/services/shuffle_api_service.dart';
 import '../../trending/logic/trending_providers.dart' show loadChartSongs;
 import '../data/social_api.dart';
 import '../data/social_models.dart';
+import 'people_providers.dart' show peopleProvider;
 
 final socialApiProvider = Provider<SocialApi>((ref) {
   return SocialApi(createShuffleDio(() {
@@ -63,7 +64,10 @@ final socialUsersProvider = FutureProvider.autoDispose<List<String>>(
 final friendFeedProvider = FutureProvider.autoDispose<FriendFeed>(
   (ref) async {
     if (!_signedIn(ref) || !ref.watch(socialEnabledProvider)) return const FriendFeed();
-    return ref.read(socialApiProvider).activity();
+    final feed = await ref.read(socialApiProvider).activity();
+    // A friend's play is also when they were last seen (People shows it).
+    ref.read(peopleProvider.notifier).notePlays(feed);
+    return feed;
   },
   retry: (_, _) => null,
 );

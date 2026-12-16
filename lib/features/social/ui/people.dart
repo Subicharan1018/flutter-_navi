@@ -163,7 +163,8 @@ class PersonRow extends ConsumerWidget {
     final t = ThemeTokens.of(context);
     final p = person;
     final muted = ref.watch(friendAlertSettingsProvider.select((s) => s.isMuted(p.username)));
-    final line = presenceLine(p);
+    final seen = ref.watch(peopleProvider.select((s) => s.lastSeenOf(p.username)));
+    final line = presenceLine(p, lastSeenAt: seen);
     return CupertinoClickable(
       onTap: p.state == PresenceState.hidden ? null : () => _menu(context, ref),
       onLongPress: () => _menu(context, ref),
