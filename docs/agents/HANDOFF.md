@@ -18,6 +18,29 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2026-12-16 · Claude · claude/desktop-phase-b, -c, -d (stacked, not pushed)
+- Did: desktop instrument Phases B, C and D, desktop only (`desktopInstruments`), phone and
+  TV unchanged, `lib/features/ai_shuffle/**` untouched, no new packages.
+  - B `de3a8f8`: shared `InstrumentAdjust` (slider semantics, arrows, Shift ×10, Home/End,
+    focus ring, 32 px). Sleep dial, playback speed, crossfade ribbon, trim handles and the EQ
+    plate read their values in words; each instrument replaces its slider and the old slider
+    stays as a small fallback. Sleep sheet no longer overflows at 1000 px tall.
+  - C `563a9d0`: queue spine, jam sync ring (hidden without a drift reading), cache strip
+    with Clear, overnight arc, sonar on Recognize, rule-match sieve, all with values in words
+    and hidden without data. No handover collar (no real prefetch window).
+  - D `860ced5`: Flow mix (no made-up weather inputs, max 160 px), Plays by day on History,
+    Trending ridge from real week-on-week movement (hidden without movement; the Phase A
+    Trending test fixture now has movement), Credits map with totals.
+  - Left as is: Stats (its trend chart already draws daily counts), Harmonograph in
+    TrackDnaSheet, LatencyOscilloscope (no history), quiet-hours arc.
+- Verified on Linux, Phase D head: `flutter analyze --no-pub lib` clean; `flutter test
+  --no-pub --exclude-tags golden` 2605 passed, 1 skipped, 0 failed; `flutter test --no-pub
+  --tags golden` 263 passed, 19 failed, the same 19 that fail on untouched `main` on Linux
+  (goldens are recorded and checked on Windows; CI excludes them). No goldens re-recorded.
+- Not verified: CI on these branches (needs a push), Windows goldens, profile-mode frame
+  times, real hardware.
+- Release: `[skip release]` on every commit.
+
 ### 2026-12-16 · Claude · main (from codex/desktop-phase-a)
 - Did: finished desktop Phase A on top of Codex's branch and fast-forwarded `main`. Every
   physical-instrument host is now behind `desktopInstruments` at the call site, so phone, TV
