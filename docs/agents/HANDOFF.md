@@ -18,6 +18,12 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2026-12-16 - Codex - codex/desktop-phase-a
+- Did: pushed commit `b3cd5e4` (`Codex desktop instruments and Phase A in progress`) to `origin/codex/desktop-phase-a`. The branch contains the physical-instrument widgets, Phase A hosts/gate, desktop-dev isolation, tests, and review docs. Local screenshots with personal listening data and the previously out-of-scope Track DNA file remain untracked. No golden files changed.
+- Verified: branch tracks `origin/codex/desktop-phase-a`; staged whitespace check passed; golden status was clean. No tests were run during branch packaging.
+- Open: continue review and verification from this branch; inspect local screenshots on the user's machine if needed.
+- Release: normal push
+
 ### 2026-12-16 - Codex - main
 - Did: added opt-in `NAVIVIBE_DEV_PROFILE` isolation for Windows debug: separate Hive boxes and encryption key, SharedPreferences/app-support namespace via debug version metadata, crash log and download folder, window/taskbar identity, and no dev tray, toast, hotkey, or file registration. Built and launched `NaviVibe Dev` from `build/navivibe-dev/windows/x64/runner/Debug/navivibe.exe`.
 - Verified: `flutter build windows --debug --no-pub --dart-define=NAVIVIBE_DEV_PROFILE=true` succeeded in 88.4s; Flutter build-dir restored to `build`; `dart analyze lib` -> no issues found; dev startup log shows SharedPreferences migration complete and no auth-box recovery. The window is open as `NaviVibe Dev`. No goldens changed. No tests rerun in this profile-isolation step; the preceding Phase A entry records the focused Flow suite result (15 passed).
