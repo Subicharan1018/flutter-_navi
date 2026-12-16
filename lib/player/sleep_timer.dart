@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/theme.dart';
+import '../core/desktop_instruments.dart';
 import '../models/song.dart';
 import '../providers/player_provider.dart';
 import '../widgets/art/navi_icons.dart';
@@ -137,6 +138,7 @@ class _SleepTimerSheet extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
             child: Text('Stop playing in', style: naviText(20, FontWeight.w700, t.textPrimary)),
           ),
+          if (desktopInstruments)
           Center(
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),

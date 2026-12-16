@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/desktop_instruments.dart';
 import '../../../core/theme.dart';
 import '../../../models/catalog.dart';
 import '../../../providers/catalog_provider.dart';
@@ -117,6 +118,7 @@ class _SmartPlaylistEditorState extends ConsumerState<SmartPlaylistEditor> {
             padding: const EdgeInsets.symmetric(vertical: Space.md),
           ),
           const SizedBox(height: Space.lg),
+          if (desktopInstruments) ...[
           ClipRRect(
             borderRadius: BorderRadius.circular(Radii.cover),
             child: OpticalSieveField(
@@ -131,6 +133,7 @@ class _SmartPlaylistEditorState extends ConsumerState<SmartPlaylistEditor> {
             ),
           ),
           const SizedBox(height: Space.sm),
+          ],
           _MatchCount(
             state: facts.whenData((f) => SmartEvaluator.evaluate(_draft(), f, now: DateTime.now()).length),
             onRetry: () => ref.invalidate(smartFactsProvider),

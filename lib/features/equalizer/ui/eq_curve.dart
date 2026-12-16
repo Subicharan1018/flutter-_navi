@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/theme.dart';
+import '../../../core/desktop_instruments.dart';
 import '../../../utils/platform_utils.dart';
 import '../../../widgets/instruments/chladni_plate.dart';
 import '../logic/eq_model.dart';
@@ -174,6 +175,7 @@ class _EqCurveState extends State<EqCurve> {
         child: Stack(
         fit: StackFit.expand,
         children: [
+          if (desktopInstruments)
           Positioned.fill(
             child: ChladniPlate(
               gains: widget.gains,

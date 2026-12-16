@@ -5,6 +5,7 @@ import 'package:just_audio/just_audio.dart';
 
 import '../core/motion.dart';
 import '../core/theme.dart';
+import '../core/desktop_instruments.dart';
 import '../features/everyday/recent_queues_providers.dart';
 import '../features/everyday/recent_queues_sheet.dart';
 import '../models/composer.dart';
@@ -98,6 +99,33 @@ class _QueuePaneState extends ConsumerState<QueuePane> {
     final currentSong = current < queue.length ? queue[current] : null;
 
     final footer = widget.footerArrival;
+    // Desktop draws the queue's actions and modes as one band, in this order:
+    // Save, Recent, Clear, then shuffle, repeat and autoplay.
+    final band = PlatformUtils.isDesktop;
+    List<Widget> queueActions() => [
+          if (queue.length >= 2)
+            _TextAction(
+              label: 'Save',
+              style: st,
+              onTap: () => saveQueueAsPlaylist(context, ref, queue),
+            ),
+          if (editable && ref.watch(recentQueuesProvider).isNotEmpty)
+            _TextAction(
+              label: 'Recent',
+              style: st,
+              onTap: () => showRecentQueues(context),
+            ),
+          if (editable && upNext.isNotEmpty)
+            _TextAction(
+              label: 'Clear',
+              style: st,
+              onTap: () {
+                HapticFeedback.mediumImpact();
+                queueClearUpcoming(ref);
+              },
+            ),
+        ];
+
     final list = EdgeFade(
       top: 0.03,
       bottom: 0.08,
@@ -192,34 +220,14 @@ class _QueuePaneState extends ConsumerState<QueuePane> {
                       : upNext.isEmpty
                           ? null
                           : '${upNext.length} ${upNext.length == 1 ? 'song' : 'songs'}',
-                  trailing: Row(
+                  // Desktop: these move into the one control band below the spine.
+                  trailing: band ? null : Row(
                     mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (queue.length >= 2)
-                        _TextAction(
-                          label: 'Save',
-                          style: st,
-                          onTap: () => saveQueueAsPlaylist(context, ref, queue),
-                        ),
-                      if (editable && ref.watch(recentQueuesProvider).isNotEmpty)
-                        _TextAction(
-                          label: 'Recent',
-                          style: st,
-                          onTap: () => showRecentQueues(context),
-                        ),
-                      if (editable && upNext.isNotEmpty)
-                        _TextAction(
-                          label: 'Clear',
-                          style: st,
-                          onTap: () {
-                            HapticFeedback.mediumImpact();
-                            queueClearUpcoming(ref);
-                          },
-                        ),
-                    ],
+                    children: queueActions(),
                   ),
                 ),
-                if (currentSong != null || upNext.isNotEmpty)
+                // Desktop only: the one queue spine, under the summary.
+                if (desktopInstruments && (currentSong != null || upNext.isNotEmpty))
                   Padding(
                     padding: const EdgeInsets.fromLTRB(Space.gutter, Space.xs, Space.gutter, Space.xs),
                     child: TensionQueueSpine(
@@ -228,7 +236,13 @@ class _QueuePaneState extends ConsumerState<QueuePane> {
                     ),
                   ),
                 // Shuffle, repeat and autoplay act on this device's player.
-                if (!remote && footer == null) const _ModePills(),
+                if (band)
+                  _ControlBand(
+                    actions: queueActions(),
+                    modes: !remote && footer == null,
+                  )
+                else if (!remote && footer == null)
+                  const _ModePills(),
                 const SizedBox(height: 6),
               ],
             ),
@@ -475,6 +489,33 @@ class _ModePills extends ConsumerWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Desktop: the queue's one control band. Save, Recent and Clear come first,
+/// then shuffle, repeat and autoplay. Nothing at all when both are empty.
+class _ControlBand extends StatelessWidget {
+  final List<Widget> actions;
+  final bool modes;
+  const _ControlBand({required this.actions, required this.modes});
+
+  @override
+  Widget build(BuildContext context) {
+    if (actions.isEmpty && !modes) return const SizedBox.shrink();
+    return Semantics(
+      container: true,
+      label: 'Queue controls',
+      child: Padding(
+        padding: EdgeInsets.only(left: actions.isEmpty ? 0 : Space.sm),
+        child: Row(
+          key: const ValueKey('queue-control-band'),
+          children: [
+            ...actions,
+            if (modes) const Expanded(child: _ModePills()) else const Spacer(),
+          ],
+        ),
       ),
     );
   }

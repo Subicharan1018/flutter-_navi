@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/focus/navi_focus.dart';
 import '../../../core/theme.dart';
+import '../../../core/desktop_instruments.dart';
 import '../../../utils/platform_utils.dart';
 import '../../../widgets/art/navi_icons.dart';
 import '../../../widgets/instruments/ridge_seismograph.dart';
@@ -130,6 +131,8 @@ class _ChartHeader extends ConsumerWidget {
             const SizedBox(height: Space.xs),
             Text(chart.note!, style: t.footnote.copyWith(color: t.textMuted)),
           ],
+          // Desktop only: the chart's shape, collapsed behind one line.
+          if (desktopInstruments) ...[
           const SizedBox(height: Space.md),
           _InstrumentDisclosure(
             label: 'Chart shape',
@@ -145,6 +148,7 @@ class _ChartHeader extends ConsumerWidget {
               ),
             ),
           ),
+          ],
           const SizedBox(height: Space.lg),
           lead(PlayShuffleButtons(
             onPlay: playable == 0 ? null : () => playChart(context, ref, chart),

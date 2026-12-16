@@ -53,12 +53,25 @@ class StatusScreen extends ConsumerWidget {
     return LargeTitlePage(
       title: 'Connection & status',
       clearPlayer: false,
+      // Desktop: the page's two actions sit beside the title, so they stay in
+      // view however many services are listed.
       trailing: PlatformUtils.isDesktop
-          ? NaviIconButton(
-              key: const ValueKey('copy-diagnostics'),
-              glyph: NaviGlyph.doc,
-              tooltip: 'Copy diagnostics',
-              onTap: () => _copy(context, ref),
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                NaviIconButton(
+                  key: const ValueKey('refresh-all'),
+                  glyph: NaviGlyph.signal,
+                  tooltip: checking ? 'Checking…' : 'Check everything again',
+                  onTap: checking ? null : ctl.refreshAll,
+                ),
+                NaviIconButton(
+                  key: const ValueKey('copy-diagnostics'),
+                  glyph: NaviGlyph.doc,
+                  tooltip: 'Copy diagnostics',
+                  onTap: () => _copy(context, ref),
+                ),
+              ],
             )
           : null,
       onRefresh: ctl.refreshAll,
@@ -106,6 +119,7 @@ class StatusScreen extends ConsumerWidget {
             header: 'This app',
             children: [
               GroupedRow(title: 'Version', value: version),
+              if (!PlatformUtils.isDesktop)
               GroupedRow(
                 key: const ValueKey('refresh-all'),
                 title: checking ? 'Checking…' : 'Check everything again',

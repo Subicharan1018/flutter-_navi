@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/desktop_instruments.dart';
 import '../../../providers/download_provider.dart';
 import '../../../services/cache_settings_service.dart';
 import '../../../services/play_cache.dart';
@@ -75,6 +76,7 @@ class _PlayCacheSectionState extends ConsumerState<PlayCacheSection> {
       footer: 'Songs you play are kept so going back to them needs no data. '
           'The oldest are removed first when the limit is reached.',
       children: [
+        if (desktopInstruments)
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
           child: CacheSedimentStrip(

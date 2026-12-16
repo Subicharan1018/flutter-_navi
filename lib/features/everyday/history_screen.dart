@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme.dart';
+import '../../core/desktop_instruments.dart';
 import '../../models/song.dart';
 import '../../providers/player_provider.dart';
 import '../../utils/queue_actions.dart';
@@ -82,6 +83,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
             ),
           )
         else ...[
+          if (desktopInstruments)
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(Space.gutter, Space.sm, Space.gutter, Space.xs),

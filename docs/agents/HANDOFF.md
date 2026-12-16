@@ -18,6 +18,31 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2026-12-16 · Claude · main (from codex/desktop-phase-a)
+- Did: finished desktop Phase A on top of Codex's branch and fast-forwarded `main`. Every
+  physical-instrument host is now behind `desktopInstruments` at the call site, so phone, TV
+  and mobile Web render as `main` did before (Recognize keeps its ripple; Trending's Chart
+  shape line, the Queue spine, History strata, Sleep timer dial, EQ plate, cache strip,
+  credits map, rule-editor sieve and overnight arc are desktop only). Queue inspector on
+  desktop: summary, one spine, then one control band (Save, Recent, Clear, shuffle, repeat,
+  autoplay). Status on desktop: latency line, and Check everything again plus Copy
+  diagnostics beside the title. Category gets the album/playlist identity header and song
+  table on desktop. Shell items from the earlier Claude commit: transport-only player bar,
+  rail groups and tips, Search focus ring, Library count line, destructive Settings under
+  Account & server.
+- Verified: `flutter analyze --no-pub lib` no issues; `flutter test --no-pub --exclude-tags golden`
+  2561 passed, 1 skipped. `flutter test --no-pub --tags golden` on Linux: the same 19 fail as on
+  untouched `main` (smart_shuffle ×7, song_table settings ×7, online search ×2, wrapped ×2,
+  preview feed); no phone/TV golden changed. Re-recorded on Linux: flow/windows_running.png
+  and, in the earlier commit, 9 desktop goldens (library list/tiles 1366 and 1920, shell
+  1100/1366/1920, shell_songs_1366, library/page_sections). No app screenshots (no display).
+- Open: Phase B to D instruments that Codex had already hosted (EclipseDial, StrobeFlywheel,
+  PhaseBridgeRibbon trim, ChladniPlate, Isobar, Strata, Loom, Sieve, cache strip, overnight
+  arc) show on desktop now, beside the existing controls; their phase reviews are still to
+  come. Why These Songs tooltip lives in `ai_shuffle`, so not done. Home, Jam and Stats keep
+  title and actions without a count line. Desktop goldens should be re-checked on Windows.
+- Release: `[skip release]`.
+
 ### 2026-12-16 - Codex - codex/desktop-phase-a
 - Did: pushed commit `b3cd5e4` (`Codex desktop instruments and Phase A in progress`) to `origin/codex/desktop-phase-a`. The branch contains the physical-instrument widgets, Phase A hosts/gate, desktop-dev isolation, tests, and review docs. Local screenshots with personal listening data and the previously out-of-scope Track DNA file remain untracked. No golden files changed.
 - Verified: branch tracks `origin/codex/desktop-phase-a`; staged whitespace check passed; golden status was clean. No tests were run during branch packaging.

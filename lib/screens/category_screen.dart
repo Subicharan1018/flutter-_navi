@@ -6,8 +6,13 @@ import '../models/catalog.dart';
 import '../models/song.dart';
 import '../providers/catalog_provider.dart';
 import '../providers/player_provider.dart';
+import '../providers/settings_provider.dart' show subsonicServiceProvider;
+import '../utils/platform_utils.dart';
 import '../utils/queue_actions.dart';
 import '../widgets/song_tile.dart';
+import '../widgets/table/song_table.dart';
+import '../widgets/ui/artwork_page.dart';
+import '../widgets/ui/collection_art/favorites_stack.dart';
 import '../widgets/ui/large_title_page.dart';
 import '../widgets/art/navi_icons.dart';
 import '../widgets/ui/media.dart';
@@ -31,6 +36,33 @@ class CategoryScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final songs = ref.watch(categorySongsProvider(category));
+    // Desktop: the same identity header as an album or a playlist (artwork,
+    // title, count, then Play and Shuffle), then the song table.
+    final list = songs.asData?.value;
+    if (PlatformUtils.isDesktop && list != null && list.isNotEmpty) {
+      final svc = ref.watch(subsonicServiceProvider);
+      return ArtworkPage(
+        paletteCoverId: list.first.coverArt,
+        art: (size) => FavoritesStack(
+          urls: [for (final s in list.take(9)) svc.getCoverArtUrl(s.coverArt)],
+          size: size,
+        ),
+        title: category.name,
+        detail: list.length == 1 ? '1 song' : '${list.length} songs',
+        buttons: PlayShuffleButtons(
+          onPlay: () => _play(ref, list),
+          onShuffle: () => _play(ref, list, shuffle: true),
+        ),
+        onRefresh: () => ref.read(catalogProvider.notifier).refresh(),
+        slivers: [
+          if (useSongTable())
+            SongTableSliver(
+              songs: list,
+              onPlay: (song, ordered) => _play(ref, ordered, index: ordered.indexOf(song)),
+            ),
+        ],
+      );
+    }
 
     return LargeTitlePage(
       title: category.name,

@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:just_audio/just_audio.dart' hide PlayerState;
 import 'package:navivibe/core/hive_boxes.dart';
+import 'package:navivibe/core/layout/window_size.dart';
 import 'package:navivibe/core/pointer_anchor.dart';
 import 'package:navivibe/core/theme.dart';
 import 'package:navivibe/models/song.dart';
@@ -249,6 +250,47 @@ void main() {
         return dec is BoxDecoration && (dec.boxShadow?.isNotEmpty ?? false);
       });
       expect(shadowed, isEmpty);
+    });
+  });
+
+  group('Phase A: the inspector below 1280 px', () {
+    testWidgets('Esc closes the overlay Queue', (tester) async {
+      await size(tester, 1279, 800);
+      var closed = 0;
+      await tester.pumpWidget(_app(
+        PanelOverlay(panel: PanelKind.queue, onChange: (_) {}, onClose: () => closed++, child: const Center(child: Text('content'))),
+        song: true,
+      ));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(closed, 1);
+    });
+
+    testWidgets('a click outside the overlay closes it too', (tester) async {
+      await size(tester, 1279, 800);
+      var closed = 0;
+      await tester.pumpWidget(_app(
+        PanelOverlay(panel: PanelKind.queue, onChange: (_) {}, onClose: () => closed++, child: const Center(child: Text('content'))),
+        song: true,
+      ));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tapAt(const Offset(40, 300));
+      await tester.pump();
+      expect(closed, 1);
+    });
+
+    test('docked (1280 and up) defaults open, overlay (below 1280) defaults closed, and each is remembered apart', () {
+      HiveBoxes.prefs.delete('desktop_panel_open_docked');
+      HiveBoxes.prefs.delete('desktop_panel_open_overlay');
+      expect(WindowSize.of(1279).hasSidePanel, isFalse);
+      expect(WindowSize.of(1280).hasSidePanel, isTrue);
+      expect(DesktopLayout.panelOpen(WindowSize.of(1280)), isTrue);
+      expect(DesktopLayout.panelOpen(WindowSize.of(1279)), isFalse);
+      DesktopLayout.savePanelOpen(WindowSize.of(1279), true);
+      DesktopLayout.savePanelOpen(WindowSize.of(1280), false);
+      expect(DesktopLayout.panelOpen(WindowSize.of(1279)), isTrue);
+      expect(DesktopLayout.panelOpen(WindowSize.of(1280)), isFalse);
     });
   });
 

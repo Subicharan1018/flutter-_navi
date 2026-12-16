@@ -32,6 +32,14 @@ import 'package:navivibe/widgets/shell/desktop/resize_handle.dart';
 import 'package:navivibe/widgets/shell/desktop/top_bar.dart';
 import 'package:navivibe/widgets/shell/nav_stack.dart';
 import 'package:navivibe/widgets/ui/large_title_page.dart';
+import 'package:navivibe/models/catalog.dart';
+import 'package:navivibe/models/song.dart';
+import 'package:navivibe/providers/catalog_provider.dart';
+import 'package:navivibe/screens/category_screen.dart';
+import 'package:navivibe/widgets/table/song_table.dart';
+import 'package:navivibe/widgets/ui/collection_art/favorites_stack.dart';
+import 'package:navivibe/widgets/ui/media.dart' show PlayShuffleButtons;
+
 
 class _FakeSettings extends StateNotifier<SettingsState> implements SettingsNotifier {
   _FakeSettings() : super(const SettingsState(serverUrl: 'https://music.example', username: 'yogesh', password: 'p'));
@@ -399,6 +407,35 @@ void main() {
       )));
       await tester.pump();
       expect(find.text('3 playlists'), findsNothing);
+    });
+  });
+
+  group('Phase A: Category detail header', () {
+    const cat = CatalogCategory(kind: CategoryKind.genre, key: 'rock', name: 'Rock', count: 2);
+    final songs = [
+      Song(id: 's1', title: 'One', artist: 'A', album: 'X', coverArt: 'c1', duration: 200, track: 1, year: 2024),
+      Song(id: 's2', title: 'Two', artist: 'B', album: 'Y', coverArt: 'c2', duration: 210, track: 2, year: 2024),
+    ];
+
+    testWidgets('desktop: artwork 160 to 200, title, count, Play and Shuffle, then the song table', (tester) async {
+      tester.view.physicalSize = const Size(1366, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_app(
+        const CategoryScreen(category: cat),
+        overrides: [..._overrides(), categorySongsProvider(cat).overrideWithValue(AsyncData(songs))],
+      ));
+      await tester.pump(const Duration(milliseconds: 300));
+      final art = tester.getSize(find.byType(FavoritesStack));
+      expect(art.width, inInclusiveRange(160, 200));
+      expect(find.text('Rock'), findsWidgets);
+      expect(find.text('2 songs'), findsOneWidget);
+      expect(find.byType(PlayShuffleButtons), findsOneWidget);
+      expect(find.byType(SongTableSliver), findsOneWidget);
+      expect(tester.getTopLeft(find.byType(PlayShuffleButtons)).dy, lessThan(tester.getTopLeft(find.text('One')).dy));
+      // Let the artwork loaders time out before the tree goes.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 20));
     });
   });
 
