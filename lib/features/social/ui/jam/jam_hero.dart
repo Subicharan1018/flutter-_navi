@@ -12,10 +12,24 @@ import '../../logic/jam_controller.dart';
 import '../../logic/social_providers.dart';
 import 'room_ring.dart';
 
+/// Where a [JamHero] sits on Home.
+enum JamHeroSlot {
+  /// Anything: the room when live, otherwise the way in.
+  any,
+
+  /// The top of Home: shown only when there is news (a live Jam or invitations
+  /// waiting). It is always mounted, so it brings a Jam back after a restart.
+  lead,
+
+  /// Lower on Home: the way in, when there is no Jam and nothing waiting.
+  invite,
+}
+
 /// Jam's place on Home. Live: the room, with who is in it and what is playing.
 /// Otherwise: the way in. Invitations waiting show as a line under it.
 class JamHero extends ConsumerStatefulWidget {
-  const JamHero({super.key});
+  final JamHeroSlot slot;
+  const JamHero({super.key, this.slot = JamHeroSlot.any});
 
   @override
   ConsumerState<JamHero> createState() => _JamHeroState();
@@ -25,6 +39,8 @@ class _JamHeroState extends ConsumerState<JamHero> {
   @override
   void initState() {
     super.initState();
+    // The invite slot sits below the lead one, which has already asked.
+    if (widget.slot == JamHeroSlot.invite) return;
     Future.microtask(() {
       if (mounted) ref.read(jamControllerProvider.notifier).restore();
     });
@@ -37,6 +53,9 @@ class _JamHeroState extends ConsumerState<JamHero> {
     final t = ThemeTokens.of(context);
     final svc = ref.read(subsonicServiceProvider);
     final cur = jam?.current;
+    final news = jam != null || invites > 0;
+    if (widget.slot == JamHeroSlot.lead && !news) return const SizedBox.shrink();
+    if (widget.slot == JamHeroSlot.invite && news) return const SizedBox.shrink();
 
     final title = jam == null ? 'Start a Jam' : 'Jam is live';
     final detail = jam == null

@@ -18,6 +18,23 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2026-12-16 · Claude · claude/screen-hierarchy (on claude/offline-downloads 708428b, not pushed)
+- Did, what you came for first (audit in project files: navivibe/screen-hierarchy-audit.md),
+  `[skip release]`:
+  - Home on phone, tablet and TV: Top Picks and Recently Played lead. "Start a Jam"
+    moves below Trending; a live Jam or waiting invitations stay first
+    (`JamHero(slot: lead/invite)`; the lead slot is always mounted so a Jam restores).
+    Desktop Home is unchanged (Continue strip leads).
+  - Search: an artist, album or playlist named exactly leads as "Top Result"; Songs
+    keep their place but show 8 first (10 on desktop) with "Show all N songs", so the
+    shelves below are in reach. Playing a song still queues every result.
+  - Checked and left as they are: Library, playlist, album, artist, Now Playing,
+    Smart Shuffle, Stats, Settings.
+- Verified on Linux: `flutter analyze --no-pub` 7 infos (same as main);
+  `flutter test --no-pub --exclude-tags golden` 2658 passed, 1 skipped, 0 failed;
+  `flutter test --no-pub --tags golden` 29 failed, the same 29 as main 81a0d0f.
+- Not verified: CI, real tablet and TV, the online search golden (already failing on main).
+
 ### 2026-12-16 · Claude · claude/offline-downloads (on main 81a0d0f, not pushed)
 - Did, offline downloads in playlists and Apple Music style offline pages, `[skip release]`:
   - The playlist list is kept per account (`offline_playlists_v1` in prefs) and used when

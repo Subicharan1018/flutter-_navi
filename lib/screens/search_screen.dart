@@ -15,6 +15,9 @@ import '../features/online_fetch/ui/send_playlist_sheet.dart';
 import '../features/recognize/ui/recognize_sheet.dart';
 import '../lyrics/controllers/lyrics_search_provider.dart';
 import '../lyrics/models/lyric_translation.dart';
+import '../features/smart_playlists/ui/smart_widgets.dart' show GlyphTile;
+import '../models/album.dart';
+import '../models/artist.dart';
 import '../models/catalog.dart';
 import '../models/playlist.dart';
 import '../models/search_results.dart';
@@ -384,6 +387,19 @@ class _ResultsState extends ConsumerState<_Results> {
   /// list doesn't flash to a skeleton on every keystroke.
   SearchResults? _last;
 
+  /// Songs shown before "Show all": enough to pick from, short enough that the
+  /// playlists, albums and artists below stay in reach.
+  static int _songsFirst() => PlatformUtils.isDesktop ? 10 : 8;
+
+  /// "Show all N songs" was tapped for this query.
+  bool _allSongs = false;
+
+  @override
+  void didUpdateWidget(covariant _Results old) {
+    super.didUpdateWidget(old);
+    if (old.query != widget.query) _allSongs = false;
+  }
+
   @override
   Widget build(BuildContext context) {
     final query = widget.query;
@@ -445,10 +461,19 @@ class _ResultsState extends ConsumerState<_Results> {
     }
 
     final svc = ref.read(subsonicServiceProvider);
-    final songs = data.songs;
-    // The order results are read in: Songs, films, Playlists, Albums, then
-    // artists and composers.
+    final allSongs = data.songs;
+    final limit = _songsFirst();
+    final songs = _allSongs || allSongs.length <= limit ? allSongs : allSongs.take(limit).toList();
+    // What the search names exactly (an artist, then an album, then a
+    // playlist) leads, so typing a name never leaves it below the songs.
+    final top = _topResult(needle, data, playlists);
+    // The order results are read in: the Top Result, Songs, films, Playlists,
+    // Albums, then artists and composers.
     return SliverMainAxisGroup(slivers: [
+      if (top != null) ...[
+        const SliverToBoxAdapter(child: SectionHeader(title: 'Top Result')),
+        SliverToBoxAdapter(child: _TopResultRow(result: top, onUsed: onUsed)),
+      ],
       if (songs.isNotEmpty) ...[
         const SliverToBoxAdapter(child: SectionHeader(title: 'Songs')),
         if (useSongTable())
@@ -476,11 +501,22 @@ class _ResultsState extends ConsumerState<_Results> {
                   song: songs[i],
                   onTap: () {
                     onUsed();
-                    ref.read(playerProvider.notifier).setQueue(songs, i, playlistName: 'Search');
+                    ref.read(playerProvider.notifier).setQueue(allSongs, i, playlistName: 'Search');
                   },
                 ),
               ),
               childCount: songs.length,
+            ),
+          ),
+        if (songs.length < allSongs.length)
+          SliverToBoxAdapter(
+            child: CollectionRow(
+              title: 'Show all ${allSongs.length} songs',
+              titleColor: ThemeTokens.of(context).accent,
+              leading: const GlyphTile(NaviGlyph.note, accent: true),
+              showChevron: false,
+              showSeparator: false,
+              onTap: () => setState(() => _allSongs = true),
             ),
           ),
       ],
@@ -572,6 +608,90 @@ class _ResultsState extends ConsumerState<_Results> {
       if (lyricMatches.isNotEmpty) _LyricMatches(matches: lyricMatches, query: query, onUsed: onUsed),
       SliverToBoxAdapter(child: SearchOnlineRow(query: query)),
     ]);
+  }
+}
+
+/// The one result whose name is exactly what was searched (case and spacing
+/// aside): an artist first, then an album, then a playlist.
+sealed class _Top {
+  const _Top();
+}
+
+class _TopArtist extends _Top {
+  final Artist artist;
+  const _TopArtist(this.artist);
+}
+
+class _TopAlbum extends _Top {
+  final Album album;
+  const _TopAlbum(this.album);
+}
+
+class _TopPlaylist extends _Top {
+  final Playlist playlist;
+  const _TopPlaylist(this.playlist);
+}
+
+_Top? _topResult(String needle, SearchResults data, List<Playlist> playlists) {
+  if (needle.isEmpty) return null;
+  bool same(String name) => name.trim().toLowerCase() == needle;
+  for (final a in data.artists) {
+    if (same(a.name)) return _TopArtist(a);
+  }
+  for (final a in data.albums) {
+    if (same(a.name)) return _TopAlbum(a);
+  }
+  for (final p in playlists) {
+    if (same(p.name)) return _TopPlaylist(p);
+  }
+  return null;
+}
+
+/// The Top Result as one row: its art, its name and what it is.
+class _TopResultRow extends ConsumerWidget {
+  final _Top result;
+  final VoidCallback onUsed;
+  const _TopResultRow({required this.result, required this.onUsed});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final svc = ref.read(subsonicServiceProvider);
+    final (title, subtitle, art, icon, circular, Widget page) = switch (result) {
+      _TopArtist(:final artist) => (
+          artist.name,
+          'Artist',
+          svc.getCoverArtUrl(artist.coverArtId),
+          NaviGlyph.person,
+          true,
+          ArtistScreen(artistId: artist.id, name: artist.name),
+        ),
+      _TopAlbum(:final album) => (
+          album.name,
+          'Album · ${album.artist}',
+          svc.getCoverArtUrl(album.coverArt),
+          NaviGlyph.library,
+          false,
+          AlbumDetailsScreen(album: album),
+        ),
+      _TopPlaylist(:final playlist) => (
+          playlist.name,
+          'Playlist · ${songCount(playlist.songCount)}',
+          svc.getCoverArtUrl(playlist.coverArt ?? playlist.id),
+          NaviGlyph.playlist,
+          false,
+          PlaylistDetailsScreen(playlist: playlist),
+        ),
+    };
+    return CollectionRow(
+      title: title,
+      subtitle: subtitle,
+      leading: CoverArt(url: art, size: 56, radius: Radii.cover, placeholderIcon: icon, circular: circular),
+      showSeparator: false,
+      onTap: () {
+        onUsed();
+        navigateInApp(context, page);
+      },
+    );
   }
 }
 

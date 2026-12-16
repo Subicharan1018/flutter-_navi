@@ -105,24 +105,30 @@ class HomeScreen extends ConsumerWidget {
         // Desktop: updates are the bell in the top bar and Jam is in the rail.
         // No self-updater in a browser: the page itself updates (WebUpdatePrompt).
         if (!PlatformUtils.isDesktop && updatesSupported) const SliverToBoxAdapter(child: UpdateBanner()),
-        if (!PlatformUtils.isDesktop) const SliverToBoxAdapter(child: JamHero()),
+        // A live Jam or invitations waiting are news: they lead.
+        if (!PlatformUtils.isDesktop) const SliverToBoxAdapter(child: JamHero(slot: JamHeroSlot.lead)),
         // Windows: who is listening now, with Join for open rooms.
         if (PlatformUtils.isDesktop) const SliverToBoxAdapter(child: ListeningNowStrip()),
         if (PlatformUtils.isDesktop) const SliverToBoxAdapter(child: _ContinueStrip()),
+        // Phone, tablet and TV: something to play first, as on Apple Music's Home.
+        // (Desktop leads with the Continue strip above, which holds the same.)
+        if (!PlatformUtils.isDesktop) SliverToBoxAdapter(child: Entrance(group: 'home', index: 0, child: _TopPicks())),
+        if (!PlatformUtils.isDesktop) SliverToBoxAdapter(child: Entrance(group: 'home', index: 1, child: _RecentlyPlayed())),
         // Weekly: your week next to your Blend friends (hidden until there is one).
         const SliverToBoxAdapter(child: HomeRecapSection()),
         // What's new leads; the charts it came from right below.
-        SliverToBoxAdapter(child: Entrance(group: 'home', index: 1, child: DiscoverSection())),
-        SliverToBoxAdapter(child: Entrance(group: 'home', index: 2, child: WeeklyMixSection())),
+        SliverToBoxAdapter(child: Entrance(group: 'home', index: 2, child: DiscoverSection())),
+        SliverToBoxAdapter(child: Entrance(group: 'home', index: 3, child: WeeklyMixSection())),
         // Songs you loved and stopped playing (hidden until there are some).
         const SliverToBoxAdapter(child: BackInRotationSection()),
         // New songs picked for you this week, heard 30 s first (hidden unless this account can download).
         const SliverToBoxAdapter(child: WeeklyExplorationSection()),
         const SliverToBoxAdapter(child: PreviewFeedEntry()),
-        if (!PlatformUtils.isDesktop) SliverToBoxAdapter(child: Entrance(group: 'home', index: 3, child: FlowSection())),
-        SliverToBoxAdapter(child: Entrance(group: 'home', index: 4, child: TrendingSection())),
-        if (!PlatformUtils.isDesktop) SliverToBoxAdapter(child: Entrance(group: 'home', index: 5, child: _TopPicks())),
-        SliverToBoxAdapter(child: Entrance(group: 'home', index: 6, child: _RecentlyPlayed())),
+        if (!PlatformUtils.isDesktop) SliverToBoxAdapter(child: Entrance(group: 'home', index: 4, child: FlowSection())),
+        SliverToBoxAdapter(child: Entrance(group: 'home', index: 5, child: TrendingSection())),
+        // The way into Jam, once the music is in reach.
+        if (!PlatformUtils.isDesktop) const SliverToBoxAdapter(child: JamHero(slot: JamHeroSlot.invite)),
+        if (PlatformUtils.isDesktop) SliverToBoxAdapter(child: Entrance(group: 'home', index: 6, child: _RecentlyPlayed())),
         SliverToBoxAdapter(child: Entrance(group: 'home', index: 7, child: _YourPlaylists())),
         const SliverToBoxAdapter(child: AlbumsForYouShelf()),
         SliverToBoxAdapter(child: _RecentlyAdded()),
