@@ -8,13 +8,15 @@ import 'package:flutter/services.dart';
 
 import '../../../../core/motion.dart';
 import '../../../../core/theme.dart';
+import '../../../../utils/platform_utils.dart';
 import 'brain_mesh.dart';
+import 'brain_surface.dart';
 import 'taste_math.dart';
 
-/// "Why these songs": an interactive 3D neural connectome brain
-/// rendered in pure monochrome white on black, with normal-shaded gyri/sulci
-/// cortical folds, ~5,000 gossamer filaments, curved white-matter tracts, and
-/// cascading white firing neuron clusters.
+/// "Why these songs": an interactive 3D brain in monochrome: a solid, lit,
+/// folded brain (two hemispheres, cerebellum, brainstem) with white neurons
+/// firing across the side that faces you. Each song is a neuron; tap one to
+/// see it.
 ///
 /// To spare the battery it moves for [awakeFor] after it comes into view or is
 /// touched, then holds still; it also stops when scrolled off screen.
@@ -25,6 +27,10 @@ class BrainField extends StatefulWidget {
   final ValueChanged<String?> onSelect;
   final double height;
 
+  /// Starting turn, for goldens that look from another side.
+  @visibleForTesting
+  final double? debugYaw;
+
   static const Duration awakeFor = Duration(seconds: 6);
 
   const BrainField({
@@ -34,6 +40,7 @@ class BrainField extends StatefulWidget {
     required this.selectedId,
     required this.onSelect,
     this.height = 290,
+    this.debugYaw,
   });
 
   @override
@@ -44,6 +51,9 @@ class _BrainFieldState extends State<BrainField> with SingleTickerProviderStateM
   late final Ticker _ticker = createTicker(_tick);
   final _repaint = ValueNotifier<int>(0);
   final BrainSimulation _sim = BrainSimulation();
+
+  /// The solid brain, shared across the app (coarser on TV and low memory).
+  final BrainSurface _surface = BrainSurface.shared(constrained: PlatformUtils.isConstrained);
 
   final Map<String, int> _songNode = {};
   final Map<String, Offset> _songScreenPos = {};
@@ -68,6 +78,7 @@ class _BrainFieldState extends State<BrainField> with SingleTickerProviderStateM
   @override
   void initState() {
     super.initState();
+    if (widget.debugYaw != null) _yaw = widget.debugYaw!;
     _assignSongNodes();
   }
 
@@ -154,9 +165,11 @@ class _BrainFieldState extends State<BrainField> with SingleTickerProviderStateM
     if (cortical.isEmpty) return;
     for (var i = 0; i < widget.points.length; i++) {
       final p = widget.points[i];
-      final tx = (p.valence - 0.5) * 1.4;
-      final ty = (p.energy - 0.38) * 0.72;
-      final tz = ((i * 0.6180339887) % 1.0 - 0.5) * 1.1;
+      // Sadder towards the back, happier to the front, livelier higher up,
+      // all on the side that faces you when it rests.
+      final tx = (p.valence - 0.5) * 1.2;
+      final ty = (p.energy - 0.45) * 0.6;
+      final tz = 0.42 + ((i * 0.6180339887) % 1.0) * 0.12;
       var best = cortical.first.index;
       var bestD = double.infinity;
       for (final n in cortical) {
@@ -245,6 +258,7 @@ class _BrainFieldState extends State<BrainField> with SingleTickerProviderStateM
     var bestNodeDist = 36.0;
     for (var i = 0; i < projected.length; i++) {
       final p = projected[i];
+      if (!_visible(i, p)) continue;
       final dist = (Offset(p.x, p.y) - d.localPosition).distance;
       if (dist < bestNodeDist) {
         bestNodeDist = dist;
@@ -260,12 +274,15 @@ class _BrainFieldState extends State<BrainField> with SingleTickerProviderStateM
     }
   }
 
+  /// A neuron you can see: on the outside, on the side facing you.
+  bool _visible(int i, _Projected p) => _sim.nodes[i].region != BrainRegion.deepHub && p.facing > 0.2;
+
   _Projection _projector(Size size) {
     final cosY = math.cos(_yaw);
     final sinY = math.sin(_yaw);
     final cosP = math.cos(_pitch);
     final sinP = math.sin(_pitch);
-    final scale = math.min(size.width * 0.43, size.height * 0.62);
+    final scale = math.min(size.width * 0.62, size.height * 0.80);
     return _Projection(
       cosY: cosY,
       sinY: sinY,
@@ -273,7 +290,9 @@ class _BrainFieldState extends State<BrainField> with SingleTickerProviderStateM
       sinP: sinP,
       scale: scale,
       cx: size.width * 0.5,
-      cy: size.height * 0.50,
+      // The brainstem hangs low, so the middle of the picture sits a bit below
+      // the middle of the cerebrum.
+      cy: size.height * 0.5 - 0.1 * scale,
     );
   }
 
@@ -304,6 +323,7 @@ class _BrainFieldState extends State<BrainField> with SingleTickerProviderStateM
                   repaint: _repaint,
                   state: this,
                   neuronColor: t.textPrimary,
+                  background: t.bgBase,
                   selectedId: widget.selectedId,
                 ),
               ),
@@ -344,7 +364,7 @@ class _Projection {
     final shade = (rnx * -0.45 + rny * 0.65 + rnz * 0.61).clamp(-0.5, 1.0);
 
     final persp = fov / (fov - rz);
-    return _Projected(cx + rx * scale * persp, cy - ry * scale * persp, rz, persp, shade);
+    return _Projected(cx + rx * scale * persp, cy - ry * scale * persp, rz, persp, shade, rnz);
   }
 
   Offset projectRaw(double x, double y, double z) {
@@ -363,18 +383,23 @@ class _Projected {
   final double z;
   final double scale;
   final double shade;
-  const _Projected(this.x, this.y, this.z, this.scale, this.shade);
+
+  /// How much the neuron's patch of surface faces you (1 straight on, < 0 away).
+  final double facing;
+  const _Projected(this.x, this.y, this.z, this.scale, this.shade, this.facing);
 }
 
 class _BrainPainter extends CustomPainter {
   final _BrainFieldState state;
   final Color neuronColor;
+  final Color background;
   final String? selectedId;
 
   _BrainPainter({
     required Listenable repaint,
     required this.state,
     required this.neuronColor,
+    required this.background,
     required this.selectedId,
   }) : super(repaint: repaint);
 
@@ -388,26 +413,19 @@ class _BrainPainter extends CustomPainter {
     state._songScreenPos.clear();
     for (final entry in state._songNode.entries) {
       final p = pts[entry.value];
-      state._songScreenPos[entry.key] = Offset(p.x, p.y);
+      if (state._visible(entry.value, p)) state._songScreenPos[entry.key] = Offset(p.x, p.y);
     }
 
-    // 1) Sculpted cortical tissue mist along illuminated gyri ridges.
-    final mistPaint = Paint()..blendMode = BlendMode.plus;
-    for (var i = 0; i < pts.length; i += 6) {
-      final n = sim.nodes[i];
-      if (n.region != BrainRegion.cortex || n.crest < 0.40) continue;
-      final p = pts[i];
-      final depth = ((p.z + 0.90) / 1.8).clamp(0.0, 1.0);
-      final lit = (0.55 + 0.45 * p.shade).clamp(0.15, 1.0);
-      final mistR = (10.0 + 9.0 * n.crest) * (0.65 + 0.35 * depth);
-      final alpha = (0.012 + 0.022 * n.crest) * (0.30 + 0.70 * depth) * lit;
-      mistPaint.shader = ui.Gradient.radial(
-        Offset(p.x, p.y),
-        mistR,
-        [cWhite.withValues(alpha: alpha), cWhite.withValues(alpha: 0.0)],
-      );
-      canvas.drawCircle(Offset(p.x, p.y), mistR, mistPaint);
-    }
+    // 1) The solid, folded brain.
+    state._surface.paint(
+      canvas,
+      BrainView(yaw: state._yaw, pitch: state._pitch, scale: pr.scale, cx: pr.cx, cy: pr.cy),
+      tissue: cWhite,
+      background: background,
+    );
+
+    // Filaments, sparks and neurons only show on the outside facing you.
+    bool shown(int a) => sim.nodes[a].region != BrainRegion.deepHub && pts[a].facing > 0.2;
 
     // 2) Batched ~5,000 gossamer filaments across 6 alpha buckets + excited glow edges.
     final buckets = List<Path>.generate(6, (_) => Path());
@@ -415,6 +433,7 @@ class _BrainPainter extends CustomPainter {
 
     for (var i = 0; i < sim.edges.length; i++) {
       final e = sim.edges[i];
+      if (e.curved || !shown(e.a) || !shown(e.b)) continue;
       final pa = pts[e.a];
       final pb = pts[e.b];
       final avgZ = (pa.z + pb.z) * 0.5;
@@ -425,7 +444,8 @@ class _BrainPainter extends CustomPainter {
         sim.edgeGlow[i],
         math.max(sim.halo[e.a], sim.halo[e.b]) * 0.65,
       );
-      final alpha = (e.baseAlpha * (0.18 + 0.82 * depth) * lit + boost * 0.48).clamp(0.0, 0.88);
+      // Resting filaments stay faint so the folds read; firing ones light up.
+      final alpha = (e.baseAlpha * 0.5 * (0.18 + 0.82 * depth) * lit + boost * 0.48).clamp(0.0, 0.88);
       if (boost > 0.14) {
         excitedEdges.add((i, alpha, 0.45 + boost * 0.65));
       } else {
@@ -482,6 +502,8 @@ class _BrainPainter extends CustomPainter {
     final sparkPaint = Paint()..blendMode = BlendMode.plus;
 
     for (final pulse in sim.pulses) {
+      final pe = sim.edges[pulse.edgeIndex];
+      if (pe.curved || !shown(pe.a) || !shown(pe.b)) continue;
       final t = pulse.progress.clamp(0.0, 1.0);
       final tailT = math.max(0.0, t - 0.28);
       final head3 = sim.edgePoint(pulse.edgeIndex, t, pulse.forward);
@@ -531,6 +553,7 @@ class _BrainPainter extends CustomPainter {
       final songId = songLookup[idx];
       final isSong = songId != null;
       final isSel = songId != null && songId == selectedId;
+      if (!shown(idx)) continue;
 
       if (h > 0.04 || isSel) {
         final glowStrength = isSel ? math.max(h, 0.9) : h;
@@ -558,8 +581,10 @@ class _BrainPainter extends CustomPainter {
         BrainRegion.brainstem => 0.40,
       };
       final r = (baseR + (isSong ? 0.50 : 0.0) + c * 0.68) * (0.60 + 0.48 * depth);
-      final alpha = (0.12 + 0.68 * depth * lit * (0.40 + 0.60 * n.crest) + c * 0.46 + (isSong ? 0.16 : 0.0))
-          .clamp(0.0, 1.0);
+      final rest = isSong ? 1.0 : 0.5;
+      final alpha =
+          ((0.12 + 0.68 * depth * lit * (0.40 + 0.60 * n.crest)) * rest + c * 0.46 + (isSong ? 0.16 : 0.0))
+              .clamp(0.0, 1.0);
       dotPaint.color = cWhite.withValues(alpha: alpha);
       canvas.drawCircle(pos, r, dotPaint);
 
@@ -577,5 +602,6 @@ class _BrainPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_BrainPainter old) => old.neuronColor != neuronColor || old.selectedId != selectedId;
+  bool shouldRepaint(_BrainPainter old) =>
+      old.neuronColor != neuronColor || old.background != background || old.selectedId != selectedId;
 }

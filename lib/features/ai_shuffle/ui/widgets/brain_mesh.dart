@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'brain_anatomy.dart';
+
 /// Region of a node in the 3D brain connectome.
 enum BrainRegion { cortex, deepHub, cerebellum, brainstem }
 
@@ -109,146 +111,6 @@ class BrainSimulation {
         refractory = List<double>.filled(nodes.length, 0),
         edgeGlow = List<double>.filled(edges.length, 0);
 
-  static double _ellipsoid(
-    double x,
-    double y,
-    double z,
-    double cx,
-    double cy,
-    double cz,
-    double rx,
-    double ry,
-    double rz,
-  ) {
-    final dx = (x - cx) / rx;
-    final dy = (y - cy) / ry;
-    final dz = (z - cz) / rz;
-    final k0 = math.sqrt(dx * dx + dy * dy + dz * dz);
-    if (k0 < 1e-6) return -math.min(rx, math.min(ry, rz));
-    final k1 = math.sqrt((dx / rx) * (dx / rx) + (dy / ry) * (dy / ry) + (dz / rz) * (dz / rz));
-    return k0 * (k0 - 1.0) / k1;
-  }
-
-  static double _smin(double a, double b, double k) {
-    final h = (0.5 + 0.5 * (b - a) / k).clamp(0.0, 1.0);
-    return b + (a - b) * h - k * h * (1.0 - h);
-  }
-
-  static double _smax(double a, double b, double k) => -_smin(-a, -b, k);
-
-  static double _hemisphereSdf(double x, double y, double az) {
-    var dFrontal = _ellipsoid(x, y, az, 0.31, 0.11, 0.22, 0.57, 0.46, 0.30);
-    final orbitalPlane = (-0.19 - y) * 0.72 + (x - 0.36) * 0.12;
-    dFrontal = _smax(dFrontal, orbitalPlane, 0.18);
-
-    final dParietal = _ellipsoid(x, y, az, -0.12, 0.20, 0.27, 0.56, 0.44, 0.35);
-
-    var dOccipital = _ellipsoid(x, y, az, -0.56, 0.05, 0.20, 0.36, 0.31, 0.24);
-    final tentorium = (-0.19 - y) + (-0.28 - x) * 0.08;
-    dOccipital = _smax(dOccipital, tentorium * 0.65, 0.16);
-
-    final tx = x - 0.05;
-    final ty = y + 0.15;
-    const ca = 0.94, sa = -0.34;
-    final rtx = tx * ca - ty * sa;
-    final rty = tx * sa + ty * ca;
-    final dTemporal = _ellipsoid(rtx, rty, az, 0.0, 0.0, 0.32, 0.42, 0.21, 0.23);
-
-    var d = _smin(dFrontal, dParietal, 0.22);
-    d = _smin(d, dOccipital, 0.21);
-    d = _smin(d, dTemporal, 0.14);
-
-    final medialCleft = 0.036 - az;
-    d = _smax(d, medialCleft, 0.045);
-
-    final sylvianLineDist = (y + 0.02 - (0.28 - x) * 0.24).abs();
-    final sylvianSpan = _smoothstep(-0.22, -0.02, x) * (1.0 - _smoothstep(0.24, 0.44, x));
-    final sylvianGroove = math.exp(-math.pow(sylvianLineDist / 0.065, 2)) * sylvianSpan * _smoothstep(0.26, 0.46, az);
-
-    final centralDist = (x - (0.04 - y * 0.22)).abs();
-    final centralGroove = math.exp(-math.pow(centralDist / 0.055, 2)) *
-        _smoothstep(-0.05, 0.25, y) *
-        _smoothstep(0.10, 0.32, az);
-
-    return d + 0.045 * sylvianGroove + 0.024 * centralGroove;
-  }
-
-  /// Multi-octave domain-warped cortical gyri/sulci height field (`0..1`).
-  static double _gyrusCrest(double x, double y, double z, double side) {
-    final wx = x + 0.16 * math.sin(y * 7.4 + z * 6.8 + side * 0.9);
-    final wy = y + 0.16 * math.cos(z * 7.9 - x * 6.9 + side * 0.4);
-    final wz = z + 0.16 * math.sin(x * 7.2 - y * 6.5);
-
-    final f1 = math.sin(wx * 14.5 + math.cos(wy * 11.8) * 1.45) *
-        math.cos(wz * 13.6 + math.sin(wx * 9.8) * 1.35);
-    final f2 = math.sin(wy * 22.0 - wz * 18.5 + wx * 13.5);
-    final f3 = math.cos(wx * 31.0 + wy * 27.0 - wz * 24.0);
-    final ridged = 1.0 - (f1 * 0.62 + f2 * 0.26 + f3 * 0.12).abs();
-    // Sharpen sulcal valleys so gyri stand out cleanly.
-    return math.pow(ridged.clamp(0.0, 1.0), 1.35).toDouble();
-  }
-
-  /// Projects `(dx, dy, dz)` onto the folded cortex and computes its 3D folded normal.
-  static (double x, double y, double z, double crest, double nx, double ny, double nz) _projectToCortex(
-    double dx,
-    double dy,
-    double dz,
-    double side,
-  ) {
-    const ox = -0.02, oy = 0.04, oz = 0.20;
-    var t = 0.55;
-    for (var step = 0; step < 10; step++) {
-      final px = ox + dx * t;
-      final py = oy + dy * t;
-      final pz = (oz + dz * t).abs();
-      final d = _hemisphereSdf(px, py, pz);
-      t -= d * 0.85;
-      if (d.abs() < 0.002) break;
-    }
-    var px = ox + dx * t;
-    var py = oy + dy * t;
-    var pz = side * (oz + dz * t).abs();
-
-    final crest = _gyrusCrest(px, py, pz, side);
-    final latMask = _smoothstep(0.05, 0.22, pz.abs());
-    final disp = (crest - 0.50) * 0.058 * latMask;
-
-    // Base SDF normal via central finite difference.
-    const eps = 0.015;
-    final az = pz.abs();
-    final d0 = _hemisphereSdf(px, py, az);
-    var nx = (_hemisphereSdf(px + eps, py, az) - d0) / eps;
-    var ny = (_hemisphereSdf(px, py + eps, az) - d0) / eps;
-    var nz = side * (_hemisphereSdf(px, py, az + eps) - d0) / eps;
-
-    // Displace cortex along surface normal.
-    final nLen = math.sqrt(nx * nx + ny * ny + nz * nz);
-    if (nLen > 1e-4) {
-      nx /= nLen;
-      ny /= nLen;
-      nz /= nLen;
-      px += nx * disp;
-      py += ny * disp;
-      pz += nz * disp;
-    }
-
-    // Perturb normal by gyri crest gradient so cortical ridges catch directional light.
-    final gx = (_gyrusCrest(px + eps, py, pz, side) - crest) / eps;
-    final gy = (_gyrusCrest(px, py + eps, pz, side) - crest) / eps;
-    final gz = (_gyrusCrest(px, py, pz + eps, side) - crest) / eps;
-    nx -= gx * 0.16 * latMask;
-    ny -= gy * 0.16 * latMask;
-    nz -= gz * 0.16 * latMask;
-    final fnLen = math.sqrt(nx * nx + ny * ny + nz * nz);
-    if (fnLen > 1e-4) {
-      nx /= fnLen;
-      ny /= fnLen;
-      nz /= fnLen;
-    }
-
-    return (px, py, pz, crest, nx, ny, nz);
-  }
-
   factory BrainSimulation({int seed = 104729}) {
     final rng = math.Random(seed);
     final nodes = <BrainNode>[];
@@ -308,18 +170,20 @@ class BrainSimulation {
         final u = ((i + 0.5) / candidatesPerHemi) * 2.0 - 1.0;
         final r = math.sqrt(math.max(0.0, 1.0 - u * u));
         final theta = i * goldenAngle + (side > 0 ? 0.41 : 0.0) + (rng.nextDouble() - 0.5) * 0.16;
-        final p = _projectToCortex(math.cos(theta) * r, u, math.sin(theta) * r, side);
-        if (p.$4 < 0.24 && rng.nextDouble() < 0.72) continue;
+        final p = BrainAnatomy.cortex(math.cos(theta) * r, u, math.sin(theta) * r, side);
+        // Mostly on the folds, a few down in the grooves.
+        if (p.gyrus < 0.24 && rng.nextDouble() < 0.72) continue;
+        // Lifted a hair off the surface so the solid brain never hides them.
         nodes.add(BrainNode(
           index: nodes.length,
-          x: p.$1 + (rng.nextDouble() - 0.5) * 0.013,
-          y: p.$2 + (rng.nextDouble() - 0.5) * 0.013,
-          z: p.$3 + (rng.nextDouble() - 0.5) * 0.012,
-          nx: p.$5,
-          ny: p.$6,
-          nz: p.$7,
+          x: p.x + p.nx * 0.006,
+          y: p.y + p.ny * 0.006,
+          z: p.z + p.nz * 0.006,
+          nx: p.nx,
+          ny: p.ny,
+          nz: p.nz,
           region: BrainRegion.cortex,
-          crest: p.$4,
+          crest: p.gyrus,
         ));
       }
     }
@@ -331,49 +195,46 @@ class BrainSimulation {
       final u = ((i + 0.5) / 140.0) * 2.0 - 1.0;
       final r = math.sqrt(math.max(0.0, 1.0 - u * u));
       final theta = i * goldenAngle;
-      final p = _projectToCortex(math.cos(theta) * r, u, math.sin(theta) * r, side);
+      final p = BrainAnatomy.cortex(math.cos(theta) * r, u, math.sin(theta) * r, side);
       final s = 0.35 + rng.nextDouble() * 0.45;
       nodes.add(BrainNode(
         index: nodes.length,
-        x: p.$1 * s - 0.02,
-        y: (p.$2 - 0.04) * s + 0.04,
-        z: p.$3 * s,
-        nx: p.$5,
-        ny: p.$6,
-        nz: p.$7,
+        x: p.x * s - 0.02,
+        y: (p.y - 0.04) * s + 0.04,
+        z: p.z * s,
+        nx: p.nx,
+        ny: p.ny,
+        nz: p.nz,
         region: BrainRegion.deepHub,
         crest: 0.42,
       ));
     }
     final brainEnd = nodes.length;
 
-    // 3) Cerebellum: dense curved horizontal folia threads tucked under occipital floor.
+    // 3) Cerebellum: rows of neurons along its folia, under the occipital lobe.
     const cereRibs = 14;
     const cerePtsPerRib = 14;
     final cereAnchors = <int>[];
     for (final side in const [-1.0, 1.0]) {
       final ribRows = <List<int>>[];
       for (var b = 0; b < cereRibs; b++) {
-        final v = b / (cereRibs - 1);
-        final latEnv = math.sin((0.12 + 0.76 * v) * math.pi);
+        final v = 0.18 + 0.66 * b / (cereRibs - 1);
         final row = <int>[];
         for (var j = 0; j < cerePtsPerRib; j++) {
-          final u = j / (cerePtsPerRib - 1);
-          final arc = math.sin(u * math.pi);
-          final x = -0.14 - u * 0.41 * (0.68 + 0.32 * latEnv) - v * 0.035;
-          final y = -0.17 - v * 0.22 - arc * 0.035 * (v - 0.3);
-          final z = side * (0.045 + (0.14 + 0.86 * arc) * 0.30 * latEnv);
+          // Round the outer side, front to back.
+          final u = 0.04 + 0.42 * j / (cerePtsPerRib - 1);
+          final p = BrainAnatomy.cerebellum(u, v, side);
           final idx = nodes.length;
           nodes.add(BrainNode(
             index: idx,
-            x: x,
-            y: y,
-            z: z,
-            nx: -0.35,
-            ny: -0.45,
-            nz: side * 0.8,
+            x: p.x + p.nx * 0.006,
+            y: p.y + p.ny * 0.006,
+            z: p.z + p.nz * 0.006,
+            nx: p.nx,
+            ny: p.ny,
+            nz: p.nz,
             region: BrainRegion.cerebellum,
-            crest: 0.35 + 0.45 * arc,
+            crest: 0.35 + 0.45 * p.gyrus,
           ));
           row.add(idx);
           if (b == 0 && j % 3 == 0) cereAnchors.add(idx);
@@ -387,31 +248,28 @@ class BrainSimulation {
       }
     }
 
-    // 4) Brainstem: delicate sweeping fiber bundle.
+    // 4) Brainstem: fibres running down its sides.
     const fiberCount = 9;
     const stepsPerFiber = 6;
     final stemTopNodes = <int>[];
     for (var f = 0; f < fiberCount; f++) {
-      final ang = (f / fiberCount) * math.pi * 2;
       var prev = -1;
-      for (var s = 0; s < stepsPerFiber; s++) {
-        final t = s / (stepsPerFiber - 1);
-        final cx = -0.12 - t * 0.18 + math.sin(t * math.pi) * 0.02;
-        final cy = -0.22 - t * 0.32;
-        final spread = 0.055 * (1.0 - t * 0.78);
+      for (var st = 0; st < stepsPerFiber; st++) {
+        final t = st / (stepsPerFiber - 1);
+        final p = BrainAnatomy.brainstem(f / fiberCount, 0.04 + t * 0.9);
         final idx = nodes.length;
         nodes.add(BrainNode(
           index: idx,
-          x: cx + math.cos(ang) * spread,
-          y: cy,
-          z: math.sin(ang) * spread * 0.75,
-          nx: -0.4,
-          ny: -0.6,
-          nz: math.sin(ang) * 0.7,
+          x: p.x + p.nx * 0.005,
+          y: p.y,
+          z: p.z + p.nz * 0.005,
+          nx: p.nx,
+          ny: p.ny,
+          nz: p.nz,
           region: BrainRegion.brainstem,
           crest: 0.4 - t * 0.2,
         ));
-        if (s == 0) stemTopNodes.add(idx);
+        if (st == 0) stemTopNodes.add(idx);
         if (prev >= 0) addEdge(prev, idx, baseAlpha: 0.24 * (1.0 - t * 0.28), isFolia: true);
         prev = idx;
       }
@@ -542,11 +400,6 @@ class BrainSimulation {
     final sim = BrainSimulation._(nodes, edges, rng);
     sim.seedInitialActivity();
     return sim;
-  }
-
-  static double _smoothstep(double edge0, double edge1, double x) {
-    final t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
-    return t * t * (3 - 2 * t);
   }
 
   (double x, double y, double z) edgePoint(int edgeIndex, double t, bool forward) {
