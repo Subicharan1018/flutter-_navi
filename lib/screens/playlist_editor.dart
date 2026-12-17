@@ -7,12 +7,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/theme.dart';
+import '../features/playlist_cover/mood/cover_style.dart';
+import '../features/playlist_cover/mood/mood_cover.dart';
+import '../features/playlist_cover/playlist_image_api.dart' show PlaylistImageException;
 import '../features/playlist_cover/playlist_image_providers.dart';
 import '../models/playlist.dart';
 import '../providers/library_provider.dart';
 import '../providers/settings_provider.dart';
 import '../widgets/app_scaffold.dart' show navigateInApp;
-import '../widgets/art/navi_icons.dart';
 import '../widgets/cover_art.dart';
 import '../widgets/ui/action_sheet.dart';
 import 'playlist_details_screen.dart';
@@ -43,6 +45,14 @@ class _PlaylistEditorState extends ConsumerState<PlaylistEditor> {
   File? _image;
   bool _saving = false;
 
+  /// The cover style picked here; kept only when Done is pressed.
+  late PlaylistCoverStyle _style = widget.playlist == null
+      ? PlaylistCoverStyle.fallback
+      : ref.read(playlistCoverStyleProvider(widget.playlist!.id));
+
+  /// Remove the playlist's own picture on Done.
+  bool _removePicture = false;
+
   bool get _creating => widget.playlist == null;
 
   @override
@@ -64,6 +74,18 @@ class _PlaylistEditorState extends ConsumerState<PlaylistEditor> {
     if (path != null) setState(() => _image = File(path));
   }
 
+  /// Whether the server holds a picture of this playlist's own that stays.
+  bool get _ownPicture =>
+      !_creating && !_removePicture && ref.watch(playlistHasOwnImageProvider(widget.playlist!.id));
+
+  void _removeArtwork() => setState(() {
+        if (_image != null) {
+          _image = null;
+        } else {
+          _removePicture = true;
+        }
+      });
+
   Future<void> _save() async {
     final name = _title.text.trim();
     if (name.isEmpty || _saving) return;
@@ -76,9 +98,16 @@ class _PlaylistEditorState extends ConsumerState<PlaylistEditor> {
         name: _creating ? null : name,
         comment: _description.text.trim(),
       );
+      final images = ref.read(playlistOwnImagesProvider.notifier);
       if (_image != null) {
         await ref.read(playlistImageApiProvider).upload(playlist.id, await _image!.readAsBytes(), _image!.path.split(RegExp(r'[\/]')).last);
+        images.mark(playlist.id, true);
+      } else if (_removePicture) {
+        await ref.read(playlistImageApiProvider).remove(playlist.id);
+        images.mark(playlist.id, false);
       }
+      // On this device only; written in the background so Done never waits.
+      ref.read(playlistCoverStylesProvider.notifier).set(playlist.id, _style);
       await svc.invalidatePlaylist(playlist.id);
       ref.invalidate(playlistsProvider);
       if (!mounted) return;
@@ -89,19 +118,37 @@ class _PlaylistEditorState extends ConsumerState<PlaylistEditor> {
         showToast(page, 'Created “$name”');
         navigateInApp(page, PlaylistDetailsScreen(playlist: playlist));
       }
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
-      showToast(context, _creating ? 'Couldn’t create the playlist. Try again.' : 'Couldn’t save changes. Try again.');
+      showToast(
+        context,
+        e is PlaylistImageException
+            ? e.message
+            : _creating
+                ? 'Couldn’t create the playlist. Try again.'
+                : 'Couldn’t save changes. Try again.',
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final t = ThemeTokens.of(context);
-    final existingArt = (widget.playlist?.coverArt ?? '').isEmpty
-        ? null
-        : ref.read(subsonicServiceProvider).getCoverArtUrl(widget.playlist!.coverArt);
+    final own = _ownPicture;
+    final existingArt = own
+        ? ref.read(subsonicServiceProvider).getCoverArtUrl(
+            (widget.playlist!.coverArt ?? '').isNotEmpty ? widget.playlist!.coverArt : 'pl-${widget.playlist!.id}')
+        : null;
+    // What the cover will look like: the playlist as edited (the title shows
+    // on the big preview), or a new one not saved yet.
+    final preview = Playlist(
+      id: widget.playlist?.id ?? 'new',
+      name: _title.text.trim(),
+      comment: '',
+      songCount: widget.playlist?.songCount ?? 0,
+      duration: widget.playlist?.duration ?? 0,
+    );
     final canSave = _title.text.trim().isNotEmpty && !_saving;
 
     return Scaffold(
@@ -150,29 +197,36 @@ class _PlaylistEditorState extends ConsumerState<PlaylistEditor> {
                     ? Image.file(_image!, fit: BoxFit.cover)
                     : existingArt != null
                         ? CoverArt(url: existingArt, size: 220, radius: 0)
-                        : Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Container(
-                                width: 56,
-                                height: 56,
-                                decoration: BoxDecoration(color: t.fill, shape: BoxShape.circle),
-                                child: NaviIcon(NaviGlyph.camera, color: t.accent, size: 24),
-                              ),
-                            ],
-                          ),
+                        : MoodCover(playlist: preview, size: 220, style: _style),
               ),
             ),
           ),
           const SizedBox(height: Space.md),
-          Center(
-            child: CupertinoButton(
-              onPressed: _pickImage,
-              child: Text(
-                _image != null || existingArt != null ? 'Change Artwork' : 'Add Artwork',
-                style: t.body.copyWith(color: t.accent),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              CupertinoButton(
+                onPressed: _pickImage,
+                child: Text(
+                  _image != null || existingArt != null ? 'Change Artwork' : 'Add Your Picture',
+                  style: t.body.copyWith(color: t.accent),
+                ),
               ),
-            ),
+              if (_image != null || existingArt != null)
+                CupertinoButton(
+                  onPressed: _removeArtwork,
+                  child: Text('Remove Artwork', style: t.body.copyWith(color: t.accent)),
+                ),
+            ],
+          ),
+          const SizedBox(height: Space.md),
+          _CoverStylePicker(
+            playlist: preview,
+            selected: _style,
+            onSelect: (s) => setState(() => _style = s),
+            note: _image != null || existingArt != null
+                ? 'Your picture shows instead of a cover style. Remove it to use one.'
+                : null,
           ),
           const SizedBox(height: Space.lg),
           CupertinoTextField(
@@ -203,6 +257,72 @@ class _PlaylistEditorState extends ConsumerState<PlaylistEditor> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The four cover styles, each a small live preview of this playlist's mood.
+class _CoverStylePicker extends StatelessWidget {
+  final Playlist playlist;
+  final PlaylistCoverStyle selected;
+  final ValueChanged<PlaylistCoverStyle> onSelect;
+  final String? note;
+  const _CoverStylePicker({required this.playlist, required this.selected, required this.onSelect, this.note});
+
+  static const _tile = 68.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeTokens.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Cover Style', style: t.headline),
+        const SizedBox(height: Space.xs),
+        Text(note ?? 'Drawn from the mood of the songs in this playlist.', style: t.footnote.copyWith(color: t.textMuted)),
+        const SizedBox(height: Space.md),
+        Wrap(
+          spacing: Space.md,
+          runSpacing: Space.md,
+          children: [
+            for (final s in PlaylistCoverStyle.values)
+              Semantics(
+                selected: s == selected,
+                button: true,
+                child: CupertinoClickable(
+                  onTap: () => onSelect(s),
+                  semanticLabel: '${s.label} cover style',
+                  focusRadius: Radii.control,
+                  child: SizedBox(
+                    width: _tile + 8,
+                    child: Column(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(2),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(Radii.control + 2),
+                            border: Border.all(color: s == selected ? t.accent : Colors.transparent, width: 2.5),
+                          ),
+                          child: MoodCover(playlist: playlist, size: _tile, radius: Radii.control, style: s),
+                        ),
+                        const SizedBox(height: Space.xs),
+                        Text(
+                          s.label,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          style: t.footnote.copyWith(
+                            color: s == selected ? t.accent : t.textSecondary,
+                            fontWeight: s == selected ? FontWeight.w600 : FontWeight.w400,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
     );
   }
 }
