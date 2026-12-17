@@ -35,6 +35,7 @@ import 'library/playlists_page.dart';
 import 'library/songs_page.dart';
 import 'playlist_details_screen.dart';
 import 'playlist_editor.dart';
+import '../widgets/ui/playlist_cover.dart';
 
 /// Apple Music's Library (iOS 26): your pins up top, the sections, then
 /// what was recently added to the server.
@@ -248,7 +249,12 @@ class PinsGrid extends ConsumerWidget {
         return MediaCard(
           title: p.title,
           subtitle: p.subtitle,
-          art: CoverArt(
+          art: p.kind == PinKind.playlist
+              ? PlaylistCover(
+                  playlist: Playlist(id: p.id, name: p.title, comment: '', songCount: 0, duration: 0, coverArt: p.coverArt),
+                  size: tile,
+                )
+              : CoverArt(
             url: url,
             size: tile,
             radius: Radii.cover,

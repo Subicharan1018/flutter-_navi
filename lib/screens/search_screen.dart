@@ -51,6 +51,7 @@ import 'artist_screen.dart';
 import 'category_screen.dart';
 import 'library/composers_page.dart' show ComposerRow;
 import '../features/film_credits/ui/credits_browse.dart';
+import '../widgets/ui/playlist_cover.dart';
 
 /// Apple Music's Search: recent searches and Browse by genre while idle;
 /// Artists, Albums and Songs once you type.
@@ -531,7 +532,7 @@ class _ResultsState extends ConsumerState<_Results> {
               return MediaCard(
                 title: p.name,
                 subtitle: songCount(p.songCount),
-                artUrl: svc.getCoverArtUrl(p.coverArt ?? p.id),
+                art: PlaylistCover(playlist: p, size: 150),
                 size: 150,
                 placeholderIcon: NaviGlyph.playlist,
                 onTap: () {
@@ -685,7 +686,10 @@ class _TopResultRow extends ConsumerWidget {
     return CollectionRow(
       title: title,
       subtitle: subtitle,
-      leading: CoverArt(url: art, size: 56, radius: Radii.cover, placeholderIcon: icon, circular: circular),
+      leading: switch (result) {
+        _TopPlaylist(:final playlist) => PlaylistCover(playlist: playlist, size: 56),
+        _ => CoverArt(url: art, size: 56, radius: Radii.cover, placeholderIcon: icon, circular: circular),
+      },
       showSeparator: false,
       onTap: () {
         onUsed();

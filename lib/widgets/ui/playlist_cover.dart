@@ -27,7 +27,17 @@ class PlaylistCover extends ConsumerWidget {
   /// Kept for callers: the mood cover reads at every size, so a small
   /// thumbnail needs nothing different.
   final bool compact;
-  const PlaylistCover({super.key, required this.playlist, required this.size, this.radius = Radii.cover, this.compact = false});
+
+  /// Print the name on a generated cover (the playlist page header only).
+  final bool showName;
+  const PlaylistCover({
+    super.key,
+    required this.playlist,
+    required this.size,
+    this.radius = Radii.cover,
+    this.compact = false,
+    this.showName = false,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -41,6 +51,6 @@ class PlaylistCover extends ConsumerWidget {
         placeholderIcon: NaviGlyph.playlist,
       );
     }
-    return MoodCover(playlist: playlist, size: s, radius: radius);
+    return MoodCover(playlist: playlist, size: s, radius: radius, showName: showName);
   }
 }

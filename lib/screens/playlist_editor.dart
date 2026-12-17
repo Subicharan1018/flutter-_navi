@@ -197,7 +197,7 @@ class _PlaylistEditorState extends ConsumerState<PlaylistEditor> {
                     ? Image.file(_image!, fit: BoxFit.cover)
                     : existingArt != null
                         ? CoverArt(url: existingArt, size: 220, radius: 0)
-                        : MoodCover(playlist: preview, size: 220, style: _style),
+                        : MoodCover(playlist: preview, size: 220, style: _style, showName: true),
               ),
             ),
           ),

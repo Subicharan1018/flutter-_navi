@@ -39,10 +39,17 @@ void main() {
   });
   setUp(() async => HiveBoxes.prefs.clear());
 
-  testWidgets('small tiles show no name; large covers show it', (t) async {
-    for (final (size, named) in [(40.0, false), (120.0, false), (160.0, true), (400.0, true)]) {
-      await t.pumpWidget(_app(MoodCover(playlist: _pl, size: size)));
-      expect(find.text('Late Drive'), named ? findsOneWidget : findsNothing, reason: '$size');
+  testWidgets('tiles show no name; a cover that stands alone shows it when it is big enough', (t) async {
+    for (final (size, ask, named) in [
+      (40.0, true, false),
+      (100.0, true, false),
+      (120.0, true, true),
+      (400.0, true, true),
+      (400.0, false, false),
+      (190.0, false, false),
+    ]) {
+      await t.pumpWidget(_app(MoodCover(playlist: _pl, size: size, showName: ask)));
+      expect(find.text('Late Drive'), named ? findsOneWidget : findsNothing, reason: '$size $ask');
       expect(t.getSize(find.byType(MoodCover)), Size.square(size));
     }
   });

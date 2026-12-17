@@ -53,4 +53,16 @@ void main() {
       expect(_contrast(p.ink, p.textGround), greaterThanOrEqualTo(4.5), reason: '$mood');
     }
   });
+
+  test('the playlist page takes its tint from the mood, with a readable accent', () {
+    for (final mood in [...moodLabels, null]) {
+      final p = MoodPalette.of(mood == null ? PlaylistMood.none : _one(mood), seed: 'x');
+      final page = p.albumPalette;
+      expect(_contrast(page.vibrant, page.deep), greaterThanOrEqualTo(4.5), reason: '$mood');
+      expect(HSLColor.fromColor(page.deep).lightness, lessThanOrEqualTo(.12), reason: '$mood');
+    }
+    final calm = MoodPalette.of(_one('calm'), seed: 'x').albumPalette;
+    final angry = MoodPalette.of(_one('angry'), seed: 'x').albumPalette;
+    expect(calm.base, isNot(angry.base));
+  });
 }

@@ -26,7 +26,6 @@ import '../../utils/playlist_actions.dart';
 import '../../widgets/app_scaffold.dart' show navigateInApp;
 import '../../widgets/art/navi_icons.dart';
 import '../../widgets/collection_actions.dart';
-import '../../widgets/cover_art.dart';
 import '../../widgets/desktop_dialogs.dart';
 import '../../widgets/ui/action_sheet.dart';
 import '../../widgets/ui/large_title_page.dart';
@@ -36,6 +35,7 @@ import '../../widgets/ui/states.dart';
 import '../playlist_editor.dart';
 import '../favorites_screen.dart';
 import '../playlist_details_screen.dart';
+import '../../widgets/ui/playlist_cover.dart';
 
 /// Playlists: the "New…" rows and Favorites first, then folders (pinned
 /// first, expandable) and the playlists — smart ones marked with a badge.
@@ -198,8 +198,6 @@ class PlaylistsPage extends ConsumerWidget {
   }
 
   Widget _serverRow(BuildContext context, WidgetRef ref, Playlist p, bool inFolder) {
-    final svc = ref.read(subsonicServiceProvider);
-    final art = (p.coverArt ?? '').isEmpty ? null : svc.getCoverArtUrl(p.coverArt);
     return Padding(
       key: ValueKey(p.id),
       padding: EdgeInsets.only(left: inFolder ? _indent : 0),
@@ -208,7 +206,7 @@ class PlaylistsPage extends ConsumerWidget {
         subtitle: p.isSharedFor(ref.read(settingsProvider).username) && (p.owner ?? '').isNotEmpty
             ? '${songCount(p.songCount)} · ${p.owner}'
             : songCount(p.songCount),
-        leading: CoverArt(url: art, size: 56, radius: Radii.cover, placeholderIcon: NaviGlyph.playlist),
+        leading: PlaylistCover(playlist: p, size: 56),
         onTap: () => navigateInApp(context, PlaylistDetailsScreen(playlist: p)),
         onLongPress: () => showPlaylistMenu(context, ref, p),
       ),

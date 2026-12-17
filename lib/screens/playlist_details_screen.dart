@@ -4,6 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/everyday/playlist_history_sheet.dart';
+import '../features/playlist_cover/mood/mood_cover.dart';
+import '../features/playlist_cover/mood/mood_palette.dart';
+import '../features/playlist_cover/playlist_image_providers.dart';
 import '../features/everyday/playlist_versions_providers.dart';
 import '../features/share/share_sheet.dart';
 import '../features/smart_playlists/ui/smart_widgets.dart' show FolderMoveAction;
@@ -36,7 +39,7 @@ import '../widgets/ui/collection_hero.dart';
 import '../widgets/ui/artwork_page.dart';
 import '../widgets/ui/controls.dart';
 import '../widgets/ui/media.dart';
-import '../widgets/ui/mosaic_art.dart';
+import '../widgets/ui/playlist_cover.dart';
 import '../widgets/ui/states.dart';
 import '../widgets/ui/swipe_actions.dart';
 import 'playlist_editor.dart';
@@ -304,25 +307,18 @@ class _PlaylistDetailsScreenState extends ConsumerState<PlaylistDetailsScreen> {
     if (offline) ref.watch(downloadStateProvider);
     final visible = _visible;
     final offlineLine = offline && !_loading ? offlineShowingLine(shown: _shown.length, total: _songs.length) : null;
-    final svc = ref.read(subsonicServiceProvider);
-    final ownCover = (_playlist.coverArt ?? '').isNotEmpty;
-    final paletteId = _playlist.resolvedCoverArtId(_songs);
+    // Your picture when the playlist has one; otherwise the mood cover, and
+    // the page takes its colours from that cover.
+    final ownCover = ref.watch(playlistHasOwnImageProvider(_playlist.id));
+    final moodColours = ownCover
+        ? null
+        : MoodPalette.of(ref.watch(playlistMoodProvider(playlistCoverKey(_playlist))), seed: _playlist.id).albumPalette;
     final readOnly = _readOnly;
 
     return ArtworkPage(
-      paletteCoverId: paletteId,
-      // A playlist without its own cover shows a mosaic of its songs, as
-      // Apple Music does.
-      art: (size) => ownCover
-          ? CoverArt(url: _coverUrl, size: size, radius: 0, placeholderIcon: NaviGlyph.playlist)
-          : MosaicArt(
-              urls: [for (final s in _songs.take(24)) svc.getCoverArtUrl(s.coverArt)],
-              size: size,
-              radius: 0,
-              // A failed load on Windows shows the plain playlist glyph, not a
-              // generated cover that looks like a real one.
-              seed: _failed && PlatformUtils.isDesktop ? null : coverSeed(_playlist.name, _songs.map((s) => s.id)),
-            ),
+      paletteCoverId: ownCover ? _playlist.resolvedCoverArtId(_songs) : null,
+      palette: moodColours,
+      art: (size) => PlaylistCover(playlist: _playlist, size: size, radius: 0, showName: true),
       title: _playlist.name,
       // A count only once it is known: a failed load has none (not "0 songs").
       detail: _loading || _failed ? null : songCount(_songs.length),

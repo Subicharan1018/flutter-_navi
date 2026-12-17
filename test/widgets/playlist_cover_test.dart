@@ -31,15 +31,11 @@ Song _s(String id, String cover) => Song(
 
 class _Svc extends Fake implements SubsonicService {
   final List<Song> songs;
-  final bool fail;
-  int calls = 0;
-  _Svc(this.songs, {this.fail = false});
+  _Svc(this.songs);
   @override
   String getCoverArtUrl(String? id, {int? size}) => 'cover://$id';
   @override
   Future<List<Song>> getPlaylistSongs(String id, {bool forceRefresh = false}) async {
-    calls++;
-    if (fail) throw Exception('offline');
     return songs;
   }
 }
@@ -90,6 +86,13 @@ void main() {
       expect(find.byType(MoodCover), findsOneWidget);
       expect(find.byType(CoverArt), findsNothing);
       expect(tester.getSize(find.byType(PlaylistCover)).width, 120);
+    });
+
+    testWidgets('only the page header prints the name on the cover', (tester) async {
+      await tester.pumpWidget(app(PlaylistCover(playlist: _pl(), size: 300), own: false));
+      expect(tester.widget<MoodCover>(find.byType(MoodCover)).showName, isFalse);
+      await tester.pumpWidget(app(PlaylistCover(playlist: _pl(), size: 300, showName: true), own: false));
+      expect(tester.widget<MoodCover>(find.byType(MoodCover)).showName, isTrue);
     });
 
     testWidgets('the corner radius carries through', (tester) async {

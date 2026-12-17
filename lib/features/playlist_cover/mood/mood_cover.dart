@@ -10,9 +10,8 @@ import 'mood_cover_painter.dart';
 import 'mood_palette.dart';
 import 'playlist_mood.dart';
 
-/// A cover is drawn below this size without the playlist name: on a small tile
-/// the name is already printed beside or under it, and would not read anyway.
-const moodCoverNameMinSize = 160.0;
+/// Below this size the name is never printed on a cover: it would not read.
+const moodCoverNameMinSize = 120.0;
 
 /// Which song list a cover was drawn from. A playlist whose songs changed
 /// (another count or length) is read again; a rename keeps its cover.
@@ -46,7 +45,7 @@ final playlistMoodProvider = Provider.family<PlaylistMood, PlaylistCoverKey>((re
 
 /// NaviVibe's generated cover for a playlist with no picture of its own:
 /// the mood of its songs, in the style chosen in Edit Playlist (energy wave
-/// unless changed). The name is printed only on large covers. Static, so it
+/// unless changed). The name is printed only when [showName] asks for it. Static, so it
 /// is the same under reduced motion and on TV.
 class MoodCover extends ConsumerWidget {
   final Playlist playlist;
@@ -56,14 +55,26 @@ class MoodCover extends ConsumerWidget {
   /// Draw this style instead of the playlist's own (the Edit Playlist picker).
   final PlaylistCoverStyle? style;
 
-  const MoodCover({super.key, required this.playlist, required this.size, this.radius = 0, this.style});
+  /// Print the playlist name on the cover. Only where the cover stands alone
+  /// (the playlist page header, the Edit Playlist preview); tiles and rows
+  /// already print the name beside or under it.
+  final bool showName;
+
+  const MoodCover({
+    super.key,
+    required this.playlist,
+    required this.size,
+    this.radius = 0,
+    this.style,
+    this.showName = false,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final mood = ref.watch(playlistMoodProvider(playlistCoverKey(playlist)));
     final PlaylistCoverStyle chosen = style ?? ref.watch(playlistCoverStyleProvider(playlist.id));
     final palette = MoodPalette.of(mood, seed: playlist.id);
-    final named = size >= moodCoverNameMinSize && playlist.name.trim().isNotEmpty;
+    final named = showName && size >= moodCoverNameMinSize && playlist.name.trim().isNotEmpty;
     final scrim = palette.ink.computeLuminance() > .5 ? Colors.black : Colors.white;
 
     return ExcludeSemantics(

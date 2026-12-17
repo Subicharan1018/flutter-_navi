@@ -1,8 +1,10 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart' show HSLColor;
 
+import '../../../core/album_palette.dart';
 import '../../../widgets/art/generated_cover.dart' show fnv1a;
 import 'playlist_mood.dart';
 
@@ -66,6 +68,22 @@ class MoodPalette {
       if (parts.length > 2) parts[2].tone.light,
     ];
     return _finish(colors, parts);
+  }
+
+  /// The page colours for a playlist shown with this cover, in the roles the
+  /// rest of the app tints with: a deep ground in the lead colour and an
+  /// accent from the cover's light tone, lifted until it reads on the ground.
+  AlbumPalette get albumPalette {
+    final lead = colors.first;
+    final light = colors.length > 1 ? colors[1] : lead;
+    final h = HSLColor.fromColor(lead);
+    final deep = h.withLightness(math.min(h.lightness, .1)).toColor();
+    var vibrant = HSLColor.fromColor(light);
+    for (var i = 0; i < 12 && _contrast(vibrant.toColor(), deep) < 4.5; i++) {
+      vibrant = vibrant.withLightness(math.min(1, vibrant.lightness + .06));
+    }
+    final accent = _contrast(vibrant.toColor(), deep) >= 4.5 ? vibrant.toColor() : const Color(0xFFFFFFFF);
+    return AlbumPalette(deep: deep, base: lead, vibrant: accent, glow: light);
   }
 
   static MoodPalette _neutral(String seed) {
