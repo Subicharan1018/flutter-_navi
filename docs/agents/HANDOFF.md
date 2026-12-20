@@ -18,6 +18,20 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2026-12-16 · Claude · claude/own-playlists (on main 83053a0, not pushed)
+- Did, your playlists only, `[skip release]`: Navidrome sends an admin every user's
+  playlists. Home's "Your Playlists" shelf now lists only the signed-in user's own
+  (`splitByOwner`, names compare without case; no owner reported counts as yours), on
+  every platform. Downloaded › Playlists lists yours first and others under "Shared with
+  you". Library, the desktop rail and the offline Playlists page already split this way.
+  Pins are untouched: the user said a pinned playlist stays, whoever made it.
+- Verified on Linux: `flutter analyze --no-pub` 7 infos (same as main);
+  `flutter test --no-pub --exclude-tags golden` 2662 passed, 1 skipped, 0 failed;
+  `flutter test --no-pub --tags golden` 29 failed, the same 29 as main.
+- Note: widget tests with a password in settings reach the real shuffle server
+  (lib/core/endpoints.dart default). New tests here use no password; older tests not checked.
+- Not verified: CI, a real admin account.
+
 ### 2026-12-16 · Claude · claude/screen-hierarchy (on claude/offline-downloads 708428b, not pushed)
 - Did, what you came for first (audit in project files: navivibe/screen-hierarchy-audit.md),
   `[skip release]`:

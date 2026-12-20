@@ -30,6 +30,7 @@ import '../features/weekly_mix/ui/weekly_mix_section.dart';
 import '../features/trending/ui/trending_section.dart';
 import '../models/album.dart';
 import '../models/playlist.dart';
+import '../models/playlist_access.dart' show splitByOwner;
 import '../models/song.dart';
 import '../player/artwork.dart' show coverPaletteProvider;
 import '../providers/library_provider.dart';
@@ -494,7 +495,11 @@ class _YourPlaylists extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final playlists = ref.watch(playlistsProvider).asData?.value ?? const <Playlist>[];
+    // Only your own: an admin is sent everyone's playlists, and other people's
+    // live under "Shared with you" in the Library.
+    final me = ref.watch(settingsProvider.select((s) => s.username));
+    final all = ref.watch(playlistsProvider).asData?.value ?? const <Playlist>[];
+    final playlists = splitByOwner(all, me).mine;
     return MediaShelf(
       title: 'Your Playlists',
       cardSize: ArtSize.of(context).tile,
