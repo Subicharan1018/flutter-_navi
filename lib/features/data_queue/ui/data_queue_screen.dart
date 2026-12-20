@@ -2,7 +2,9 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/physical_instruments.dart';
 import '../../../core/theme.dart';
+import '../../../widgets/instruments/optical_sieve_field.dart';
 import '../../../widgets/art/navi_icons.dart';
 import '../../../widgets/ui/grouped_list.dart';
 import '../../../widgets/ui/desktop_columns.dart';
@@ -267,6 +269,11 @@ class _ResultCard extends StatelessWidget {
           ? '${r.onSpotifyWithoutFeatures} songs are on Spotify but came without audio features.'
           : null,
       children: [
+        if (physicalInstruments && r.matched + r.notFound > 0)
+          Padding(
+            padding: const EdgeInsets.all(Space.md),
+            child: MatchSieve(matched: r.matched, total: r.matched + r.notFound, found: 'matched on Spotify', label: 'Batch match'),
+          ),
         GroupedRow(title: 'Matched on Spotify', value: groupThousands(r.matched), showChevron: false),
         GroupedRow(title: 'Not found on Spotify', value: groupThousands(r.notFound), showChevron: false),
         GroupedRow(title: 'Spotify features stored', value: groupThousands(r.featuresStored), showChevron: false),

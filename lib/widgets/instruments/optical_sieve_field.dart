@@ -20,6 +20,10 @@ class OpticalSieveField extends StatefulWidget {
   /// The reading in words for a screen reader; the host shows the count.
   final String? summary;
 
+  /// What a screen reader calls the sieve: "Rule match" for smart playlist
+  /// rules, or the batch it sums up.
+  final String label;
+
   const OpticalSieveField({
     super.key,
     required this.gateCount,
@@ -27,6 +31,7 @@ class OpticalSieveField extends StatefulWidget {
     required this.matchRatio,
     this.height = 104,
     this.summary,
+    this.label = 'Rule match',
   });
 
   @override
@@ -100,7 +105,7 @@ class _OpticalSieveFieldState extends State<OpticalSieveField> with SingleTicker
     if (!physicalInstruments) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
     return instrumentSemantics(
-      label: 'Rule match',
+      label: widget.label,
       value: widget.summary ??
           '${widget.gateCount} ${widget.gateCount == 1 ? 'rule' : 'rules'}, ${widget.isOrGroup ? 'any can match' : 'all must match'}, ${(widget.matchRatio * 100).round()} percent of songs',
       child: GestureDetector(
@@ -187,4 +192,57 @@ class _SievePainter extends CustomPainter {
       old.isOrGroup != isOrGroup ||
       old.matchRatio != matchRatio ||
       old.ink != ink;
+}
+
+/// "120 of 400 songs found in your library", with thousands grouped.
+String matchSieveSummary({required int matched, required int total, required String found}) =>
+    '${_group(matched)} of ${_group(total)} ${total == 1 ? 'song' : 'songs'} $found';
+
+String _group(int n) {
+  final s = n.abs().toString();
+  final b = StringBuffer(n < 0 ? '-' : '');
+  for (var i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 == 0) b.write(',');
+    b.write(s[i]);
+  }
+  return b.toString();
+}
+
+/// One-gate sieve for an import or upload batch: [matched] of [total] songs
+/// pass, the rest fall away. Real counts only: hidden when [total] is 0 or
+/// less, and on a low-memory device. The host keeps the counts as text, so
+/// this adds the picture and its reading for a screen reader.
+class MatchSieve extends StatelessWidget {
+  final int matched;
+  final int total;
+
+  /// Finishes the reading: "found in your library", "matched on Spotify".
+  final String found;
+  final String label;
+  final double height;
+
+  const MatchSieve({
+    super.key,
+    required this.matched,
+    required this.total,
+    required this.found,
+    required this.label,
+    this.height = 72,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (!physicalInstruments || total <= 0) return const SizedBox.shrink();
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(Radii.cover),
+      child: OpticalSieveField(
+        gateCount: 1,
+        isOrGroup: false,
+        matchRatio: (matched / total).clamp(0.0, 1.0),
+        height: height,
+        label: label,
+        summary: matchSieveSummary(matched: matched, total: total, found: found),
+      ),
+    );
+  }
 }

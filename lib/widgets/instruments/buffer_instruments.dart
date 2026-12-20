@@ -18,12 +18,22 @@ class NocturnalHorizonArc extends StatefulWidget {
   final int queuedCount;
   final double size;
 
+  /// What a screen reader calls the dial. Overnight fetch by default; quiet
+  /// hours pass their own.
+  final String label;
+
+  /// The reading in words. Null reads the overnight window and the tracks
+  /// waiting.
+  final String? value;
+
   const NocturnalHorizonArc({
     super.key,
     required this.nightFrom,
     required this.nightTo,
     required this.queuedCount,
     this.size = 112,
+    this.label = 'Overnight fetch',
+    this.value,
   });
 
   @override
@@ -61,9 +71,10 @@ class _NocturnalHorizonArcState extends State<NocturnalHorizonArc> with SingleTi
     if (!physicalInstruments) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
     return instrumentSemantics(
-      label: 'Overnight fetch',
-      value: 'Between ${_hour(widget.nightFrom)} and ${_hour(widget.nightTo)}, '
-          '${widget.queuedCount} ${widget.queuedCount == 1 ? 'track' : 'tracks'} waiting',
+      label: widget.label,
+      value: widget.value ??
+          'Between ${_hour(widget.nightFrom)} and ${_hour(widget.nightTo)}, '
+              '${widget.queuedCount} ${widget.queuedCount == 1 ? 'track' : 'tracks'} waiting',
       child: RepaintBoundary(
         child: SizedBox.square(
           dimension: widget.size,

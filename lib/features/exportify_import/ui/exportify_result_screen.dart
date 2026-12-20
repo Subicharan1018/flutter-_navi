@@ -1,7 +1,9 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/physical_instruments.dart';
 import '../../../core/theme.dart';
+import '../../../widgets/instruments/optical_sieve_field.dart';
 import '../../../widgets/app_scaffold.dart' show navigateInApp;
 import '../../../widgets/art/navi_icons.dart';
 import '../../../widgets/ui/action_sheet.dart' show confirmDestructive, showToast;
@@ -82,6 +84,10 @@ class _ExportifyResultScreenState extends ConsumerState<ExportifyResultScreen> {
               children: [
                 Text('${groupThousands(imp.unique)} songs', style: t.largeTitle),
                 const SizedBox(height: Space.lg),
+                if (physicalInstruments && imp.unique > 0) ...[
+                  MatchSieve(matched: imp.inLibrary, total: imp.unique, found: 'already in your library', label: 'Songs found'),
+                  const SizedBox(height: Space.md),
+                ],
                 _Figure(groupThousands(imp.inLibrary), 'already in your library'),
                 _Figure(groupThousands(imp.onWishlist), 'on your wishlist'),
                 if (imp.onWishlist > 0) _Figure('about ${formatGb(imp.wishlistGb)}', 'to fetch'),

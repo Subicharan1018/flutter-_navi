@@ -248,3 +248,18 @@ Newest entries go at the top. Keep each entry short and factual.
   v2.0.0+272 (commit `07eb834`).
 - Open: the website on the server still runs build 210. Deploy with `deploy-web.sh`
   (see `docs/reference/pushing-and-deploying.md`).
+
+### 2026-12-20 · Claude · claude/project-thread-28zct9
+- Did: wired the five physical instruments that were missing on an Android phone.
+  Jam phone room uses `SyncLine` (Vernier ring for a guest in a playing room); Stats
+  gets a `StrataDayPicker` over the period window and History's strata becomes the same
+  picker (picked day and plays written as text, arrows/D-pad step it); `MatchSieve`
+  (one-gate `OpticalSieveField`) on the Spotify, history and Exportify import results and
+  the Data Queue batch result; `QuietHoursArc` (`NocturnalHorizonArc` with its own label)
+  under Settings > Social > Quiet Hours; Trending's ridge gets a cursor that follows the
+  picked rank (`ChartMovementRidge`). All hide without real data and on low-RAM devices.
+- Verified: `flutter analyze --no-pub lib test` clean; `flutter test --no-pub --exclude-tags golden`
+  2749 passed, 1 skipped, 0 failed (Linux). New tests: `test/features/round3/`.
+- Open: re-record on Windows the goldens whose screens changed: `jam/room_guest.png`,
+  `data_queue/data_queue_phone.png`, `data_queue/data_queue_ready_phone.png`,
+  `spotify_import` finished. Not verified on a real phone.

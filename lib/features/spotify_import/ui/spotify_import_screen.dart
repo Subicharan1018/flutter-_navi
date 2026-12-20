@@ -1,7 +1,9 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/physical_instruments.dart';
 import '../../../core/theme.dart';
+import '../../../widgets/instruments/optical_sieve_field.dart';
 import '../../../widgets/app_scaffold.dart' show navigateInApp;
 import '../../../widgets/art/navi_icons.dart';
 import '../../../widgets/ui/action_sheet.dart' show confirmDestructive, showToast;
@@ -282,11 +284,18 @@ class _Result extends StatelessWidget {
       if (job.unclear > 0) '${groupThousands(job.unclear)} cut-short plays with no clear reason were left out',
       if (job.rejectedTotal > 0) '${groupThousands(job.rejectedTotal)} unusable rows were refused',
     ];
+    final songs = job.songsMatched + job.songsUnmatched;
     return Padding(
       padding: const EdgeInsets.only(top: Space.md, bottom: Space.lg),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [for (final l in lines) Text(l, style: t.footnote)],
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (physicalInstruments && songs > 0) ...[
+            MatchSieve(matched: job.songsMatched, total: songs, found: 'found in your library', label: 'Songs found'),
+            const SizedBox(height: Space.sm),
+          ],
+          for (final l in lines) Text(l, style: t.footnote),
+        ],
       ),
     );
   }

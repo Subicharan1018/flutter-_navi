@@ -84,18 +84,17 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
           )
         else ...[
           if (physicalInstruments)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(Space.gutter, Space.sm, Space.gutter, Space.xs),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(Radii.cover),
-                child: StrataTimeline(
-                  // The last 24 days with plays, oldest on the left.
-                  dayCounts: [for (final d in days.take(24).toList().reversed) d.entries.length],
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(Space.gutter, Space.sm, Space.gutter, Space.xs),
+                // The last 24 days with plays, oldest on the left; pick one
+                // to read its date and plays.
+                child: StrataDayPicker(
+                  days: [for (final d in days.take(24).toList().reversed) d.label],
+                  counts: [for (final d in days.take(24).toList().reversed) d.entries.length],
                 ),
               ),
             ),
-          ),
           for (final day in days) ...[
             SliverToBoxAdapter(child: _DayHeader(label: day.label)),
             for (final part in splitByPart(day))

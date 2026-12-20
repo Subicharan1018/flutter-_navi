@@ -1,9 +1,13 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/physical_instruments.dart';
+import '../../../core/theme.dart';
+
 import '../../../services/app_notifier.dart' show AppNotifier;
 import '../../../widgets/desktop_dialogs.dart' show showPlatformSheet;
 import '../../../widgets/ui/action_sheet.dart';
+import '../../../widgets/instruments/buffer_instruments.dart';
 import '../../../widgets/ui/grouped_list.dart';
 import '../data/social_api.dart';
 import '../logic/people_providers.dart';
@@ -99,6 +103,8 @@ class SocialSettingsSection extends ConsumerWidget {
               ),
             ),
           ),
+        if (loaded && s.enabled && alerts.enabled && physicalInstruments && alerts.quietFromMin != null && alerts.quietToMin != null)
+          QuietHoursArc(fromMin: alerts.quietFromMin!, toMin: alerts.quietToMin!),
         if (loaded && s.enabled && alerts.enabled && alerts.muted.isNotEmpty)
           GroupedRow(
             title: 'Muted Friends',
@@ -106,6 +112,52 @@ class SocialSettingsSection extends ConsumerWidget {
             showChevron: false,
           ),
       ],
+    );
+  }
+}
+
+/// "Alerts stay quiet from 10 pm to 7 am." for a quiet-hours window given in
+/// minutes after midnight.
+String quietHoursSentence(int fromMin, int toMin) => 'Alerts stay quiet from ${_clock(fromMin)} to ${_clock(toMin)}.';
+
+String _clock(int minutes) {
+  final h = (minutes ~/ 60) % 24;
+  final m = minutes % 60;
+  if (h == 0 && m == 0) return 'midnight';
+  final twelve = h % 12 == 0 ? 12 : h % 12;
+  final mm = m == 0 ? '' : ':${m.toString().padLeft(2, '0')}';
+  return '$twelve$mm ${h < 12 ? 'am' : 'pm'}';
+}
+
+/// Settings > Social, under Quiet Hours: the night arc with the quiet window
+/// lit, and the window in words beside it. Shown only while quiet hours are on
+/// (the row above still changes them); hidden on a low-memory device.
+class QuietHoursArc extends StatelessWidget {
+  final int fromMin;
+  final int toMin;
+  const QuietHoursArc({super.key, required this.fromMin, required this.toMin});
+
+  @override
+  Widget build(BuildContext context) {
+    if (!physicalInstruments) return const SizedBox.shrink();
+    final t = ThemeTokens.of(context);
+    final sentence = quietHoursSentence(fromMin, toMin);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.sm),
+      child: Row(
+        children: [
+          NocturnalHorizonArc(
+            nightFrom: fromMin ~/ 60,
+            nightTo: toMin ~/ 60,
+            queuedCount: 0,
+            size: 72,
+            label: 'Quiet hours',
+            value: sentence,
+          ),
+          const SizedBox(width: Space.md),
+          Expanded(child: ExcludeSemantics(child: Text(sentence, style: t.footnote))),
+        ],
+      ),
     );
   }
 }

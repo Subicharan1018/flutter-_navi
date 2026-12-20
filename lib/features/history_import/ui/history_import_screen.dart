@@ -1,7 +1,9 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/physical_instruments.dart';
 import '../../../core/theme.dart';
+import '../../../widgets/instruments/optical_sieve_field.dart';
 import '../../../widgets/app_scaffold.dart' show navigateInApp;
 import '../../../widgets/art/navi_icons.dart';
 import '../../../widgets/ui/action_sheet.dart' show confirmDestructive, showToast;
@@ -212,6 +214,16 @@ class _Progress extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(bottom: Space.sm),
               child: ImportProgressBar(value: p),
+            ),
+          if (physicalInstruments && job.songsMatched + job.songsUnmatched > 0)
+            Padding(
+              padding: const EdgeInsets.only(bottom: Space.sm),
+              child: MatchSieve(
+                matched: job.songsMatched,
+                total: job.songsMatched + job.songsUnmatched,
+                found: 'found in your library',
+                label: 'Songs found',
+              ),
             ),
           for (final l in lines) Text(l, style: t.footnote),
         ],

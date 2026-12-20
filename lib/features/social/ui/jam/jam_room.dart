@@ -266,7 +266,9 @@ class _RoomHero extends ConsumerWidget {
           ]),
         ),
         const SizedBox(height: Space.sm),
-        SyncPill(jam: jam, driftMs: driftMs),
+        // The phone room uses the same sync line as desktop, so a guest in a
+        // playing room sees the Vernier ring beside the pill.
+        SyncLine(jam: jam, driftMs: driftMs),
         const SizedBox(height: Space.xs),
         Text(jamRoleLine(jam), style: t.caption1, maxLines: 1, overflow: TextOverflow.ellipsis),
       ]),
@@ -274,9 +276,11 @@ class _RoomHero extends ConsumerWidget {
   }
 }
 
-/// The sync line. On desktop, while a guest follows a playing room and the
-/// drift is known, the Vernier ring (56 px) sits left of the pill with the
-/// drift in milliseconds after it. Everywhere else it is just the pill.
+/// The sync line, in the phone room and the desktop room pane. While a guest
+/// follows a playing room and the drift is known, the Vernier ring (56 px)
+/// sits left of the pill with the drift in milliseconds after it. For the
+/// host, a paused room, unknown drift or a low-memory device it is just the
+/// pill.
 class SyncLine extends StatelessWidget {
   final JamState jam;
   final int? driftMs;

@@ -5,9 +5,11 @@ import '../../core/theme.dart';
 import '../../features/ai_shuffle/data/models/contribution_graph_response.dart';
 import '../../features/ai_shuffle/data/models/listening_stats_response.dart';
 import '../../features/ai_shuffle/logic/shuffle_providers.dart';
+import '../../features/everyday/history_logic.dart' show dayLabel;
 import '../../features/wrapped/ui/wrapped_entry.dart';
 import '../../providers/library_provider.dart' show artistCoverUrlProvider;
 import '../../utils/platform_utils.dart';
+import '../../widgets/instruments/strata_timeline.dart';
 import '../../widgets/ui/controls.dart';
 import '../../widgets/ui/large_title_page.dart';
 import '../../widgets/ui/sliver_width_builder.dart';
@@ -143,6 +145,7 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
           ],
           data: (s) {
             final topName = s.topArtists.isEmpty ? null : s.topArtists.first['artist']?.toString();
+            final window = strataWindow(days, shown.trendDays, DateTime.now());
             // Each section eases in once, the first time it scrolls into view.
             final sections = <Widget>[
               for (final (i, w) in <Widget>[
@@ -175,6 +178,18 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
                 padding: EdgeInsets.symmetric(horizontal: g),
                 sliver: SliverToBoxAdapter(child: WrappedStatsRow(year: DateTime.now().year)),
               ),
+              // Plays by day over the period's window, as a day picker.
+              if (window.isNotEmpty)
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(g, Space.sm, g, Space.md),
+                  sliver: SliverToBoxAdapter(
+                    child: StrataDayPicker(
+                      key: ValueKey('stats-strata-${shown.name}'),
+                      days: [for (final d in window) d.$1],
+                      counts: [for (final d in window) d.$2],
+                    ),
+                  ),
+                ),
               SliverPadding(
                 padding: EdgeInsets.symmetric(horizontal: g),
                 sliver: SliverWidthBuilder(builder: (context, width) {
@@ -203,4 +218,17 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
       ],
     );
   }
+}
+
+/// The last [count] days of the contribution graph for the strata, oldest
+/// first, as (day name, plays). Days whose date can't be read are left out;
+/// empty when no day in the window has a play, so the strata hides.
+List<(String, int)> strataWindow(List<ContributionDay> days, int count, DateTime now) {
+  final dated = <(DateTime, int)>[
+    for (final d in days)
+      if (DateTime.tryParse(d.date) case final at?) (DateTime(at.year, at.month, at.day), d.count),
+  ]..sort((a, b) => a.$1.compareTo(b.$1));
+  final window = dated.length > count ? dated.sublist(dated.length - count) : dated;
+  if (!window.any((d) => d.$2 > 0)) return const [];
+  return [for (final d in window) (dayLabel(d.$1, now), d.$2)];
 }

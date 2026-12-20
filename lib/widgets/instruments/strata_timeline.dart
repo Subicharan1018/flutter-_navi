@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/theme.dart';
+import 'instrument_adjust.dart';
 import 'instrument_canvas.dart';
 
 /// Precision architectural core-ribbon & mirrored spline timeline for
@@ -182,4 +183,77 @@ class _StrataPainter extends CustomPainter {
   @override
   bool shouldRepaint(_StrataPainter old) =>
       old.selected != selected || old.ink != ink || old.counts.length != counts.length;
+}
+
+/// "Yesterday · 14 plays": one day of a strata picker in words.
+String strataDayLine(String day, int plays) => '$day · $plays ${plays == 1 ? 'play' : 'plays'}';
+
+/// A day picker on the strata, for Stats and History: tap or drag across the
+/// columns, use the arrow keys or D-pad, or step it with a screen reader. The
+/// picked day starts on the newest one and is always written under the plot
+/// as its date and its plays. [days] are the days' names ("Today", "Nov 3"),
+/// oldest first, one per entry of [counts]. Hidden with no days, no plays, or
+/// on a low-memory device: nothing is drawn that the data doesn't hold.
+class StrataDayPicker extends StatefulWidget {
+  final List<String> days;
+  final List<int> counts;
+  final double height;
+
+  const StrataDayPicker({super.key, required this.days, required this.counts, this.height = 56});
+
+  @override
+  State<StrataDayPicker> createState() => _StrataDayPickerState();
+}
+
+class _StrataDayPickerState extends State<StrataDayPicker> {
+  /// Picked day counted back from the newest (0 = newest), so the pick stays
+  /// on the same day when an older page of history loads.
+  int _back = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final n = widget.counts.length;
+    if (!physicalInstruments || n == 0 || widget.days.length != n || widget.counts.every((c) => c <= 0)) {
+      return const SizedBox.shrink();
+    }
+    final t = ThemeTokens.of(context);
+    final picked = (n - 1 - _back).clamp(0, n - 1);
+    void pick(int i) => setState(() => _back = n - 1 - i.clamp(0, n - 1));
+    final line = strataDayLine(widget.days[picked], widget.counts[picked]);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InstrumentAdjust(
+          label: 'Plays by day',
+          value: picked.toDouble(),
+          min: 0,
+          max: (n - 1).toDouble(),
+          step: 1,
+          valueText: (v) {
+            final i = v.round().clamp(0, n - 1);
+            return strataDayLine(widget.days[i], widget.counts[i]);
+          },
+          onChanged: (v) => pick(v.round()),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(Radii.cover),
+            child: StrataTimeline(
+              dayCounts: widget.counts,
+              selectedDay: picked,
+              onSelectDay: pick,
+              height: widget.height,
+            ),
+          ),
+        ),
+        const SizedBox(height: Space.xxs),
+        ExcludeSemantics(
+          child: Text(
+            line,
+            key: const ValueKey('strata-picked-day'),
+            style: t.footnote.copyWith(color: t.textPrimary, fontFeatures: const [FontFeature.tabularFigures()]),
+          ),
+        ),
+      ],
+    );
+  }
 }

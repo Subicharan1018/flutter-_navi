@@ -6,6 +6,7 @@ import '../../../core/theme.dart';
 import '../../../core/physical_instruments.dart';
 import '../../../utils/platform_utils.dart';
 import '../../../widgets/art/navi_icons.dart';
+import '../../../widgets/instruments/instrument_adjust.dart';
 import '../../../widgets/instruments/ridge_seismograph.dart';
 import '../../../widgets/ui/controls.dart';
 import '../../../widgets/ui/large_title_page.dart';
@@ -139,14 +140,7 @@ class _ChartHeader extends ConsumerWidget {
             _InstrumentDisclosure(
               label: 'Chart movement',
               summary: chartMovementSummary(chart.entries),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(Radii.cover),
-                child: RidgeSeismograph(
-                  height: 48,
-                  elevations: ridge,
-                  summary: chartMovementSummary(chart.entries),
-                ),
-              ),
+              child: ChartMovementRidge(entries: chart.entries, elevations: ridge),
             ),
           ],
           const SizedBox(height: Space.lg),
@@ -188,6 +182,71 @@ List<double>? chartMovementRidge(List<ChartEntry> entries) {
         ChartMovement.same || null => 0.5,
       },
   ];
+}
+
+/// "No. 3 · Thaniye · up 2": the picked song on the chart-movement ridge.
+String chartRidgeLine(ChartEntry e) =>
+    ['No. ${e.rank}', e.title, movementLabel(e) ?? (e.movement == ChartMovement.same ? 'no change' : 'no movement given')].join(' · ');
+
+/// The chart-movement ridge with its cursor: tap or drag along it, use the
+/// arrow keys or D-pad, or step it with a screen reader, and the vernier
+/// hairline marks that rank while its song and movement are written under
+/// the ridge. Starts on No. 1.
+class ChartMovementRidge extends StatefulWidget {
+  final List<ChartEntry> entries;
+  final List<double> elevations;
+  const ChartMovementRidge({super.key, required this.entries, required this.elevations});
+
+  @override
+  State<ChartMovementRidge> createState() => _ChartMovementRidgeState();
+}
+
+class _ChartMovementRidgeState extends State<ChartMovementRidge> {
+  int _picked = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeTokens.of(context);
+    final n = widget.elevations.length;
+    if (n == 0 || widget.entries.length != n) return const SizedBox.shrink();
+    final picked = _picked.clamp(0, n - 1);
+    void pick(int i) => setState(() => _picked = i.clamp(0, n - 1));
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InstrumentAdjust(
+          label: 'Chart movement',
+          value: picked.toDouble(),
+          min: 0,
+          max: (n - 1).toDouble(),
+          step: 1,
+          valueText: (v) => chartRidgeLine(widget.entries[v.round().clamp(0, n - 1)]),
+          onChanged: (v) => pick(v.round()),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(Radii.cover),
+            child: RidgeSeismograph(
+              height: 48,
+              elevations: widget.elevations,
+              selectedIndex: picked,
+              onSelect: pick,
+              summary: chartMovementSummary(widget.entries),
+            ),
+          ),
+        ),
+        const SizedBox(height: Space.xxs),
+        ExcludeSemantics(
+          child: Text(
+            chartRidgeLine(widget.entries[picked]),
+            key: const ValueKey('ridge-picked-song'),
+            style: t.footnote.copyWith(color: t.textPrimary),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 /// "3 up, 2 down, 1 new or back, 14 same", leaving out the kinds with none.
