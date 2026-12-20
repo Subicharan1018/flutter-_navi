@@ -511,8 +511,8 @@ class _YourPlaylists extends ConsumerWidget {
           title: p.name,
           subtitle: songCount(p.songCount),
           artUrl: _art(ref, p.coverArt),
-          // No cover of its own: a mosaic of its first songs' covers (desktop; a phone keeps its tile).
-          art: PlatformUtils.isDesktop && (p.coverArt ?? '').isEmpty ? PlaylistCover(playlist: p, size: ArtSize.of(context).tile) : null,
+          // Your picture, or the mood cover drawn from its songs.
+          art: PlaylistCover(playlist: p, size: ArtSize.of(context).tile),
           size: ArtSize.of(context).tile,
           placeholderIcon: NaviGlyph.playlist,
           onTap: () => navigateInApp(context, PlaylistDetailsScreen(playlist: p)),

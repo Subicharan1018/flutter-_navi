@@ -28,6 +28,10 @@ class ArtworkPage extends ConsumerStatefulWidget {
   /// Subsonic cover id the colour is sampled from (null → neutral ground).
   final String? paletteCoverId;
 
+  /// Colours to use as they are instead of sampling [paletteCoverId] (a
+  /// generated cover has no picture to sample).
+  final AlbumPalette? palette;
+
   /// The artwork itself, drawn at whatever square size the layout asks for.
   final Widget Function(double size) art;
 
@@ -51,6 +55,7 @@ class ArtworkPage extends ConsumerStatefulWidget {
   const ArtworkPage({
     super.key,
     required this.paletteCoverId,
+    this.palette,
     required this.art,
     required this.title,
     this.subtitle,
@@ -93,6 +98,7 @@ class _ArtworkPageState extends ConsumerState<ArtworkPage> {
     // page's own cover colours the window only while nothing plays.
     final window = desktop ? ref.watch(windowPaletteProvider) : null;
     final palette = window ??
+        widget.palette ??
         (widget.paletteCoverId == null || widget.paletteCoverId!.isEmpty
         ? AlbumPalette.fallback
         : ref

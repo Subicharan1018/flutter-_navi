@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:http/http.dart' as http;
 
 class PlaylistImageException implements Exception {
@@ -15,6 +17,53 @@ class PlaylistImageApi {
   final http.Client _client;
 
   PlaylistImageApi({required this.base, required this.jwt, http.Client? client}) : _client = client ?? http.Client();
+
+  /// Whether the playlist has a picture of its own on the server: one someone
+  /// uploaded (`uploadedImage`, Navidrome 0.61+) or one set in its playlist
+  /// file (`externalImageUrl`). The Subsonic API can't say: it gives the same
+  /// cover id for an upload and for Navidrome's automatic collage.
+  ///
+  /// null when the answer is unknown (no connection, refused, not Navidrome).
+  /// A server older than 0.61 has neither field, so it answers false.
+  Future<bool?> hasOwnImage(String playlistId) async {
+    try {
+      final res = await _client.get(
+        Uri.parse('$base/api/playlist/${Uri.encodeComponent(playlistId)}'),
+        headers: {'X-ND-Authorization': 'Bearer ${await jwt()}'},
+      ).timeout(const Duration(seconds: 20));
+      if (res.statusCode != 200) return null;
+      final body = jsonDecode(res.body);
+      if (body is! Map) return null;
+      return _hasPicture(body);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// [hasOwnImage] for every playlist the account can see, in one call:
+  /// playlist id → has a picture of its own. null when unknown.
+  Future<Map<String, bool>?> ownImages() async {
+    try {
+      final res = await _client.get(
+        Uri.parse('$base/api/playlist'),
+        headers: {'X-ND-Authorization': 'Bearer ${await jwt()}'},
+      ).timeout(const Duration(seconds: 20));
+      if (res.statusCode != 200) return null;
+      final body = jsonDecode(res.body);
+      if (body is! List) return null;
+      return {
+        for (final p in body)
+          if (p is Map && p['id'] != null) p['id'].toString(): _hasPicture(p),
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static bool _hasPicture(Map p) {
+    bool set(Object? v) => v is String && v.trim().isNotEmpty;
+    return set(p['uploadedImage']) || set(p['externalImageUrl']);
+  }
 
   Uri _url(String id) => Uri.parse('$base/api/playlist/${Uri.encodeComponent(id)}/image');
 

@@ -15,6 +15,7 @@ import '../../../widgets/cover_art.dart';
 import '../../../widgets/song_tile.dart';
 import '../../../widgets/ui/large_title_page.dart';
 import '../../../widgets/ui/media.dart';
+import '../../../widgets/ui/playlist_cover.dart';
 import '../../../widgets/ui/states.dart';
 import '../../../widgets/ui/swipe_actions.dart';
 import '../../smart_playlists/ui/smart_widgets.dart' show GlyphTile;
@@ -89,7 +90,6 @@ class DownloadedPlaylistsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final list = ref.watch(downloadedLibraryProvider).asData?.value.playlists;
-    final svc = ref.read(subsonicServiceProvider);
     final me = ref.watch(settingsProvider.select((s) => s.username));
     final mine = [for (final e in list ?? const <PlaylistDownloads>[]) if (e.playlist.isOwnedBy(me)) e];
     final shared = [for (final e in list ?? const <PlaylistDownloads>[]) if (!e.playlist.isOwnedBy(me)) e];
@@ -117,12 +117,11 @@ class DownloadedPlaylistsPage extends ConsumerWidget {
                 itemBuilder: (context, i) {
                   final e = part[i];
                   final p = e.playlist;
-                  final art = (p.coverArt ?? '').isEmpty ? null : svc.getCoverArtUrl(p.coverArt);
                   return CollectionRow(
                     key: ValueKey('dl-playlist-${p.id}'),
                     title: p.name,
                     subtitle: e.downloaded == e.total ? _count(e.total, 'song', 'songs') : '${e.downloaded} of ${e.total} songs downloaded',
-                    leading: CoverArt(url: art, size: 56, radius: Radii.cover, placeholderIcon: NaviGlyph.playlist),
+                    leading: PlaylistCover(playlist: p, size: 56),
                     onTap: () => navigateInApp(context, PlaylistDetailsScreen(playlist: p)),
                   );
                 },
