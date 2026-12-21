@@ -169,7 +169,9 @@ class _ScopePainter extends CustomPainter {
     final w = size.width - pad * 2;
     final h = size.height - pad * 2;
     final top = _top;
-    double x(int i) => pad + (checks < 2 ? w : w * i / (checks - 1));
+    // One check is one reading: a dot in the middle of the screen with its
+    // level drawn across, until a second check gives a line.
+    double x(int i) => pad + (checks < 2 ? w / 2 : w * i / (checks - 1));
     double y(int ms) => pad + h - (ms / top).clamp(0.0, 1.0) * h;
 
     // The scope's own face: a screen with a square graticule (ten time
@@ -246,6 +248,11 @@ class _ScopePainter extends CustomPainter {
         }
         final at = offset + j == cursor;
         canvas.drawCircle(p, at ? 3.2 : 1.6, dot);
+        if (checks == 1) {
+          canvas.drawLine(Offset(pad, p.dy), Offset(pad + w, p.dy), Paint()
+            ..strokeWidth = 1
+            ..color = ink.withValues(alpha: alpha * 0.35));
+        }
       }
       canvas.drawPath(path, stroke);
     }

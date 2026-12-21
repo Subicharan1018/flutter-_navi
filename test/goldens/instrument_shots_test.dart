@@ -47,6 +47,9 @@ import 'package:navivibe/screens/stats/stats_screen.dart';
 import 'package:navivibe/services/subsonic_service.dart';
 import 'package:navivibe/utils/format.dart';
 import 'package:navivibe/utils/platform_utils.dart';
+import 'package:navivibe/widgets/instruments/isobar_wind_field.dart';
+import 'package:navivibe/widgets/instruments/optical_sieve_field.dart';
+import 'package:navivibe/widgets/instruments/phase_bridge_ribbon.dart';
 import 'package:navivibe/widgets/ui/large_title_page.dart';
 
 import 'golden_fonts.dart';
@@ -257,5 +260,33 @@ void main() {
       ],
     );
     await _save(tester, 'queue');
+  });
+
+  testWidgets('instrument marks side by side', skip: skip != null, (tester) async {
+    await _pump(
+      tester,
+      Scaffold(
+        body: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Text('Flow'),
+            const SizedBox(height: 8),
+            const IsobarWindField(familiarShare: .5, freshShare: .5, exploreShare: 0, height: 84),
+            const SizedBox(height: 24),
+            const Text('Crossfade 3 s'),
+            PhaseBridgeRibbon.crossfade(seconds: 3, height: 48, onChanged: (_) {}),
+            const SizedBox(height: 16),
+            const Text('Crossfade off'),
+            PhaseBridgeRibbon.crossfade(seconds: 0, height: 48, onChanged: (_) {}),
+            const SizedBox(height: 24),
+            const Text('Import match'),
+            const SizedBox(height: 8),
+            const MatchSieve(matched: 337, total: 347, found: 'already in your library', label: 'Songs found', height: 40),
+          ]),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 2));
+    await _save(tester, 'instrument_marks');
   });
 }

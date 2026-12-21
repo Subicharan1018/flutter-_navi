@@ -338,7 +338,7 @@ class _PhaseRibbonPainter extends CustomPainter {
   /// splice: the two meet at one seam, gapless.
   void _paintCrossfade(Canvas canvas, Size size, int sec) {
     final cy = size.height * 0.5;
-    final half = size.height * 0.30;
+    final half = size.height * 0.24;
     final overlapFrac = (sec / 12.0).clamp(0.0, 0.85);
     final mid = size.width * 0.5;
     final halfOverlap = size.width * overlapFrac * 0.45;
@@ -381,7 +381,7 @@ class _PhaseRibbonPainter extends CustomPainter {
 
     final aEnd = sec <= 0 ? mid : zoneRight;
     final bStart = sec <= 0 ? mid : zoneLeft;
-    _fillPaint.color = ink.withValues(alpha: 0.82);
+    _fillPaint.color = ink.withValues(alpha: 0.55);
     canvas.drawPath(band(out, 0, aEnd), _fillPaint);
     final incoming = band(inn, bStart, size.width);
     _fillPaint.color = ink.withValues(alpha: 0.10);

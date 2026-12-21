@@ -331,6 +331,10 @@ void main() {
     });
 
     testWidgets('page: whole chart, library count and Play', (tester) async {
+      // Tall enough for the chart-movement ridge (open on a phone) and all rows.
+      tester.view.physicalSize = const Size(800, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(host(const TrendingScreen(), () async => TrendingCharts.fromJson(_payload())));
       await tester.pumpAndSettle();
       expect(find.text('2 of 5 in your library'), findsOneWidget);

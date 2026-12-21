@@ -211,10 +211,10 @@ class _IsobarPainter extends CustomPainter {
       final y = py[i] * size.height;
       _streaks[i * 4] = x;
       _streaks[i * 4 + 1] = y;
-      _streaks[i * 4 + 2] = x - vx[i] * 60;
-      _streaks[i * 4 + 3] = y - vy[i] * 60;
+      _streaks[i * 4 + 2] = x - vx[i] * 20;
+      _streaks[i * 4 + 3] = y - vy[i] * 20;
     }
-    _streakPaint.color = ink.withValues(alpha: 0.7 * dim);
+    _streakPaint.color = ink.withValues(alpha: 0.55 * dim);
     canvas.drawRawPoints(ui.PointMode.lines, _streaks, _streakPaint);
   }
 
