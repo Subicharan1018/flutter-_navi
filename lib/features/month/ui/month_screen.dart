@@ -30,7 +30,6 @@ class MonthScreen extends ConsumerWidget {
     final stats = async.asData?.value;
     return LargeTitlePage(
       title: 'Your Month',
-      clearPlayer: false,
       onRefresh: () => ref.refresh(monthStatsProvider(picked).future),
       header: stats == null || stats.months.length < 2
           ? null

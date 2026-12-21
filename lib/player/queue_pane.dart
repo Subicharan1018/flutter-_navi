@@ -479,7 +479,8 @@ class _ModePills extends ConsumerWidget {
           _landing(
             3,
             _Pill(
-              glyph: NaviGlyph.smartShuffle,
+              // Its own glyph: an action (fresh picks), not the shuffle mode.
+              glyph: NaviGlyph.reshuffle,
               label: 'Smart Reshuffle',
               active: false,
               toggle: false,
@@ -1014,25 +1015,27 @@ class _SectionHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 18, 8, 10),
+      // The title takes the room it needs; the count sits under it, so the
+      // actions beside it (Save, Recent, Clear) never cut it short.
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.baseline,
-        textBaseline: TextBaseline.alphabetic,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Flexible(
-            child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: naviText(19, FontWeight.w700, style.textPrimary)),
-          ),
-          if (subtitle != null) ...[
-            const SizedBox(width: 8),
-            Flexible(
-              child: Text(
-                subtitle!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: naviText(13, FontWeight.w500, style.textMuted),
-              ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(title, maxLines: 1, softWrap: false, overflow: TextOverflow.fade, style: naviText(19, FontWeight.w700, style.textPrimary)),
+                if (subtitle != null)
+                  Text(
+                    subtitle!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: naviText(13, FontWeight.w500, style.textMuted),
+                  ),
+              ],
             ),
-          ],
-          const Spacer(),
+          ),
           ?trailing,
         ],
       ),

@@ -312,7 +312,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final autoplay = ref.watch(playerProvider.select((p) => p.autoplayMode));
     final crossfadeRow = GroupedRow(
       title: 'Crossfade',
-      icon: NaviGlyph.aiShuffle,
+      icon: NaviGlyph.blend,
       value: crossfadeLabel(s.crossfadeSeconds),
       onTap: () async {
         final v = await showChoiceSheet<int>(
@@ -491,7 +491,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             children: [
               GroupedSwitchRow(
                 title: 'Convert While Streaming',
-                icon: NaviGlyph.aiShuffle,
+                icon: NaviGlyph.swap,
                 value: _transcoding,
                 onChanged: (v) {
                   setState(() => _transcoding = v);
@@ -527,7 +527,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 GroupedSwitchRow(
                   title: 'Switch Automatically',
                   subtitle: 'Uses the Wi-Fi or cellular quality to match your connection.',
-                  icon: NaviGlyph.swap,
+                  icon: NaviGlyph.signal,
                   value: _smartSwitch,
                   onChanged: (v) {
                     setState(() => _smartSwitch = v);
@@ -543,7 +543,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               GroupedSwitchRow(
                 title: 'Autoplay',
                 subtitle: 'Keeps the music going with similar songs when the queue ends.',
-                icon: NaviGlyph.aiShuffle,
+                icon: NaviGlyph.infinite,
                 value: autoplay,
                 onChanged: (_) => ref.read(playerProvider.notifier).toggleAutoplay(),
               ),
@@ -813,10 +813,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             )
           : null,
       slivers: [
-        SliverList.list(children: [
-          const SizedBox(height: Space.sm),
-          ...?groups[folder],
-        ]),
+        SliverToBoxAdapter(
+          child: SectionHeaderScope(
+            pageTitle: folder.title,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SizedBox(height: Space.sm),
+                ...?groups[folder],
+              ],
+            ),
+          ),
+        ),
       ],
     );
   }

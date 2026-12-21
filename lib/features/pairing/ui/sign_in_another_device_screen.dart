@@ -140,7 +140,6 @@ class _SignInAnotherDeviceScreenState extends ConsumerState<SignInAnotherDeviceS
     final canScan = PlatformUtils.isAndroid || PlatformUtils.isIOS;
     return LargeTitlePage(
       title: 'Sign in another device',
-      clearPlayer: false,
       slivers: [
         SliverList.list(children: [
           const SizedBox(height: Space.sm),

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:math' show pi, cos, sin;
 
 import 'package:flutter/material.dart';
@@ -128,6 +129,10 @@ enum NaviGlyph {
 
   /// A row of ticks with one standing taller: Weekly Exploration, a week of picks and the one in hand.
   explore,
+
+  /// A turning arrow with the Smart Shuffle spark: Smart Reshuffle, an action
+  /// that asks for fresh picks (not the shuffle mode itself).
+  reshuffle,
 }
 
 class NaviIcon extends StatelessWidget {
@@ -672,6 +677,33 @@ class NaviGlyphPainter extends CustomPainter {
         if (glyph == NaviGlyph.starOff) {
           canvas.drawLine(const Offset(4.5, 4.5), const Offset(19.5, 19.5), stroke);
         }
+      case NaviGlyph.reshuffle:
+        // Three-quarter turn, open at the upper right, arrowhead at its end.
+        const c = Offset(10.5, 13.5);
+        const r = 6.6;
+        canvas.drawArc(Rect.fromCircle(center: c, radius: r), -0.35, -4.9, false, stroke);
+        final endAngle = -0.35 - 4.9;
+        final tip = c + Offset(math.cos(endAngle), math.sin(endAngle)) * r;
+        canvas.drawPath(
+          Path()
+            ..moveTo(tip.dx - 3.1, tip.dy - 0.6)
+            ..lineTo(tip.dx, tip.dy)
+            ..lineTo(tip.dx + 0.4, tip.dy - 3.1),
+          stroke,
+        );
+        const sx = 18.6;
+        const sy = 5.2;
+        const sr = 3.9;
+        const pinch = 0.85;
+        final spark = Path()
+          ..moveTo(sx, sy - sr)
+          ..quadraticBezierTo(sx + pinch, sy - pinch, sx + sr, sy)
+          ..quadraticBezierTo(sx + pinch, sy + pinch, sx, sy + sr)
+          ..quadraticBezierTo(sx - pinch, sy + pinch, sx - sr, sy)
+          ..quadraticBezierTo(sx - pinch, sy - pinch, sx, sy - sr)
+          ..close();
+        canvas.drawPath(spark, fill);
+        canvas.drawPath(spark, Paint.from(stroke)..strokeWidth = 0.9);
       case NaviGlyph.close:
         canvas.drawLine(const Offset(6, 6), const Offset(18, 18), stroke);
         canvas.drawLine(const Offset(18, 6), const Offset(6, 18), stroke);

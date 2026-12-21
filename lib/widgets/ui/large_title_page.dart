@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../../core/layout/window_size.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -29,9 +31,6 @@ class LargeTitlePage extends StatelessWidget {
   final Future<void> Function()? onRefresh;
   final ScrollController? controller;
 
-  /// Set false for pages pushed above the tab bar that have no mini player.
-  final bool clearPlayer;
-
   /// Desktop: false for a page whose name the rail and top bar already say (Home).
   final bool showTitleOnDesktop;
 
@@ -53,7 +52,6 @@ class LargeTitlePage extends StatelessWidget {
     ),
     this.onRefresh,
     this.controller,
-    this.clearPlayer = true,
     this.showTitleOnDesktop = true,
     this.desktopCount,
   });
@@ -130,7 +128,10 @@ class LargeTitlePage extends StatelessWidget {
             ...slivers,
             SliverToBoxAdapter(
               child: SizedBox(
-                height: clearPlayer ? dockClearance(context) : Space.xxxl,
+                // Always clear the dock: a page pushed inside the shell has the
+                // mini player and tab bar floating over its end. Without them,
+                // dockClearance is just the safe area.
+                height: math.max(dockClearance(context), Space.xxxl),
               ),
             ),
           ],

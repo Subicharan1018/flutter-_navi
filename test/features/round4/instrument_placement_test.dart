@@ -1,0 +1,383 @@
+// Round 4: every instrument lives inside the card or row it explains, stays
+// compact on a phone and only grows on desktop. Plus the defects found in the
+// same review of the Android screenshots (Stats week, CRT on first open,
+// queue header, credits, Smart Reshuffle glyph, stacked sheets).
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:just_audio/just_audio.dart' hide PlayerState;
+import 'package:navivibe/core/theme.dart';
+import 'package:navivibe/features/ai_shuffle/data/models/contribution_graph_response.dart';
+import 'package:navivibe/features/ai_shuffle/data/models/listening_stats_response.dart';
+import 'package:navivibe/features/ai_shuffle/logic/shuffle_providers.dart';
+import 'package:navivibe/features/ai_shuffle/ui/widgets/brain_field.dart';
+import 'package:navivibe/features/ai_shuffle/ui/widgets/taste_math.dart';
+import 'package:navivibe/features/ai_shuffle/ui/widgets/taste_studio.dart';
+import 'package:navivibe/features/equalizer/data/eq_engine.dart';
+import 'package:navivibe/features/equalizer/logic/equalizer_service.dart';
+import 'package:navivibe/features/equalizer/ui/eq_curve.dart';
+import 'package:navivibe/features/equalizer/ui/equalizer_screen.dart';
+import 'package:navivibe/features/exportify_import/data/exportify_models.dart';
+import 'package:navivibe/features/exportify_import/ui/exportify_result_screen.dart';
+import 'package:navivibe/features/status/logic/status_model.dart';
+import 'package:navivibe/features/status/logic/status_providers.dart';
+import 'package:navivibe/features/status/ui/status_screen.dart';
+import 'package:navivibe/models/composer.dart';
+import 'package:navivibe/models/song.dart';
+import 'package:navivibe/player/now_playing_style.dart';
+import 'package:navivibe/player/playback_tuning_tiles.dart';
+import 'package:navivibe/player/queue_pane.dart';
+import 'package:navivibe/player/sleep_timer.dart';
+import 'package:navivibe/providers/library_provider.dart' show artistCoverUrlProvider;
+import 'package:navivibe/providers/player_provider.dart';
+import 'package:navivibe/providers/settings_provider.dart';
+import 'package:navivibe/screens/stats/stats_screen.dart';
+import 'package:navivibe/screens/stats/widgets/summary_grid.dart';
+import 'package:navivibe/services/subsonic_service.dart';
+import 'package:navivibe/utils/format.dart';
+import 'package:navivibe/utils/platform_utils.dart';
+import 'package:navivibe/widgets/art/navi_icons.dart';
+import 'package:navivibe/widgets/instruments/chladni_plate.dart';
+import 'package:navivibe/widgets/instruments/latency_oscilloscope.dart';
+import 'package:navivibe/widgets/instruments/optical_sieve_field.dart';
+import 'package:navivibe/widgets/instruments/phase_bridge_ribbon.dart';
+import 'package:navivibe/widgets/instruments/strata_timeline.dart';
+import 'package:navivibe/widgets/ui/grouped_list.dart';
+import 'package:navivibe/widgets/ui/large_title_page.dart';
+
+import '../../widgets/mini_player_fakes.dart' show FakePlayer;
+
+class _Engine extends EqEngine {
+  @override
+  Future<void> apply(List<double>? gains) async {}
+}
+
+class _Settings extends StateNotifier<SettingsState> implements SettingsNotifier {
+  _Settings() : super(const SettingsState(serverUrl: 'https://x', username: 'u', password: 'p', crossfadeSeconds: 3));
+  @override
+  dynamic noSuchMethod(Invocation i) => i.isMethod ? Future<void>.value() : null;
+}
+
+Song _song(String id, {String artist = 'Artist', String composer = ''}) =>
+    Song(id: id, title: 'Title $id', artist: artist, composer: composer, album: 'Album', coverArt: '', duration: 200, track: 1, year: 2024);
+
+class _Player extends StateNotifier<PlayerState> implements PlayerNotifier {
+  _Player(List<Song> queue)
+      : super(PlayerState(
+          queue: queue,
+          currentIndex: 0,
+          isPlaying: true,
+          shuffleMode: true,
+          autoplayMode: false,
+          repeatMode: LoopMode.off,
+          starredIds: const [],
+          history: const [],
+        ));
+  @override
+  dynamic noSuchMethod(Invocation i) => i.isMethod ? Future<void>.value() : null;
+}
+
+class _Subsonic extends Fake implements SubsonicService {
+  @override
+  String getCoverArtUrl(String? id, {int? size}) => '';
+}
+
+Widget _app(Widget child, {List<dynamic> overrides = const [], bool scroll = true}) => ProviderScope(
+      overrides: [
+        playerProvider.overrideWith((ref) => FakePlayer(true)),
+        settingsProvider.overrideWith((ref) => _Settings()),
+        ...overrides.cast(),
+      ],
+      child: MaterialApp(
+        theme: ThemeData.dark(),
+        home: ThemeTokens(
+          tokens: AppThemeTokens.fallback,
+          child: Scaffold(body: scroll ? SingleChildScrollView(child: child) : child),
+        ),
+      ),
+    );
+
+Future<void> _phone(WidgetTester tester) async {
+  PlatformUtils.debugDesktopOverride = false;
+  tester.view.physicalSize = const Size(390, 844);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+}
+
+Future<void> _desktop(WidgetTester tester) async {
+  PlatformUtils.debugDesktopOverride = true;
+  tester.view.physicalSize = const Size(1280, 1000);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+}
+
+void main() {
+  tearDown(() {
+    PlatformUtils.debugDesktopOverride = null;
+    PlatformUtils.debugTvOverride = null;
+  });
+
+  group('Crossfade ribbon', () {
+    Widget tile() => GroupedSection(children: [CrossfadeInstrumentTile(row: const GroupedRow(title: 'Crossfade', value: '3 s'))]);
+
+    testWidgets('phone: a slim ribbon inside the row, no second caption', (tester) async {
+      await _phone(tester);
+      await tester.pumpWidget(_app(tile()));
+      expect(find.byType(PhaseBridgeRibbon), findsOneWidget);
+      // One touch target tall (48), down from a 72 px block plus a caption.
+      expect(tester.getSize(find.byType(PhaseBridgeRibbon)).height, lessThanOrEqualTo(48));
+      expect(find.textContaining('Crossfade ·'), findsNothing);
+      // Still reads its value to a screen reader.
+      expect(find.bySemanticsLabel(RegExp('Crossfade')), findsWidgets);
+    });
+
+    testWidgets('desktop: keeps the full ribbon with its caption', (tester) async {
+      await _desktop(tester);
+      await tester.pumpWidget(_app(tile()));
+      expect(find.text('Crossfade · 3 seconds'), findsOneWidget);
+      expect(tester.getSize(find.byType(PhaseBridgeRibbon)).height, greaterThan(60));
+    });
+  });
+
+  group('Equalizer plate', () {
+    Future<void> pumpEq(WidgetTester tester) async {
+      final store = <String, Object?>{};
+      final eq = EqualizerService(_Engine(), read: (k) => store[k], write: (k, v) async => store[k] = v)..load();
+      await tester.pumpWidget(_app(EqualizerPanel(equalizer: eq)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    testWidgets('phone: a small plate with its reading, above the curve', (tester) async {
+      await _phone(tester);
+      await pumpEq(tester);
+      final plate = tester.getRect(find.byType(ChladniPlate));
+      final curve = tester.getRect(find.byType(EqCurve));
+      expect(plate.height, lessThanOrEqualTo(64));
+      expect(plate.bottom, lessThanOrEqualTo(curve.top));
+      expect(find.text('Equalizer off'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('Smart Shuffle brain', () {
+    TastePoint p(int i) => TastePoint(id: 'p$i', title: 'T$i', artist: 'A', score: .9 - i * .05, energy: .1 + i * .08, valence: .5, dance: .5);
+    Widget studio() => TasteStudio(
+          points: [for (var i = 0; i < 10; i++) p(i)],
+          dial: null,
+          onDial: (_) {},
+          onResetDial: () {},
+          onPlaySong: (_) {},
+        );
+
+    testWidgets('phone: the brain is compact so the energy dial shows with it', (tester) async {
+      await _phone(tester);
+      await tester.pumpWidget(_app(studio()));
+      expect(tester.getSize(find.byType(BrainField)).height, lessThanOrEqualTo(210));
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('desktop: unchanged', (tester) async {
+      await _desktop(tester);
+      await tester.pumpWidget(_app(studio()));
+      expect(tester.getSize(find.byType(BrainField)).height, 320);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('Import result', () {
+    ExportifySummary summary({int dup = 3, int skipped = 0, int noIsrc = 1}) => ExportifySummary.fromJson({
+          'id': 7, 'name': 'Kadhoollll', 'rows': 350, 'unique': 347, 'duplicates': dup, 'skipped_rows': skipped,
+          'no_isrc': noIsrc, 'maybe_owned': 0, 'playlist_id': 'pl1',
+          'states': {'owned': 337, 'wishlist': 10}, 'owned': 337, 'wishlist': 10, 'wishlist_gb': 0.7, 'free_gb': 177,
+          'plan': {'status': 'idle', 'priority': 'popularity', 'min_popularity': 0, 'per_night': 100, 'disk_floor_gb': 40.0, 'night_only': true, 'note': null},
+        });
+
+    test('notes leave out zero parts and agree in number', () {
+      expect(notes(summary()), [
+        '3 repeats were left out.',
+        '1 song had no ISRC and was matched by title and artist.',
+      ]);
+      expect(notes(summary(dup: 0, skipped: 2, noIsrc: 4)), [
+        '2 rows without a title were left out.',
+        '4 songs had no ISRC and were matched by title and artist.',
+      ]);
+      expect(notes(summary(dup: 1, skipped: 1, noIsrc: 0)), ['1 repeat and 1 row without a title were left out.']);
+    });
+
+    testWidgets('phone: the figures lead, the sieve is a thin strip under them', (tester) async {
+      await _phone(tester);
+      await tester.pumpWidget(_app(ExportifyResultScreen(initial: summary()), scroll: false));
+      await tester.pump(const Duration(milliseconds: 100));
+      final sieve = tester.getRect(find.byType(MatchSieve));
+      final lastFigure = tester.getRect(find.text('free on the server'));
+      expect(sieve.top, greaterThan(lastFigure.bottom));
+      expect(sieve.height, lessThanOrEqualTo(48));
+      final count = tester.widget<Text>(find.text('347 songs'));
+      expect(count.style!.fontSize!, lessThan(24));
+    });
+  });
+
+  group('Stats week', () {
+    final monday = DateTime(2026, 12, 21, 6);
+    List<ContributionDay> days(DateTime now) => [
+          for (var ago = 20; ago >= 1; ago--)
+            ContributionDay(date: isoDate(DateTime(now.year, now.month, now.day - ago)), count: 10),
+          ContributionDay(date: isoDate(now), count: 0),
+        ];
+
+    test('the day window is the same as the figures: Monday to today', () {
+      expect(statsWindow(days(monday), StatsPeriod.week, monday).length, 1);
+      final wednesday = DateTime(2026, 12, 23, 9);
+      final w = statsWindow(days(wednesday), StatsPeriod.week, wednesday);
+      expect(w.length, 3);
+      expect(w.first.$1, DateTime(2026, 12, 21));
+      final m = statsWindow(days(wednesday), StatsPeriod.month, wednesday);
+      expect(m.first.$1, DateTime(2026, 12, 3)); // history starts 20 days back
+      expect(m.length, 21);
+    });
+
+    test('last week is counted from the real day counts', () {
+      expect(previousPeriodPlays(days(monday), StatsPeriod.week, monday), 70);
+      expect(previousPeriodPlays(days(monday), StatsPeriod.all, monday), isNull);
+    });
+
+    testWidgets('phone: the day picker sits inside the hero card, and says last week', (tester) async {
+      await _phone(tester);
+      tester.view.physicalSize = const Size(390, 2400);
+      final now = DateTime.now();
+      await tester.pumpWidget(ProviderScope(
+        retry: (_, _) => null,
+        overrides: [
+          listeningStatsProvider.overrideWith((ref, period) async => ListeningStatsResponse.fromJson({'total_plays': 5, 'total_minutes': 15, 'streak_days': 1})),
+          contributionGraphProvider.overrideWith((ref) async => ContributionGraphResponse(days: [
+                for (var ago = 20; ago >= 0; ago--) ContributionDay(date: isoDate(DateTime(now.year, now.month, now.day - ago)), count: 5),
+              ])),
+          modelStatusProvider.overrideWith((ref) => Future.error('none')),
+          artistCoverUrlProvider.overrideWith((ref, name) async => null),
+        ],
+        child: ThemeTokens(
+          tokens: AppThemeTokens.fallback,
+          child: MaterialApp(theme: AppTheme.build(AppThemeTokens.fallback), home: const StatsScreen()),
+        ),
+      ));
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.descendant(of: find.byType(SummaryHero), matching: find.byType(StrataDayPicker)), findsOneWidget);
+      expect(find.text('Last week · 35 plays'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+  });
+
+  group('Connection & status', () {
+    testWidgets('the reply-time scope shows from the first check', (tester) async {
+      await _phone(tester);
+      tester.view.physicalSize = const Size(390, 2400);
+      ProbeResult ok(int ms) => ProbeResult(HealthLevel.ok, '$ms ms', latency: Duration(milliseconds: ms));
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          statusAppVersionProvider.overrideWith((ref) async => '2.0.0'),
+          statusClockProvider.overrideWithValue(() => DateTime.utc(2026, 1, 1, 12)),
+          statusProbesProvider.overrideWithValue({
+            StatusIds.navidrome: () async => ok(120),
+            StatusIds.shuffle: () async => ok(180),
+          }),
+        ],
+        child: MaterialApp(home: ThemeTokens(tokens: AppThemeTokens.fallback, child: const StatusScreen())),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.byType(LatencyOscilloscope), findsOneWidget);
+      expect(tester.getSize(find.byType(LatencyOscilloscope)).height, greaterThan(40));
+    });
+  });
+
+  group('Queue', () {
+    Future<void> pumpQueue(WidgetTester tester) async {
+      await _phone(tester);
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          playerProvider.overrideWith((ref) => _Player([for (var i = 0; i < 16; i++) _song('s$i')])),
+          settingsProvider.overrideWith((ref) => _Settings()),
+          subsonicServiceProvider.overrideWithValue(_Subsonic()),
+        ],
+        child: const MaterialApp(home: Scaffold(body: QueuePane(style: NowPlayingStyle.onArtwork, showCurrent: false))),
+      ));
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    testWidgets('phone: "Playing Next" is never cut short', (tester) async {
+      await pumpQueue(tester);
+      // The count no longer shares the title's line with the actions: it sits under it.
+      final title = tester.getRect(find.text('Playing Next'));
+      final count = tester.getRect(find.text('15 songs'));
+      expect(count.top, greaterThanOrEqualTo(title.bottom - 1));
+      expect(count.left, closeTo(title.left, 1));
+      // The title has the whole row up to the actions.
+      final save = tester.getRect(find.text('Save'));
+      final p = tester.renderObject<RenderParagraph>(find.text('Playing Next'));
+      expect(p.constraints.maxWidth, greaterThanOrEqualTo(save.left - title.left - 48));
+    });
+
+    testWidgets('Smart Reshuffle has its own glyph', (tester) async {
+      await pumpQueue(tester);
+      final glyphs = tester.widgetList<NaviIcon>(find.byType(NaviIcon)).map((i) => i.glyph).toList();
+      expect(glyphs, contains(NaviGlyph.reshuffle));
+    });
+  });
+
+  group('Credits', () {
+    test('a composer already in the credit is not named twice', () {
+      expect(songCreditLine(composer: 'Kevin Parker', artist: 'Tame Impala • Kevin Parker'), 'Kevin Parker · Tame Impala');
+      expect(songCreditLine(composer: 'D. Imman', artist: 'D. Imman • Shivam Mahadevan'), 'D. Imman · Shivam Mahadevan');
+      expect(songCreditLine(composer: 'Sushin Shyam', artist: 'Sushin Shyam • Gana Bala • Vinayak'), 'Sushin Shyam · Gana Bala • Vinayak');
+      // Nothing to drop: the credit stays exactly as written.
+      expect(songCreditLine(composer: 'Paul Simon', artist: 'Simon & Garfunkel'), 'Paul Simon · Simon & Garfunkel');
+      expect(songCreditLine(composer: 'Anirudh', artist: 'Dhanush'), 'Anirudh · Dhanush');
+    });
+  });
+
+  group('Sheets from the More sheet', () {
+    testWidgets('Sleep timer replaces the More sheet instead of stacking on it', (tester) async {
+      await _phone(tester);
+      await tester.pumpWidget(_app(
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showModalBottomSheet<void>(
+              context: context,
+              builder: (_) => const Column(mainAxisSize: MainAxisSize.min, children: [Text('More sheet'), SleepTimerTile()]),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sleep timer'));
+      await tester.pumpAndSettle();
+      expect(find.text('Stop playing in'), findsOneWidget);
+      expect(find.text('More sheet'), findsNothing);
+    });
+  });
+
+  group('Room for the player', () {
+    testWidgets('every large-title page ends clear of the mini player and tab bar', (tester) async {
+      await _phone(tester);
+      await tester.pumpWidget(MaterialApp(
+        home: MediaQuery(
+          // The shell reports the dock (mini player + tab bar) as bottom padding.
+          data: const MediaQueryData(size: Size(390, 844), padding: EdgeInsets.only(bottom: 140)),
+          child: ThemeTokens(
+            tokens: AppThemeTokens.fallback,
+            child: LargeTitlePage(title: 'Connection & status', slivers: [
+              SliverList.list(children: [for (var i = 0; i < 30; i++) SizedBox(height: 60, child: Text('Row $i'))]),
+            ]),
+          ),
+        ),
+      ));
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -6000));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(find.text('Row 29')).bottom, lessThanOrEqualTo(844 - 140));
+    });
+  });
+}

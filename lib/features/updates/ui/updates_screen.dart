@@ -66,7 +66,6 @@ class _UpdatesScreenState extends ConsumerState<UpdatesScreen> {
 
     return LargeTitlePage(
       title: 'Updates',
-      clearPlayer: false,
       slivers: [
         SliverToBoxAdapter(child: status),
         SliverToBoxAdapter(

@@ -8,6 +8,7 @@ import '../../features/ai_shuffle/logic/shuffle_providers.dart';
 import '../../features/everyday/history_logic.dart' show dayLabel;
 import '../../features/wrapped/ui/wrapped_entry.dart';
 import '../../providers/library_provider.dart' show artistCoverUrlProvider;
+import '../../utils/format.dart' show compactCount;
 import '../../utils/platform_utils.dart';
 import '../../widgets/instruments/strata_timeline.dart';
 import '../../widgets/ui/controls.dart';
@@ -27,9 +28,12 @@ import 'widgets/year_grid.dart';
 enum StatsPeriod {
   // The server's weekly and monthly periods are the calendar week (from
   // Monday) and month, not the last 7 and 30 days, so the page says so.
-  week('This Week', 'weekly', 7, 'this week'),
-  month('This Month', 'monthly', 30, 'this month'),
-  all('All Time', 'all', 90, 'all time');
+  week('This Week', 'weekly', 7, 'this week', 'Last week'),
+  month('This Month', 'monthly', 30, 'this month', 'Last month'),
+  all('All Time', 'all', 90, 'all time', null);
+
+  /// The period before this one, for the hero's comparison line; null for All Time.
+  final String? previousName;
 
   final String label;
 
@@ -41,7 +45,7 @@ enum StatsPeriod {
 
   /// Completes "65h listened …".
   final String phrase;
-  const StatsPeriod(this.label, this.apiValue, this.trendDays, this.phrase);
+  const StatsPeriod(this.label, this.apiValue, this.trendDays, this.phrase, this.previousName);
 }
 
 /// Listening statistics, set straight on the page like Apple's Fitness and
@@ -145,7 +149,12 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
           ],
           data: (s) {
             final topName = s.topArtists.isEmpty ? null : s.topArtists.first['artist']?.toString();
-            final window = strataWindow(days, shown.trendDays, DateTime.now());
+            final now = DateTime.now();
+            // One window for the figures, the sparkline and the day picker:
+            // the server's week starts on Monday, its month on the 1st.
+            final window = statsWindow(days, shown, now);
+            final shownDays = window.any((d) => d.$2 > 0) ? window : const <(DateTime, int)>[];
+            final before = previousPeriodPlays(days, shown, now);
             // Each section eases in once, the first time it scrolls into view.
             final sections = <Widget>[
               for (final (i, w) in <Widget>[
@@ -170,7 +179,16 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
                     history: days,
                     topArtist: topName,
                     topArtistCover: topName == null ? null : ref.watch(artistCoverUrlProvider(topName)).asData?.value,
-                    dailyPlays: [for (final d in days.skip(days.length - shown.trendDays.clamp(7, 30).clamp(0, days.length))) d.count.toDouble()],
+                    dailyPlays: [for (final d in window) d.$2.toDouble()],
+                    previousLine: before == null ? null : '${shown.previousName} · ${compactCount(before)} ${before == 1 ? 'play' : 'plays'}',
+                    // Plays by day over the same window, as a day picker inside the card.
+                    dayPicker: shownDays.isEmpty
+                        ? null
+                        : StrataDayPicker(
+                            key: ValueKey('stats-strata-${shown.name}'),
+                            days: [for (final d in shownDays) dayLabel(d.$1, now)],
+                            counts: [for (final d in shownDays) d.$2],
+                          ),
                   ),
                 ),
               ),
@@ -178,18 +196,6 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
                 padding: EdgeInsets.symmetric(horizontal: g),
                 sliver: SliverToBoxAdapter(child: WrappedStatsRow(year: DateTime.now().year)),
               ),
-              // Plays by day over the period's window, as a day picker.
-              if (window.isNotEmpty)
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(g, Space.sm, g, Space.md),
-                  sliver: SliverToBoxAdapter(
-                    child: StrataDayPicker(
-                      key: ValueKey('stats-strata-${shown.name}'),
-                      days: [for (final d in window) d.$1],
-                      counts: [for (final d in window) d.$2],
-                    ),
-                  ),
-                ),
               SliverPadding(
                 padding: EdgeInsets.symmetric(horizontal: g),
                 sliver: SliverWidthBuilder(builder: (context, width) {
@@ -231,4 +237,49 @@ List<(String, int)> strataWindow(List<ContributionDay> days, int count, DateTime
   final window = dated.length > count ? dated.sublist(dated.length - count) : dated;
   if (!window.any((d) => d.$2 > 0)) return const [];
   return [for (final d in window) (dayLabel(d.$1, now), d.$2)];
+}
+
+/// The first day of [period] as the server counts it: Monday for the week,
+/// the 1st for the month, 89 days back for All Time.
+DateTime periodStart(StatsPeriod period, DateTime now) {
+  final today = DateTime(now.year, now.month, now.day);
+  return switch (period) {
+    StatsPeriod.week => DateTime(today.year, today.month, today.day - (today.weekday - DateTime.monday)),
+    StatsPeriod.month => DateTime(today.year, today.month, 1),
+    StatsPeriod.all => DateTime(today.year, today.month, today.day - (period.trendDays - 1)),
+  };
+}
+
+List<(DateTime, int)> _dated(List<ContributionDay> days) => <(DateTime, int)>[
+      for (final d in days)
+        if (DateTime.tryParse(d.date) case final at?) (DateTime(at.year, at.month, at.day), d.count),
+    ]..sort((a, b) => a.$1.compareTo(b.$1));
+
+/// The days of [period] up to today, oldest first, as (day, plays): the same
+/// window as the period's figures, so the sparkline and the day picker never
+/// count other days than the big number above them.
+List<(DateTime, int)> statsWindow(List<ContributionDay> days, StatsPeriod period, DateTime now) {
+  final from = periodStart(period, now);
+  final today = DateTime(now.year, now.month, now.day);
+  return [
+    for (final d in _dated(days))
+      if (!d.$1.isBefore(from) && !d.$1.isAfter(today)) d,
+  ];
+}
+
+/// Plays in the whole period before this one (last week, last month), from
+/// the day history; null for All Time or with no history for those days.
+int? previousPeriodPlays(List<ContributionDay> days, StatsPeriod period, DateTime now) {
+  if (period == StatsPeriod.all) return null;
+  final end = periodStart(period, now);
+  final start = switch (period) {
+    StatsPeriod.week => DateTime(end.year, end.month, end.day - 7),
+    _ => DateTime(end.year, end.month - 1, 1),
+  };
+  final inRange = [
+    for (final d in _dated(days))
+      if (!d.$1.isBefore(start) && d.$1.isBefore(end)) d.$2,
+  ];
+  if (inRange.isEmpty) return null;
+  return inRange.fold<int>(0, (a, b) => a + b);
 }

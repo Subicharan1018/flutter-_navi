@@ -82,16 +82,18 @@ class _ExportifyResultScreenState extends ConsumerState<ExportifyResultScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('${groupThousands(imp.unique)} songs', style: t.largeTitle),
+                // The name is the page's title; the count is a quiet line under it.
+                Text('${groupThousands(imp.unique)} songs', style: t.title3.copyWith(color: t.textSecondary)),
                 const SizedBox(height: Space.lg),
-                if (physicalInstruments && imp.unique > 0) ...[
-                  MatchSieve(matched: imp.inLibrary, total: imp.unique, found: 'already in your library', label: 'Songs found'),
-                  const SizedBox(height: Space.md),
-                ],
                 _Figure(groupThousands(imp.inLibrary), 'already in your library'),
                 _Figure(groupThousands(imp.onWishlist), 'on your wishlist'),
                 if (imp.onWishlist > 0) _Figure('about ${formatGb(imp.wishlistGb)}', 'to fetch'),
                 if (free != null) _Figure(formatGb(free), 'free on the server'),
+                // The sieve draws the first figure: a thin strip under the numbers.
+                if (physicalInstruments && imp.unique > 0) ...[
+                  const SizedBox(height: Space.sm),
+                  MatchSieve(matched: imp.inLibrary, total: imp.unique, found: 'already in your library', label: 'Songs found', height: 40),
+                ],
                 const SizedBox(height: Space.md),
                 for (final line in notes(imp)) Padding(
                   padding: const EdgeInsets.only(top: Space.xs),
@@ -143,14 +145,18 @@ class _ExportifyResultScreenState extends ConsumerState<ExportifyResultScreen> {
 
 /// The footnotes under the figures: what was folded, guessed or too big.
 List<String> notes(ExportifySummary imp) {
-  final folded = imp.duplicates + imp.skippedRows;
   final free = imp.freeGb;
+  String count(int n, String one, String many) => '${groupThousands(n)} ${n == 1 ? one : many}';
+  final folded = [
+    if (imp.duplicates > 0) count(imp.duplicates, 'repeat', 'repeats'),
+    if (imp.skippedRows > 0) count(imp.skippedRows, 'row without a title', 'rows without a title'),
+  ];
   return [
-    if (folded > 0)
-      '${groupThousands(imp.duplicates)} repeats and ${groupThousands(imp.skippedRows)} rows without a title were left out.',
+    if (folded.isNotEmpty) '${folded.join(' and ')} ${folded.length == 1 && (imp.duplicates + imp.skippedRows) == 1 ? 'was' : 'were'} left out.',
     if (imp.maybeOwned > 0)
       '${groupThousands(imp.maybeOwned)} wishlist songs have a version in your library at a different length. They stay on the wishlist.',
-    if (imp.noIsrc > 0) '${groupThousands(imp.noIsrc)} had no ISRC and were matched by title and artist.',
+    if (imp.noIsrc > 0)
+      '${count(imp.noIsrc, 'song', 'songs')} had no ISRC and ${imp.noIsrc == 1 ? 'was' : 'were'} matched by title and artist.',
     if (free != null && imp.onWishlist > 0 && imp.wishlistGb > free)
       'The wishlist is bigger than the free space. Fetching starts with the most popular songs and pauses before the disk gets low.',
   ];

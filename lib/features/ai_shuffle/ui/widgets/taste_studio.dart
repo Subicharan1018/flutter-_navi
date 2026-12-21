@@ -60,11 +60,12 @@ class _TasteStudioState extends State<TasteStudio> {
           dial: widget.dial,
           selectedId: _selected,
           onSelect: (id) => setState(() => _selected = id),
-          height: desk ? 320 : 280,
+          // Phone: compact, so the energy dial shows with it on one screen.
+          height: desk ? 320 : 200,
         ),
         // Reserved height so a tap never moves the page.
         SizedBox(
-          height: 64,
+          height: desk ? 64 : 48,
           child: picked == null
               ? Center(
                   child: Text(
@@ -100,7 +101,7 @@ class _TasteStudioState extends State<TasteStudio> {
                         ],
                       ),
                       const SizedBox(height: 2),
-                      Text(picked.why.reasons.first, style: t.footnote, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center),
+                      Text(picked.why.reasons.first, style: t.footnote, maxLines: desk ? 2 : 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center),
                     ],
                   ),
                 ),

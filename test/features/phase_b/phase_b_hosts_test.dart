@@ -163,12 +163,13 @@ void main() {
       expect(find.text('Crossfade · 12 seconds'), findsOneWidget);
     });
 
-    testWidgets('phone: the ribbon joins the row too', (tester) async {
+    testWidgets('phone: a slim ribbon joins the row, which already says the value', (tester) async {
       _desktop(false);
       await phone(tester);
       await tester.pumpWidget(_app(GroupedSection(children: [CrossfadeInstrumentTile(row: row())])));
       expect(find.text('Crossfade'), findsOneWidget);
-      expect(find.text('Crossfade · Off, songs play gapless'), findsOneWidget);
+      expect(find.byType(PhaseBridgeRibbon), findsOneWidget);
+      expect(find.text('Crossfade · Off, songs play gapless'), findsNothing);
       expect(tester.takeException(), isNull);
     });
   });
@@ -223,14 +224,15 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('phone: the plate under the curve, with its value as text', (tester) async {
+    testWidgets('phone: a small plate at the end of its reading, above the curve', (tester) async {
       _desktop(false);
       await phone(tester);
       await pumpEq(tester);
       expect(find.byType(ChladniPlate), findsOneWidget);
       final plate = tester.getRect(find.byType(ChladniPlate));
       final curve = tester.getRect(find.byType(EqCurve));
-      expect(plate.top, greaterThanOrEqualTo(curve.bottom));
+      expect(plate.bottom, lessThanOrEqualTo(curve.top));
+      expect(plate.height, lessThanOrEqualTo(64));
       expect(plate.right, lessThanOrEqualTo(390));
       expect(find.text('Peak +6 dB at 1KHz'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());

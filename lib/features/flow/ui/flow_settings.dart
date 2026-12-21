@@ -76,7 +76,6 @@ class FlowLanguagesScreen extends ConsumerWidget {
 
     return LargeTitlePage(
       title: 'Languages',
-      clearPlayer: false,
       onRefresh: () => ref.refresh(flowPrefsProvider.future),
       slivers: [
         if (prefs != null && prefs.available.isNotEmpty)

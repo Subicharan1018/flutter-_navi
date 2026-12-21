@@ -56,6 +56,10 @@ class GroupedSection extends StatelessWidget {
         ),
       );
     }
+    // A header that only repeats the page's own title ("Playback" under the
+    // Playback page) is left out, as on desktop.
+    final page = SectionHeaderScope.of(context);
+    final showHeader = header != null && header!.toLowerCase() != page?.toLowerCase();
     final rows = <Widget>[];
     for (var i = 0; i < children.length; i++) {
       rows.add(children[i]);
@@ -78,7 +82,7 @@ class GroupedSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (header != null)
+          if (showHeader)
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 Space.lg,

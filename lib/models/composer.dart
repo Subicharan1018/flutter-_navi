@@ -40,6 +40,14 @@ String songCreditLine({required String composer, required String artist}) {
   final artistKeys = {for (final n in splitComposers(a)) nameKey(n)};
   // Every artist is already credited as a composer: nothing to add.
   if (artistKeys.isNotEmpty && artistKeys.every(composerKeys.contains)) return c;
+  // "Tame Impala • Kevin Parker" with Kevin Parker as composer: the artist
+  // part names only the others, so nobody is named twice. Only a list joined
+  // with "•" is taken apart; any other artist text stays exactly as written.
+  if (a.contains('•')) {
+    final parts = [for (final p in a.split('•')) if (p.trim().isNotEmpty) p.trim()];
+    final others = [for (final p in parts) if (!composerKeys.contains(nameKey(p))) p];
+    if (others.isNotEmpty && others.length < parts.length) return '$c · ${others.join(' • ')}';
+  }
   return '$c · $a';
 }
 

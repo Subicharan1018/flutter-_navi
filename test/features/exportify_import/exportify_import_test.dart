@@ -148,7 +148,7 @@ void main() {
       expect(notes(s), [
         '90 repeats and 10 rows without a title were left out.',
         '5 wishlist songs have a version in your library at a different length. They stay on the wishlist.',
-        '84 had no ISRC and were matched by title and artist.',
+        '84 songs had no ISRC and were matched by title and artist.',
         'The wishlist is bigger than the free space. Fetching starts with the most popular songs and pauses before the disk gets low.',
       ]);
       expect(notes(ExportifySummary.fromJson(_summary(wishlistGb: 20, more: {'duplicates': 0, 'skipped_rows': 0, 'no_isrc': 0, 'maybe_owned': 0}))), isEmpty);

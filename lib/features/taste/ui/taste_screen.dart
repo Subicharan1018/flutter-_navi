@@ -28,7 +28,6 @@ class TasteScreen extends ConsumerWidget {
     final list = async.asData?.value;
     return LargeTitlePage(
       title: 'Taste',
-      clearPlayer: false,
       onRefresh: () {
         ref.invalidate(rotationProvider);
         return ref.refresh(tasteExclusionsProvider.future).then((_) {});

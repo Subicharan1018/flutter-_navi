@@ -157,7 +157,6 @@ class _OnlineSearchPageState extends ConsumerState<OnlineSearchPage> {
               ),
             ),
           ],
-          clearPlayer: false,
         ),
       ),
     );

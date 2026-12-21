@@ -194,9 +194,10 @@ class EqualizerPanel extends StatelessWidget {
   }
 }
 
-/// One Chladni plate beside the band curve (under it when narrower than
-/// 560 px, as on a phone), with the curve in words under the plate. Display
-/// only: the bands stay the source of truth.
+/// One Chladni plate with the band curve. Wide (560 px and up): the full
+/// plate beside the curve. Narrower, as on a phone: a small plate at the end
+/// of a one-line reading above the curve, so the curve and Reset stay on one
+/// screen. Display only: the bands stay the source of truth.
 class _CurveWithPlate extends StatelessWidget {
   const _CurveWithPlate({required this.curve, required this.gains, required this.enabled});
   final Widget curve;
@@ -204,25 +205,38 @@ class _CurveWithPlate extends StatelessWidget {
   final bool enabled;
 
   static const double _plate = 168;
+  static const double _compactPlate = 56;
 
   @override
   Widget build(BuildContext context) {
     if (!physicalInstruments) return curve;
+    final t = ThemeTokens.of(context);
+    final peak = gains.fold<double>(0.0, (m, g) => math.max(m, g));
     return LayoutBuilder(
       builder: (context, box) {
-        final plate = ChladniPlate(
-          gains: gains,
-          enabled: enabled,
-          peakBoostDb: gains.fold<double>(0.0, (m, g) => math.max(m, g)),
-          showSummary: true,
-        );
         if (box.maxWidth < 560) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: ExcludeSemantics(
+                      child: Text(
+                        chladniSummary(gains, enabled: enabled),
+                        style: t.footnote.copyWith(color: t.textSecondary, fontFeatures: const [FontFeature.tabularFigures()]),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: Space.md),
+                  SizedBox.square(
+                    dimension: _compactPlate,
+                    child: ChladniPlate(gains: gains, enabled: enabled, peakBoostDb: peak),
+                  ),
+                ],
+              ),
+              const SizedBox(height: Space.sm),
               curve,
-              const SizedBox(height: Space.md),
-              Center(child: SizedBox(width: _plate, height: 240, child: plate)),
             ],
           );
         }
@@ -231,7 +245,11 @@ class _CurveWithPlate extends StatelessWidget {
           children: [
             Expanded(child: curve),
             const SizedBox(width: Space.lg),
-            SizedBox(width: _plate, height: 240, child: plate),
+            SizedBox(
+              width: _plate,
+              height: 240,
+              child: ChladniPlate(gains: gains, enabled: enabled, peakBoostDb: peak, showSummary: true),
+            ),
           ],
         );
       },

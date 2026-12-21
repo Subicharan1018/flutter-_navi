@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/theme.dart';
+import 'playback_tuning_tiles.dart' show replaceSheet;
 import '../core/physical_instruments.dart';
 import '../models/song.dart';
 import '../providers/player_provider.dart';
@@ -110,9 +111,9 @@ class _SleepTimerTileState extends ConsumerState<SleepTimerTile> {
       title: const Text('Sleep timer'),
       subtitle: Text(subtitle),
       trailing: NaviIcon(NaviGlyph.chevron, color: t.textMuted),
-      onTap: () => showModalBottomSheet<void>(
-        context: context,
-        builder: (_) => const _SleepTimerSheet(),
+      onTap: () => replaceSheet(
+        context,
+        (host) => showModalBottomSheet<void>(context: host, builder: (_) => const _SleepTimerSheet()),
       ),
     );
   }

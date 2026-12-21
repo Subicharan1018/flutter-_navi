@@ -47,11 +47,11 @@ class StatusScreen extends ConsumerWidget {
         ? null
         : latencies.reduce((a, b) => a >= b ? a : b);
     // Reply times measured in this run of the app; a service shows on the
-    // scope once it has been checked twice (one point is not a line).
+    // scope from its first check (one dot), and draws a line from the second.
     final history = ref.watch(latencyHistoryProvider);
     final traces = [
       for (final r in rows)
-        if ((history[r.id]?.length ?? 0) >= 2) ServiceTrace(label: r.title, samples: history[r.id]!),
+        if ((history[r.id]?.length ?? 0) >= 1) ServiceTrace(label: r.title, samples: history[r.id]!),
     ];
     final summary = checking
         ? 'Checking services…'
@@ -61,7 +61,6 @@ class StatusScreen extends ConsumerWidget {
 
     return LargeTitlePage(
       title: 'Connection & status',
-      clearPlayer: false,
       // Desktop: the page's two actions sit beside the title, so they stay in
       // view however many services are listed.
       trailing: PlatformUtils.isDesktop

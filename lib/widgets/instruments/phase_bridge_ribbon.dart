@@ -36,6 +36,10 @@ class PhaseBridgeRibbon extends StatefulWidget {
   final ValueChanged<int>? onCrossfadeChanged;
   final double height;
 
+  /// Crossfade only: leave out the "Crossfade · N seconds" caption, for a
+  /// ribbon that sits in a row which already says the value.
+  final bool compact;
+
   const PhaseBridgeRibbon({
     super.key,
     required this.seed,
@@ -47,7 +51,7 @@ class PhaseBridgeRibbon extends StatefulWidget {
     this.crossfadeSeconds,
     this.onCrossfadeChanged,
     this.height = 104,
-  });
+  }) : compact = false;
 
   const PhaseBridgeRibbon.crossfade({
     super.key,
@@ -55,6 +59,7 @@ class PhaseBridgeRibbon extends StatefulWidget {
     required ValueChanged<int> onChanged,
     this.seed = 'crossfade-chamber',
     this.height = 112,
+    this.compact = false,
   })  : durationSeconds = 12,
         startSeconds = 0,
         endSeconds = 12,
@@ -166,13 +171,15 @@ class _PhaseBridgeRibbonState extends State<PhaseBridgeRibbon> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        ExcludeSemantics(
-          child: Text(
-            'Crossfade · ${crossfadeWords(sec)}',
-            style: t.footnote.copyWith(color: t.textPrimary, fontFeatures: const [FontFeature.tabularFigures()]),
+        if (!widget.compact) ...[
+          ExcludeSemantics(
+            child: Text(
+              'Crossfade · ${crossfadeWords(sec)}',
+              style: t.footnote.copyWith(color: t.textPrimary, fontFeatures: const [FontFeature.tabularFigures()]),
+            ),
           ),
-        ),
-        const SizedBox(height: Space.xs),
+          const SizedBox(height: Space.xs),
+        ],
         LayoutBuilder(
           builder: (context, box) => InstrumentAdjust(
             label: 'Crossfade',

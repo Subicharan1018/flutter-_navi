@@ -34,6 +34,22 @@ Widget fallbackSlider(Widget slider) => !physicalInstruments || !PlatformUtils.i
         ),
       );
 
+/// Opens the next sheet in place of the sheet [context] sits in (the Now
+/// Playing ⋯ sheet), so two sheets never stack. Outside a sheet it just opens.
+void replaceSheet(BuildContext context, void Function(BuildContext host) open) {
+  final nav = Navigator.of(context);
+  final route = ModalRoute.of(context);
+  if (route is PopupRoute && route.isCurrent) {
+    nav.pop();
+    // The navigator's own context outlives the closed sheet.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (nav.mounted) open(nav.context);
+    });
+  } else {
+    open(context);
+  }
+}
+
 /// Settings › Playback "Crossfade" tile. The crossfade ribbon sits under [row]
 /// in the same tile; [row] still opens the 0–12 s list. On a low-memory device
 /// this is just [row].
@@ -45,15 +61,22 @@ class CrossfadeInstrumentTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     if (!physicalInstruments) return row;
     final seconds = ref.watch(settingsProvider.select((s) => s.crossfadeSeconds));
+    // Phone: a slim ribbon inside the row, under its title; the row's value
+    // ("3 s") already says the length, so there is no second caption.
+    // Desktop keeps the full ribbon with its caption.
+    final desk = PlatformUtils.isDesktop;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         row,
         Padding(
-          padding: const EdgeInsets.fromLTRB(Space.sm, 0, Space.sm, Space.md),
+          padding: desk
+              ? const EdgeInsets.fromLTRB(Space.sm, 0, Space.sm, Space.md)
+              : const EdgeInsets.fromLTRB(Space.lg + 44, 0, Space.lg, Space.md),
           child: PhaseBridgeRibbon.crossfade(
             seconds: seconds,
-            height: 72,
+            height: desk ? 72 : 48, // phone: one touch target tall
+            compact: !desk,
             onChanged: ref.read(settingsProvider.notifier).setCrossfadeSeconds,
           ),
         ),
@@ -78,9 +101,9 @@ class PlaybackSpeedTile extends ConsumerWidget {
       title: const Text('Playback speed'),
       subtitle: Text(speed == 1.0 ? 'Normal' : formatSpeed(speed)),
       trailing: NaviIcon(NaviGlyph.chevron, color: t.textMuted),
-      onTap: () => showModalBottomSheet<void>(
-        context: context,
-        builder: (_) => const _SpeedSheet(),
+      onTap: () => replaceSheet(
+        context,
+        (host) => showModalBottomSheet<void>(context: host, builder: (_) => const _SpeedSheet()),
       ),
     );
   }
@@ -164,11 +187,14 @@ class EqualizerTile extends ConsumerWidget {
       leading: NaviIcon(NaviGlyph.sliders, color: t.textSecondary),
       title: const Text('Equalizer'),
       trailing: NaviIcon(NaviGlyph.chevron, color: t.textMuted),
-      onTap: () => showPlatformSheet<void>(
-        context: context,
-        title: 'Equalizer',
-        maxWidth: 760,
-        builder: (_) => EqualizerPanel(equalizer: eq),
+      onTap: () => replaceSheet(
+        context,
+        (host) => showPlatformSheet<void>(
+          context: host,
+          title: 'Equalizer',
+          maxWidth: 760,
+          builder: (_) => EqualizerPanel(equalizer: eq),
+        ),
       ),
     );
   }
