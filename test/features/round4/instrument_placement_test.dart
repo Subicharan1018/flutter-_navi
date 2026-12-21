@@ -47,7 +47,9 @@ import 'package:navivibe/widgets/instruments/strata_timeline.dart';
 import 'package:navivibe/widgets/ui/grouped_list.dart';
 import 'package:navivibe/widgets/ui/large_title_page.dart';
 
-import '../../widgets/mini_player_fakes.dart' show FakePlayer;
+import 'package:navivibe/widgets/mini_player.dart';
+
+import '../../widgets/mini_player_fakes.dart' show FakePlayer, FakeSettings, FakeSubsonic;
 
 class _Engine extends EqEngine {
   @override
@@ -378,6 +380,58 @@ void main() {
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -6000));
       await tester.pumpAndSettle();
       expect(tester.getRect(find.text('Row 29')).bottom, lessThanOrEqualTo(844 - 140));
+    });
+  });
+
+  group('Mini player swipe down', () {
+    Future<FakePlayer> pumpMini(WidgetTester tester) async {
+      await _phone(tester);
+      final player = FakePlayer(true);
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          playerProvider.overrideWith((ref) => player),
+          settingsProvider.overrideWith((ref) => FakeSettings()),
+          subsonicServiceProvider.overrideWithValue(FakeSubsonic()),
+        ],
+        child: MaterialApp(
+          home: ThemeTokens(
+            tokens: AppThemeTokens.fallback,
+            child: const Scaffold(body: Align(alignment: Alignment.bottomCenter, child: MiniPlayer())),
+          ),
+        ),
+      ));
+      await tester.pump(const Duration(milliseconds: 100));
+      return player;
+    }
+
+    testWidgets('a short pull springs back; the player stays', (tester) async {
+      final player = await pumpMini(tester);
+      await tester.drag(find.text('Thaniye'), const Offset(0, 24));
+      await tester.pumpAndSettle();
+      expect(find.text('Thaniye'), findsOneWidget);
+      expect(player.toggles, 0);
+      await tester.pumpWidget(const SizedBox());
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(seconds: 16));
+      }
+    });
+
+    testWidgets('a full swipe down pauses and closes it; the next play brings it back', (tester) async {
+      final player = await pumpMini(tester);
+      await tester.drag(find.text('Thaniye'), const Offset(0, 120));
+      await tester.pumpAndSettle();
+      expect(player.toggles, 1); // paused
+      expect(find.text('Thaniye'), findsNothing);
+      // Playback starts again (here, or from the notification): it comes back.
+      player.state = player.state.copyWith(isPlaying: false);
+      await tester.pump();
+      player.state = player.state.copyWith(isPlaying: true);
+      await tester.pumpAndSettle();
+      expect(find.text('Thaniye'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(seconds: 16));
+      }
     });
   });
 }

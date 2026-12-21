@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart' show StateProvider;
 import 'package:just_audio/just_audio.dart';
 
 import '../core/hive_boxes.dart';
@@ -26,7 +28,12 @@ import 'art/navi_icons.dart';
 /// title, play/pause and next, and a hairline of progress under the title.
 ///
 /// Swipe sideways to skip (the contents follow the finger), swipe up or tap
-/// to open Now Playing.
+/// to open Now Playing, swipe down to pause and close it (it comes back as
+/// soon as anything plays again).
+/// True after the listener swiped the mini player away; cleared the moment
+/// playback starts again, here or from the notification or a headset.
+final miniPlayerClosedProvider = StateProvider<bool>((ref) => false);
+
 class MiniPlayer extends ConsumerStatefulWidget {
   const MiniPlayer({super.key});
 
@@ -36,11 +43,19 @@ class MiniPlayer extends ConsumerStatefulWidget {
   ConsumerState<MiniPlayer> createState() => _MiniPlayerState();
 }
 
-class _MiniPlayerState extends ConsumerState<MiniPlayer> with SingleTickerProviderStateMixin {
+class _MiniPlayerState extends ConsumerState<MiniPlayer> with TickerProviderStateMixin {
   static const _hintSeenKey = 'mini_player_hint_seen';
 
   late final AnimationController _dx = AnimationController.unbounded(vsync: this);
   bool _skipping = false;
+
+  /// How far the capsule follows a downward pull. Closing takes a pull past
+  /// [_closeDistance] (most of its own height) or a firm flick, so a scroll
+  /// that brushes it never closes it.
+  late final AnimationController _dy = AnimationController.unbounded(vsync: this);
+  static const double _closeDistance = 56;
+  static const double _closeVelocity = 900;
+  static const _closeAction = CustomSemanticsAction(label: 'Close player');
 
   /// First run only: once the first song appears, the capsule's contents
   /// slide a little and spring back, the way iOS hints that a row swipes.
@@ -87,6 +102,7 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> with SingleTickerProvid
   void dispose() {
     _nudge?.cancel();
     _dx.dispose();
+    _dy.dispose();
     Future.microtask(() => microduckMiniVisible.value = false);
     super.dispose();
   }
@@ -119,10 +135,43 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> with SingleTickerProvid
     ));
   }
 
+  /// Pauses and hides the capsule; the queue stays as it was.
+  void _close() {
+    final n = ref.read(playerProvider.notifier);
+    if (ref.read(playerProvider).isPlaying) unawaited(n.togglePlay());
+    ref.read(miniPlayerClosedProvider.notifier).state = true;
+    _dy.value = 0;
+  }
+
+  void _endPull(DragEndDetails d) {
+    final v = d.primaryVelocity ?? 0;
+    if (v < -250 && _dy.value < 8) {
+      _dy.value = 0;
+      _open();
+      return;
+    }
+    if (_dy.value > _closeDistance || v > _closeVelocity) {
+      HapticFeedback.mediumImpact();
+      _close();
+      return;
+    }
+    _dy.animateWith(SpringSimulation(
+      const SpringDescription(mass: 1, stiffness: 420, damping: 32),
+      _dy.value,
+      0,
+      v / 1000,
+    ));
+  }
+
   @override
   Widget build(BuildContext context) {
+    // Anything playing again brings a closed player back.
+    ref.listen<bool>(playerProvider.select((s) => s.isPlaying), (was, now) {
+      if (now && was != true) ref.read(miniPlayerClosedProvider.notifier).state = false;
+    });
+    final closed = ref.watch(miniPlayerClosedProvider);
     final song = ref.watch(playerProvider.select((s) => s.currentSong));
-    if (song == null) {
+    if (song == null || closed) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) microduckMiniVisible.value = false;
       });
@@ -146,13 +195,17 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> with SingleTickerProvid
       child: Semantics(
         container: true,
         label: 'Now playing: ${song.title} by ${song.artist}. Opens the player.',
+        // The swipe down, for a screen reader.
+        customSemanticsActions: {_closeAction: _close},
         child: LayoutBuilder(builder: (context, c) {
           final bar = GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: _open,
-            onVerticalDragEnd: (d) {
-              if ((d.primaryVelocity ?? 0) < -250) _open();
-            },
+            // Up opens Now Playing; down pulls the capsule after the finger
+            // and, past most of its height, pauses and closes it.
+            onVerticalDragUpdate: (d) => _dy.value = (_dy.value + d.delta.dy).clamp(0.0, 160.0),
+            onVerticalDragEnd: _endPull,
+            onVerticalDragCancel: () => _dy.value = 0,
             onHorizontalDragUpdate: (d) => _dx.value += d.delta.dx,
             onHorizontalDragEnd: (d) => _endSwipe(d, c.maxWidth),
             child: AnimatedContainer(
@@ -225,7 +278,14 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> with SingleTickerProvid
               ),
             ),
           );
-          return bar;
+          return AnimatedBuilder(
+            animation: _dy,
+            child: bar,
+            builder: (context, child) => Transform.translate(
+              offset: Offset(0, _dy.value),
+              child: Opacity(opacity: (1 - _dy.value / 140).clamp(0.3, 1.0), child: child),
+            ),
+          );
         }),
       ),
     );
