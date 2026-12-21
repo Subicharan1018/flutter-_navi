@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme.dart';
+import '../../../utils/platform_utils.dart';
 import '../../../core/physical_instruments.dart';
 import '../../../models/song.dart';
 import '../../../providers/player_provider.dart';
@@ -35,7 +36,9 @@ class CreditScreen extends ConsumerStatefulWidget {
 
 class _CreditScreenState extends ConsumerState<CreditScreen> {
   CreditRole? _role;
-  bool _creditsMapExpanded = false;
+  // Phone: shown from the start (the header still folds it away); desktop
+  // keeps it folded under its header.
+  bool _creditsMapExpanded = !PlatformUtils.isDesktop;
 
   @override
   void initState() {

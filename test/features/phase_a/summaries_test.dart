@@ -162,13 +162,16 @@ void main() {
       expect(find.byType(RidgeSeismograph), findsNothing);
     });
 
-    testWidgets('phone: the same collapsed line, a finger-sized target, and the ridge on a tap', (tester) async {
+    testWidgets('phone: the line opens with the ridge showing, a finger-sized target folds it', (tester) async {
       await pumpTrending(tester, desktop: false, size: const Size(390, 2400));
       final line = find.text('Chart movement · 3 up, 2 down, 1 new or back, 6 same');
       expect(line, findsOneWidget);
-      expect(find.byType(RidgeSeismograph), findsNothing);
+      expect(find.byType(RidgeSeismograph), findsOneWidget);
       final target = find.ancestor(of: line, matching: find.byType(NaviPressable)).first;
       expect(tester.getSize(target).height, greaterThanOrEqualTo(48));
+      await tester.tap(line);
+      await tester.pumpAndSettle();
+      expect(find.byType(RidgeSeismograph), findsNothing);
       await tester.tap(line);
       await tester.pumpAndSettle();
       expect(find.byType(RidgeSeismograph), findsOneWidget);
