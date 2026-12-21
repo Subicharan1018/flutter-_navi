@@ -204,13 +204,13 @@ void main() {
       final handle = tester.ensureSemantics();
       await tester.pumpWidget(_wrap(const MatchSieve(matched: 30, total: 40, found: 'matched on Spotify', label: 'Batch match')));
       await tester.pump();
-      expect(find.byType(OpticalSieveField), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Songs found|Batch match')), findsOneWidget);
       expect(_value(tester, 'Batch match'), '30 of 40 songs matched on Spotify');
       await tester.pumpWidget(_wrap(const MatchSieve(matched: 0, total: 0, found: 'x', label: 'Batch match')));
-      expect(find.byType(OpticalSieveField), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('Songs found|Batch match')), findsNothing);
       PlatformUtils.debugLowRamOverride = true;
       await tester.pumpWidget(_wrap(const MatchSieve(matched: 3, total: 4, found: 'x', label: 'Batch match')));
-      expect(find.byType(OpticalSieveField), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('Songs found|Batch match')), findsNothing);
       handle.dispose();
     });
   });

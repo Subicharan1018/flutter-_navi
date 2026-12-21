@@ -160,7 +160,6 @@ class _SievePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    paintEtchedPlate(canvas, size, ink, grainCount: 110);
 
     final slitWidth = size.width * (0.18 + 0.52 * matchRatio);
     final slitHalf = slitWidth * 0.5;
@@ -208,10 +207,19 @@ String _group(int n) {
   return b.toString();
 }
 
-/// One-gate sieve for an import or upload batch: [matched] of [total] songs
-/// pass, the rest fall away. Real counts only: hidden when [total] is 0 or
-/// less, and on a low-memory device. The host keeps the counts as text, so
-/// this adds the picture and its reading for a screen reader.
+/// How many of [cells] are filled for [matched] of [total]: in proportion,
+/// rounded down, but never none when some matched and never all unless all
+/// did, so the tally never overstates or hides a remainder.
+int tallyFilled({required int matched, required int total, required int cells}) {
+  if (total <= 0 || matched <= 0) return 0;
+  if (matched >= total) return cells;
+  final f = (matched / total * cells).floor();
+  return f.clamp(1, cells - 1);
+}
+
+/// "337 of 347 songs found": a tally strip, one cell per slice of the list,
+/// filled for the songs found and hollow for the rest. Its own mark among the
+/// instruments (a count, not a cloud), with the reading for screen readers.
 class MatchSieve extends StatelessWidget {
   final int matched;
   final int total;
@@ -233,16 +241,56 @@ class MatchSieve extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!physicalInstruments || total <= 0) return const SizedBox.shrink();
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(Radii.cover),
-      child: OpticalSieveField(
-        gateCount: 1,
-        isOrGroup: false,
-        matchRatio: (matched / total).clamp(0.0, 1.0),
-        height: height,
-        label: label,
-        summary: matchSieveSummary(matched: matched, total: total, found: found),
+    final t = ThemeTokens.of(context);
+    return instrumentSemantics(
+      label: label,
+      value: matchSieveSummary(matched: matched, total: total, found: found),
+      child: SizedBox(
+        height: height.clamp(16, 40),
+        width: double.infinity,
+        child: CustomPaint(painter: _TallyPainter(matched: matched, total: total, ink: t.accent)),
       ),
     );
   }
+}
+
+class _TallyPainter extends CustomPainter {
+  _TallyPainter({required this.matched, required this.total, required this.ink});
+  final int matched;
+  final int total;
+  final Color ink;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // Two rows of narrow upright cells, like tally marks on a card.
+    const gap = 2.0;
+    final cols = (size.width / 9).floor().clamp(8, 80);
+    const rows = 2;
+    final cells = cols * rows;
+    final filled = tallyFilled(matched: matched, total: total, cells: cells);
+    final w = (size.width - gap * (cols - 1)) / cols;
+    final h = (size.height - gap * (rows - 1)) / rows;
+    final solid = Paint()..color = ink.withValues(alpha: 0.9);
+    final hollow = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1
+      ..color = ink.withValues(alpha: 0.28);
+    for (var i = 0; i < cells; i++) {
+      // Fill column by column, top then bottom, left to right.
+      final c = i ~/ rows;
+      final r = i % rows;
+      final rect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(c * (w + gap), r * (h + gap), w, h),
+        const Radius.circular(1.5),
+      );
+      if (i < filled) {
+        canvas.drawRRect(rect, solid);
+      } else {
+        canvas.drawRRect(rect.deflate(0.5), hollow);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_TallyPainter old) => old.matched != matched || old.total != total || old.ink != ink;
 }

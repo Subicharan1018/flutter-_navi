@@ -96,7 +96,6 @@ class _SpinePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    paintEtchedPlate(canvas, size, ink, grainCount: 40);
     final midX = size.width * 0.34;
     final cy = size.height * 0.56;
 

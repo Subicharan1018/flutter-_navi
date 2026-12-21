@@ -121,7 +121,6 @@ class _MoirePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    paintEtchedPlate(canvas, size, ink, grainCount: 150);
     final angle = clock.elapsed * 0.16;
     final cy = size.height * 0.5;
     final radius = math.min(size.height * 0.43, size.width * 0.28);

@@ -63,10 +63,11 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('one check draws nothing; a second check draws the two real replies', (tester) async {
+    testWidgets('the first check already shows (one dot); a second draws the two real replies', (tester) async {
       replies = [120, 80];
       await pump(tester);
-      expect(find.byType(LatencyOscilloscope), findsNothing);
+      expect(find.byType(LatencyOscilloscope), findsOneWidget);
+      expect(tester.widget<LatencyOscilloscope>(find.byType(LatencyOscilloscope)).traces.single.samples, [120]);
       await tester.tap(find.byKey(const ValueKey('refresh-all')));
       await tester.pumpAndSettle();
       expect(find.byType(LatencyOscilloscope), findsOneWidget);

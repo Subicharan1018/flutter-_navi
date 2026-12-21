@@ -165,13 +165,31 @@ class _ScopePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    paintEtchedPlate(canvas, size, ink, grainCount: 90);
     const pad = 6.0;
     final w = size.width - pad * 2;
     final h = size.height - pad * 2;
     final top = _top;
     double x(int i) => pad + (checks < 2 ? w : w * i / (checks - 1));
     double y(int ms) => pad + h - (ms / top).clamp(0.0, 1.0) * h;
+
+    // The scope's own face: a screen with a square graticule (ten time
+    // divisions, centre line marked), so it reads as a CRT, not a chart.
+    final face = RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(6));
+    canvas.drawRRect(
+      face,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = ink.withValues(alpha: 0.22),
+    );
+    final div = Paint()..strokeWidth = 0.5;
+    for (var i = 1; i < 10; i++) {
+      final gx = pad + w * i / 10;
+      div.color = ink.withValues(alpha: i == 5 ? 0.16 : 0.07);
+      canvas.drawLine(Offset(gx, pad), Offset(gx, pad + h), div);
+      // Minor ticks on the centre line, as on a real graticule.
+      canvas.drawLine(Offset(gx, pad + h / 2 - 2), Offset(gx, pad + h / 2 + 2), div..color = ink.withValues(alpha: 0.2));
+    }
 
     // Graticule: the calibrated lines that fit, the slow one stronger.
     final grid = Paint()..strokeWidth = 0.6;

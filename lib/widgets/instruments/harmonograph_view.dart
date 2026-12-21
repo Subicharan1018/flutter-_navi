@@ -198,7 +198,6 @@ class _HarmonographPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    paintEtchedPlate(canvas, size, ink, grainCount: 160);
     final cx = size.width * 0.5;
     final cy = size.height * 0.5;
     final r = math.min(size.width, size.height) * 0.44;

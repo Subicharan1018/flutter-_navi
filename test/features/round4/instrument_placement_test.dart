@@ -434,4 +434,21 @@ void main() {
       }
     });
   });
+
+  group('Each instrument its own look', () {
+    test('import tally: filled cells follow the share found, never rounding to all or none', () {
+      expect(tallyFilled(matched: 337, total: 347, cells: 48), 46);
+      expect(tallyFilled(matched: 0, total: 10, cells: 48), 0);
+      expect(tallyFilled(matched: 1, total: 1000, cells: 48), 1);
+      expect(tallyFilled(matched: 999, total: 1000, cells: 48), 47);
+      expect(tallyFilled(matched: 10, total: 10, cells: 48), 48);
+    });
+
+    testWidgets('import result: a tally of cells, not a dot cloud', (tester) async {
+      await _phone(tester);
+      await tester.pumpWidget(_app(const MatchSieve(matched: 337, total: 347, found: 'already in your library', label: 'Songs found', height: 40)));
+      expect(find.byType(OpticalSieveField), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('Songs found')), findsOneWidget);
+    });
+  });
 }
