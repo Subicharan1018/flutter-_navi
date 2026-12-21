@@ -20,6 +20,16 @@ import 'taste_math.dart';
 ///
 /// To spare the battery it moves for [awakeFor] after it comes into view or is
 /// touched, then holds still; it also stops when scrolled off screen.
+/// What a [BrainField] draws: the solid surface and the firing neurons.
+typedef BrainParts = ({BrainSurface surface, BrainSimulation simulation});
+
+Future<BrainParts> _loadParts() async {
+  final constrained = PlatformUtils.isConstrained;
+  final surface = BrainSurface.load(constrained: constrained);
+  final simulation = BrainSimulation.load();
+  return (surface: await surface, simulation: await simulation);
+}
+
 class BrainField extends StatefulWidget {
   final List<TastePoint> points;
   final double? dial;
@@ -32,6 +42,10 @@ class BrainField extends StatefulWidget {
   final double? debugYaw;
 
   static const Duration awakeFor = Duration(seconds: 6);
+
+  /// Test seam: where the surface and neurons come from.
+  @visibleForTesting
+  static Future<BrainParts> Function()? debugLoader;
 
   const BrainField({
     super.key,
@@ -50,10 +64,14 @@ class BrainField extends StatefulWidget {
 class _BrainFieldState extends State<BrainField> with SingleTickerProviderStateMixin {
   late final Ticker _ticker = createTicker(_tick);
   final _repaint = ValueNotifier<int>(0);
-  final BrainSimulation _sim = BrainSimulation();
-
-  /// The solid brain, shared across the app (coarser on TV and low memory).
-  final BrainSurface _surface = BrainSurface.shared(constrained: PlatformUtils.isConstrained);
+  /// The neurons and the solid brain (shared across the app, coarser on TV
+  /// and low memory). Both are built off the UI thread; until they arrive the
+  /// field is empty.
+  BrainSimulation? _simulation;
+  BrainSurface? _surface;
+  _NeuronFrame? _neurons;
+  BrainSimulation get _sim => _simulation!;
+  bool get _ready => _simulation != null && _surface != null;
 
   final Map<String, int> _songNode = {};
   final Map<String, Offset> _songScreenPos = {};
@@ -79,6 +97,23 @@ class _BrainFieldState extends State<BrainField> with SingleTickerProviderStateM
   void initState() {
     super.initState();
     if (widget.debugYaw != null) _yaw = widget.debugYaw!;
+    final loading = (BrainField.debugLoader ?? _loadParts)();
+    if (loading is SynchronousFuture<BrainParts>) {
+      loading.then(_adopt);
+    } else {
+      loading.then((parts) {
+        if (!mounted) return;
+        _adopt(parts);
+        _wake();
+        _repaint.value++;
+      });
+    }
+  }
+
+  void _adopt(BrainParts parts) {
+    _surface = parts.surface;
+    _simulation = parts.simulation;
+    _neurons = _NeuronFrame(parts.simulation.nodes.length, parts.simulation.edges.length);
     _assignSongNodes();
   }
 
@@ -105,7 +140,7 @@ class _BrainFieldState extends State<BrainField> with SingleTickerProviderStateM
   void didUpdateWidget(BrainField old) {
     super.didUpdateWidget(old);
     _assignSongNodes();
-    if (widget.selectedId != old.selectedId && widget.selectedId != null) {
+    if (_ready && widget.selectedId != old.selectedId && widget.selectedId != null) {
       final n = _songNode[widget.selectedId!];
       if (n != null) _sim.triggerNeuron(n, strength: 1.0);
     }
@@ -158,6 +193,7 @@ class _BrainFieldState extends State<BrainField> with SingleTickerProviderStateM
 
   void _assignSongNodes() {
     _songNode.clear();
+    if (!_ready) return;
     final cortical = [
       for (final n in _sim.nodes)
         if (n.region == BrainRegion.cortex) n,
@@ -208,7 +244,7 @@ class _BrainFieldState extends State<BrainField> with SingleTickerProviderStateM
       _yawVelocity *= math.exp(-dt * 4.5);
       _awake -= dt;
     }
-    _sim.step(dt, activity: _activityLevel);
+    if (_ready) _sim.step(dt, activity: _activityLevel);
     _repaint.value++;
     if (_awake <= 0) _ticker.stop();
   }
@@ -220,11 +256,10 @@ class _BrainFieldState extends State<BrainField> with SingleTickerProviderStateM
   }
 
   void _onPanUpdate(DragUpdateDetails d) {
-    setState(() {
-      _yaw += d.delta.dx * 0.011;
-      _pitch = (_pitch + d.delta.dy * 0.008).clamp(-0.75, 0.75);
-      _yawVelocity = d.delta.dx * 0.6;
-    });
+    // Only the picture changes, so no rebuild: the repaint below is enough.
+    _yaw += d.delta.dx * 0.011;
+    _pitch = (_pitch + d.delta.dy * 0.008).clamp(-0.75, 0.75);
+    _yawVelocity = d.delta.dx * 0.6;
     // Also turns when Motion is reduced and nothing is ticking.
     _repaint.value++;
   }
@@ -236,6 +271,7 @@ class _BrainFieldState extends State<BrainField> with SingleTickerProviderStateM
 
   void _onTapUp(TapUpDetails d, Size size) {
     _wake();
+    if (!_ready) return;
     String? bestSong;
     var bestDist = 30.0;
     for (final entry in _songScreenPos.entries) {
@@ -389,6 +425,82 @@ class _Projected {
   const _Projected(this.x, this.y, this.z, this.scale, this.shade, this.facing);
 }
 
+/// The neurons projected for one frame, in buffers kept between frames.
+class _NeuronFrame {
+  final Float32List x, y, z, shade;
+
+  /// 1 where the neuron is on the outside, on the side facing you.
+  final Uint8List shown;
+  final Uint8List songMark;
+
+  /// Filament segments per shade, and how many floats of each are in use.
+  final List<Float32List> buckets;
+  final Int32List bucketCount = Int32List(6);
+
+  /// Dot centres per (size, shade) group.
+  final List<Float32List> dots;
+  final Int32List dotCount = Int32List(_radii * _alphas);
+
+  static const int _radii = 10;
+  static const int _alphas = 16;
+  static const double _radiusStep = 0.25;
+
+  _NeuronFrame(int nodes, int edges)
+    : x = Float32List(nodes),
+      y = Float32List(nodes),
+      z = Float32List(nodes),
+      shade = Float32List(nodes),
+      shown = Uint8List(nodes),
+      songMark = Uint8List(nodes),
+      buckets = List.generate(6, (_) => Float32List(256)),
+      dots = List.generate(_radii * _alphas, (_) => Float32List(64));
+
+  /// The buffer at [i] of [lists], grown to hold [need] floats, keeping what
+  /// it holds.
+  static Float32List roomFor(List<Float32List> lists, int i, int need) {
+    final have = lists[i];
+    if (need <= have.length) return have;
+    var size = have.length * 2;
+    while (size < need) {
+      size *= 2;
+    }
+    return lists[i] = Float32List(size)..setAll(0, have);
+  }
+
+  /// Which batch a dot of radius [r] and opacity [alpha] joins.
+  static int dotGroup(double r, double alpha) {
+    final ri = (r / _radiusStep).round().clamp(1, _radii) - 1;
+    final ai = (alpha * (_alphas - 1)).round().clamp(0, _alphas - 1);
+    return ri * _alphas + ai;
+  }
+
+  /// The radius and opacity a batch is drawn with.
+  static (double r, double alpha) dotLook(int group) =>
+      (((group ~/ _alphas) + 1) * _radiusStep, (group % _alphas) / (_alphas - 1));
+
+  _NeuronFrame project(BrainSimulation sim, _Projection pr) {
+    final cY = pr.cosY, sY = pr.sinY, cP = pr.cosP, sP = pr.sinP;
+    for (var i = 0; i < sim.nodes.length; i++) {
+      final n = sim.nodes[i];
+      final rx = n.x * cY - n.z * sY;
+      final rz0 = n.x * sY + n.z * cY;
+      final ry = n.y * cP - rz0 * sP;
+      final rz = n.y * sP + rz0 * cP;
+      final rnx = n.nx * cY - n.nz * sY;
+      final rnz0 = n.nx * sY + n.nz * cY;
+      final rny = n.ny * cP - rnz0 * sP;
+      final rnz = n.ny * sP + rnz0 * cP;
+      final k = pr.scale * _Projection.fov / (_Projection.fov - rz);
+      x[i] = pr.cx + rx * k;
+      y[i] = pr.cy - ry * k;
+      z[i] = rz;
+      shade[i] = (rnx * -0.45 + rny * 0.65 + rnz * 0.61).clamp(-0.5, 1.0);
+      shown[i] = n.region != BrainRegion.deepHub && rnz > 0.2 ? 1 : 0;
+    }
+    return this;
+  }
+}
+
 class _BrainPainter extends CustomPainter {
   final _BrainFieldState state;
   final Color neuronColor;
@@ -405,70 +517,67 @@ class _BrainPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (!state._ready) return;
     final sim = state._sim;
     final pr = state._projector(size);
-    final pts = [for (final n in sim.nodes) pr.project(n)];
+    final f = state._neurons!.project(sim, pr);
     final cWhite = neuronColor;
 
     state._songScreenPos.clear();
     for (final entry in state._songNode.entries) {
-      final p = pts[entry.value];
-      if (state._visible(entry.value, p)) state._songScreenPos[entry.key] = Offset(p.x, p.y);
+      final i = entry.value;
+      if (f.shown[i] == 1) state._songScreenPos[entry.key] = Offset(f.x[i], f.y[i]);
     }
 
     // 1) The solid, folded brain.
-    state._surface.paint(
+    state._surface!.paint(
       canvas,
       BrainView(yaw: state._yaw, pitch: state._pitch, scale: pr.scale, cx: pr.cx, cy: pr.cy),
       tissue: cWhite,
       background: background,
     );
 
-    // Filaments, sparks and neurons only show on the outside facing you.
-    bool shown(int a) => sim.nodes[a].region != BrainRegion.deepHub && pts[a].facing > 0.2;
+    // Filaments, sparks and neurons only show on the outside facing you
+    // ([_NeuronFrame.shown]). Thin lines and dots go out in a few batches of
+    // raw points: one call per shade instead of one path or circle each.
 
-    // 2) Batched ~5,000 gossamer filaments across 6 alpha buckets + excited glow edges.
-    final buckets = List<Path>.generate(6, (_) => Path());
+    // 2) Resting filaments in 6 shades + excited glow edges.
     final excitedEdges = <(int idx, double alpha, double width)>[];
-
+    final counts = f.bucketCount..fillRange(0, 6, 0);
     for (var i = 0; i < sim.edges.length; i++) {
       final e = sim.edges[i];
-      if (e.curved || !shown(e.a) || !shown(e.b)) continue;
-      final pa = pts[e.a];
-      final pb = pts[e.b];
-      final avgZ = (pa.z + pb.z) * 0.5;
+      final a = e.a, b = e.b;
+      if (e.curved || f.shown[a] == 0 || f.shown[b] == 0) continue;
+      final avgZ = (f.z[a] + f.z[b]) * 0.5;
       final depth = ((avgZ + 0.92) / 1.84).clamp(0.0, 1.0);
-      final rawLit = (0.55 + 0.45 * ((pa.shade + pb.shade) * 0.5)).clamp(0.2, 1.0);
+      final rawLit = (0.55 + 0.45 * ((f.shade[a] + f.shade[b]) * 0.5)).clamp(0.2, 1.0);
       final lit = e.isFolia ? math.max(rawLit, 0.78) : rawLit;
-      final boost = math.max(
-        sim.edgeGlow[i],
-        math.max(sim.halo[e.a], sim.halo[e.b]) * 0.65,
-      );
+      final boost = math.max(sim.edgeGlow[i], math.max(sim.halo[a], sim.halo[b]) * 0.65);
       // Resting filaments stay faint so the folds read; firing ones light up.
       final alpha = (e.baseAlpha * 0.5 * (0.18 + 0.82 * depth) * lit + boost * 0.48).clamp(0.0, 0.88);
       if (boost > 0.14) {
         excitedEdges.add((i, alpha, 0.45 + boost * 0.65));
       } else {
-        final b = (alpha * 22).floor().clamp(0, 5);
-        final path = buckets[b];
-        path.moveTo(pa.x, pa.y);
-        if (e.curved) {
-          final pm = pr.projectRaw(e.mx, e.my, e.mz);
-          path.quadraticBezierTo(pm.dx, pm.dy, pb.x, pb.y);
-        } else {
-          path.lineTo(pb.x, pb.y);
-        }
+        final bucket = (alpha * 22).floor().clamp(0, 5);
+        var m = counts[bucket];
+        final out = _NeuronFrame.roomFor(f.buckets, bucket, m + 4);
+        out[m++] = f.x[a];
+        out[m++] = f.y[a];
+        out[m++] = f.x[b];
+        out[m++] = f.y[b];
+        counts[bucket] = m;
       }
     }
 
     final batchPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
+      ..strokeCap = StrokeCap.butt
       ..strokeWidth = 0.38;
     for (var b = 0; b < 6; b++) {
+      if (counts[b] == 0) continue;
       final a = ((b + 0.65) / 22).clamp(0.015, 0.30);
       batchPaint.color = cWhite.withValues(alpha: a);
-      canvas.drawPath(buckets[b], batchPaint);
+      canvas.drawRawPoints(ui.PointMode.lines, Float32List.sublistView(f.buckets[b], 0, counts[b]), batchPaint);
     }
 
     final hotPaint = Paint()
@@ -476,25 +585,13 @@ class _BrainPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round;
     for (final (idx, alpha, width) in excitedEdges) {
       final e = sim.edges[idx];
-      final pa = pts[e.a];
-      final pb = pts[e.b];
       hotPaint
         ..color = cWhite.withValues(alpha: alpha)
         ..strokeWidth = width;
-      if (e.curved) {
-        final pm = pr.projectRaw(e.mx, e.my, e.mz);
-        canvas.drawPath(
-          Path()
-            ..moveTo(pa.x, pa.y)
-            ..quadraticBezierTo(pm.dx, pm.dy, pb.x, pb.y),
-          hotPaint,
-        );
-      } else {
-        canvas.drawLine(Offset(pa.x, pa.y), Offset(pb.x, pb.y), hotPaint);
-      }
+      canvas.drawLine(Offset(f.x[e.a], f.y[e.a]), Offset(f.x[e.b], f.y[e.b]), hotPaint);
     }
 
-    // 3) Traveling white synaptic sparks along filaments & curved tracts.
+    // 3) Traveling white synaptic sparks along filaments.
     final pulseLinePaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
@@ -503,15 +600,14 @@ class _BrainPainter extends CustomPainter {
 
     for (final pulse in sim.pulses) {
       final pe = sim.edges[pulse.edgeIndex];
-      if (pe.curved || !shown(pe.a) || !shown(pe.b)) continue;
+      if (pe.curved || f.shown[pe.a] == 0 || f.shown[pe.b] == 0) continue;
       final t = pulse.progress.clamp(0.0, 1.0);
       final tailT = math.max(0.0, t - 0.28);
       final head3 = sim.edgePoint(pulse.edgeIndex, t, pulse.forward);
       final tail3 = sim.edgePoint(pulse.edgeIndex, tailT, pulse.forward);
       final pHead = pr.projectRaw(head3.$1, head3.$2, head3.$3);
       final pTail = pr.projectRaw(tail3.$1, tail3.$2, tail3.$3);
-      final pa = pts[sim.edges[pulse.edgeIndex].a];
-      final depth = ((pa.z + 0.92) / 1.84).clamp(0.2, 1.0);
+      final depth = ((f.z[pe.a] + 0.92) / 1.84).clamp(0.2, 1.0);
 
       pulseLinePaint
         ..color = cWhite.withValues(alpha: (0.48 * pulse.intensity * depth).clamp(0.0, 0.85))
@@ -532,28 +628,26 @@ class _BrainPainter extends CustomPainter {
       canvas.drawCircle(pHead, sparkR * 2.8, sparkPaint);
     }
 
-    // 4) Soft overlapping firing cluster clouds + pinpoint white neuron somas.
-    final order = List<int>.generate(pts.length, (i) => i)
-      ..sort((a, b) => pts[a].z.compareTo(pts[b].z));
-
+    // 4) Soft firing cluster clouds (added light, so their order does not
+    //    matter) and pinpoint neuron somas, batched by size and shade.
     final haloPaint = Paint()..blendMode = BlendMode.plus;
-    final dotPaint = Paint()..style = PaintingStyle.fill;
-    final songLookup = <int, String>{
-      for (final e in state._songNode.entries) e.value: e.key,
-    };
+    final dotCounts = f.dotCount..fillRange(0, f.dotCount.length, 0);
+    final selectedNode = selectedId == null ? null : state._songNode[selectedId];
+    final songNodes = f.songMark..fillRange(0, f.songMark.length, 0);
+    for (final n in state._songNode.values) {
+      songNodes[n] = 1;
+    }
 
-    for (final idx in order) {
-      final p = pts[idx];
+    for (var idx = 0; idx < sim.nodes.length; idx++) {
+      if (f.shown[idx] == 0) continue;
       final n = sim.nodes[idx];
-      final pos = Offset(p.x, p.y);
-      final depth = ((p.z + 0.92) / 1.84).clamp(0.0, 1.0);
-      final lit = (0.50 + 0.50 * p.shade).clamp(0.2, 1.0);
+      final pos = Offset(f.x[idx], f.y[idx]);
+      final depth = ((f.z[idx] + 0.92) / 1.84).clamp(0.0, 1.0);
+      final lit = (0.50 + 0.50 * f.shade[idx]).clamp(0.2, 1.0);
       final h = sim.halo[idx];
       final c = sim.charge[idx];
-      final songId = songLookup[idx];
-      final isSong = songId != null;
-      final isSel = songId != null && songId == selectedId;
-      if (!shown(idx)) continue;
+      final isSong = songNodes[idx] == 1;
+      final isSel = idx == selectedNode;
 
       if (h > 0.04 || isSel) {
         final glowStrength = isSel ? math.max(h, 0.9) : h;
@@ -582,11 +676,14 @@ class _BrainPainter extends CustomPainter {
       };
       final r = (baseR + (isSong ? 0.50 : 0.0) + c * 0.68) * (0.60 + 0.48 * depth);
       final rest = isSong ? 1.0 : 0.5;
-      final alpha =
-          ((0.12 + 0.68 * depth * lit * (0.40 + 0.60 * n.crest)) * rest + c * 0.46 + (isSong ? 0.16 : 0.0))
-              .clamp(0.0, 1.0);
-      dotPaint.color = cWhite.withValues(alpha: alpha);
-      canvas.drawCircle(pos, r, dotPaint);
+      final alpha = ((0.12 + 0.68 * depth * lit * (0.40 + 0.60 * n.crest)) * rest + c * 0.46 + (isSong ? 0.16 : 0.0))
+          .clamp(0.0, 1.0);
+      final group = _NeuronFrame.dotGroup(r, alpha);
+      var m = dotCounts[group];
+      final out = _NeuronFrame.roomFor(f.dots, group, m + 2);
+      out[m++] = pos.dx;
+      out[m++] = pos.dy;
+      dotCounts[group] = m;
 
       if (isSel) {
         canvas.drawCircle(
@@ -598,6 +695,16 @@ class _BrainPainter extends CustomPainter {
             ..color = cWhite.withValues(alpha: 0.9),
         );
       }
+    }
+
+    final dotPaint = Paint()..strokeCap = StrokeCap.round;
+    for (var g = 0; g < dotCounts.length; g++) {
+      if (dotCounts[g] == 0) continue;
+      final (r, alpha) = _NeuronFrame.dotLook(g);
+      dotPaint
+        ..strokeWidth = r * 2
+        ..color = cWhite.withValues(alpha: alpha);
+      canvas.drawRawPoints(ui.PointMode.points, Float32List.sublistView(f.dots[g], 0, dotCounts[g]), dotPaint);
     }
   }
 

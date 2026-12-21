@@ -1,5 +1,8 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
+
+import '../../../../utils/platform_utils.dart';
 import 'brain_anatomy.dart';
 
 /// Region of a node in the 3D brain connectome.
@@ -63,6 +66,8 @@ class BrainEdge {
   });
 }
 
+BrainSimulation _buildSimulation(int seed) => BrainSimulation(seed: seed);
+
 /// Traveling white action-potential pulse moving along [edgeIndex].
 class SynapticPulse {
   final int edgeIndex;
@@ -110,6 +115,12 @@ class BrainSimulation {
         halo = List<double>.filled(nodes.length, 0),
         refractory = List<double>.filled(nodes.length, 0),
         edgeGlow = List<double>.filled(edges.length, 0);
+
+  /// A new simulation, wired on a background isolate where there is one.
+  static Future<BrainSimulation> load({int seed = 104729}) {
+    if (kIsWeb || PlatformUtils.inFlutterTest) return SynchronousFuture(BrainSimulation(seed: seed));
+    return compute(_buildSimulation, seed);
+  }
 
   factory BrainSimulation({int seed = 104729}) {
     final rng = math.Random(seed);

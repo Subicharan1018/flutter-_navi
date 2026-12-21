@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navivibe/core/theme.dart';
 import 'package:navivibe/features/ai_shuffle/ui/widgets/brain_field.dart';
+import 'package:navivibe/features/ai_shuffle/ui/widgets/brain_mesh.dart';
+import 'package:navivibe/features/ai_shuffle/ui/widgets/brain_surface.dart';
 import 'package:navivibe/features/ai_shuffle/ui/widgets/taste_math.dart';
 
 TastePoint _p(String id, {double score = .5, double energy = .5, double valence = .5, double dance = .5}) =>
@@ -52,5 +56,32 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
     }
     await tester.pumpWidget(_host(const SizedBox()));
+  });
+
+  testWidgets('the brain is built off the UI thread; until then it shows nothing and takes taps', (tester) async {
+    final parts = Completer<BrainParts>();
+    BrainField.debugLoader = () => parts.future;
+    addTearDown(() => BrainField.debugLoader = null);
+    var selected = 'none';
+    final pts = [for (var i = 0; i < 8; i++) _p('$i', score: i / 8, energy: i / 8, valence: i / 8)];
+    await tester.pumpWidget(_host(BrainField(points: pts, dial: null, selectedId: null, onSelect: (id) => selected = '$id')));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.drag(find.byType(BrainField), const Offset(40, 0));
+    await tester.tapAt(tester.getCenter(find.byType(BrainField)));
+    expect(selected, 'none', reason: 'no neurons to tap yet');
+
+    parts.complete((surface: BrainSurface.shared(constrained: true), simulation: BrainSimulation()));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(tester.hasRunningAnimations, isTrue, reason: 'it wakes once the brain is ready');
+    await tester.pumpWidget(_host(const SizedBox()));
+  });
+
+  test('the shared surface loads once and is the same one painted everywhere', () async {
+    final a = await BrainSurface.load(constrained: true);
+    expect(identical(a, BrainSurface.shared(constrained: true)), isTrue);
+    expect(identical(await BrainSurface.load(constrained: true), a), isTrue);
   });
 }

@@ -2,7 +2,12 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
+
+import '../../../../utils/platform_utils.dart';
 import 'brain_anatomy.dart';
+
+BrainSurface _buildSurface(bool constrained) => BrainSurface.build(constrained: constrained);
 
 /// The parts of the solid brain surface.
 enum BrainPart { leftHemisphere, rightHemisphere, cerebellum, brainstem }
@@ -14,16 +19,11 @@ class BrainView {
   /// Perspective strength: the eye sits this far in front of the centre.
   static const double fov = 3.2;
 
-  BrainView({
-    required double yaw,
-    required double pitch,
-    required this.scale,
-    required this.cx,
-    required this.cy,
-  })  : cosY = math.cos(yaw),
-        sinY = math.sin(yaw),
-        cosP = math.cos(pitch),
-        sinP = math.sin(pitch);
+  BrainView({required double yaw, required double pitch, required this.scale, required this.cx, required this.cy})
+    : cosY = math.cos(yaw),
+      sinY = math.sin(yaw),
+      cosP = math.cos(pitch),
+      sinP = math.sin(pitch);
 
   /// Screen x, screen y, depth (+ toward you) and perspective factor.
   (double sx, double sy, double depth, double persp) project(double x, double y, double z) {
@@ -91,10 +91,27 @@ class BrainSurface {
 
   static BrainSurface? _full;
   static BrainSurface? _small;
+  static Future<BrainSurface>? _fullLoad;
+  static Future<BrainSurface>? _smallLoad;
 
-  /// The mesh for this device, built on first use.
+  /// The mesh for this device, built on first use (here, on this thread).
   static BrainSurface shared({bool constrained = false}) =>
       constrained ? (_small ??= build(constrained: true)) : (_full ??= build());
+
+  /// The mesh for this device, built once on a background isolate where there
+  /// is one (a phone would otherwise stall for a moment as Smart Shuffle opens).
+  static Future<BrainSurface> load({bool constrained = false}) {
+    final ready = constrained ? _small : _full;
+    if (ready != null) return SynchronousFuture(ready);
+    if (kIsWeb || PlatformUtils.inFlutterTest) return SynchronousFuture(shared(constrained: constrained));
+    Future<BrainSurface> start() => compute(_buildSurface, constrained).then((s) {
+          if (constrained) {
+            return _small ??= s;
+          }
+          return _full ??= s;
+        });
+    return constrained ? (_smallLoad ??= start()) : (_fullLoad ??= start());
+  }
 
   static BrainSurface build({bool constrained = false}) {
     final b = _Builder();
@@ -121,99 +138,164 @@ class BrainSurface {
 
   /// How many triangles face you at this turn (for tests).
   int visibleTriangles({required double yaw, required double pitch}) {
-    final f = _Frame(this, BrainView(yaw: yaw, pitch: pitch, scale: 100, cx: 0, cy: 0));
-    return [for (final p in _pieces) f.visible(p).length].fold(0, (a, b) => a + b);
+    final f = _frame(BrainView(yaw: yaw, pitch: pitch, scale: 100, cx: 0, cy: 0));
+    var n = 0;
+    for (final p in _pieces) {
+      n += f.sortVisible(p);
+    }
+    return n;
+  }
+
+  /// Per piece, the mean depth of each triangle in the order it is drawn.
+  @visibleForTesting
+  List<List<double>> debugDrawOrder({required double yaw, required double pitch}) {
+    final f = _frame(BrainView(yaw: yaw, pitch: pitch, scale: 100, cx: 0, cy: 0));
+    return [
+      for (final p in _pieces)
+        () {
+          final n = f.sortVisible(p);
+          return [
+            for (var k = 0; k < n; k++)
+              () {
+                final t = f.order[k];
+                return (f.depth[triangles[t * 3]] + f.depth[triangles[t * 3 + 1]] + f.depth[triangles[t * 3 + 2]]) / 3;
+              }(),
+          ];
+        }(),
+    ];
+  }
+
+  /// Reused from frame to frame, so a turn allocates almost nothing.
+  _Frame? _scratch;
+  _Frame _frame(BrainView view) => (_scratch ??= _Frame(this))..project(view);
+
+  Int32List? _ramp;
+  int _rampFrom = 0, _rampTo = 0;
+
+  /// 256 shades from [background] (0) to [tissue] (255).
+  Int32List _shades(ui.Color background, ui.Color tissue) {
+    final from = background.toARGB32(), to = tissue.toARGB32();
+    if (_ramp == null || from != _rampFrom || to != _rampTo) {
+      _rampFrom = from;
+      _rampTo = to;
+      _ramp = Int32List.fromList([
+        for (var i = 0; i < 256; i++) ui.Color.lerp(background, tissue, i / 255)!.toARGB32(),
+      ]);
+    }
+    return _ramp!;
   }
 
   /// Paints the surface: lit tissue in [tissue] over [background], grooves dark.
+  ///
+  /// Runs every frame while the brain turns, so it works in flat typed
+  /// buffers: no per-vertex objects, a bucket sort instead of a full sort,
+  /// and grooves as batches of plain lines rather than stroked paths.
   void paint(ui.Canvas canvas, BrainView view, {required ui.Color tissue, required ui.Color background}) {
-    final f = _Frame(this, view);
-    final colors = Int32List(vertexCount);
+    final f = _frame(view);
+    final shades = _shades(background, tissue);
+    final colors = f.colors;
+    final n = normals;
+    final cY = view.cosY, sY = view.sinY, cP = view.cosP, sP = view.sinP;
     // Light from upper left, a little in front.
     const lx = -0.48, ly = 0.66, lz = 0.58;
     for (var i = 0; i < vertexCount; i++) {
-      final (nx, ny, nz) = view.turn(normals[i * 3], normals[i * 3 + 1], normals[i * 3 + 2]);
-      final diffuse = math.max(0.0, nx * lx + ny * ly + nz * lz);
+      final x = n[i * 3], y = n[i * 3 + 1], z = n[i * 3 + 2];
+      final rx = x * cY - z * sY;
+      final rz0 = x * sY + z * cY;
+      final ry = y * cP - rz0 * sP;
+      final rz = y * sP + rz0 * cP;
+      final dot = rx * lx + ry * ly + rz * lz;
+      final diffuse = dot > 0 ? dot : 0.0;
       // A soft rim so the outline reads against the dark page.
-      final rim = math.pow(1 - nz.abs().clamp(0.0, 1.0), 3).toDouble() * 0.16;
-      final g = gyri[i];
-      final light = (0.14 + 0.72 * diffuse + rim) * (0.5 + 0.5 * g);
-      final depth = ((f.depth[i] + 0.8) / 1.6).clamp(0.0, 1.0);
+      var edge = 1 - (rz < 0 ? -rz : rz);
+      if (edge < 0) edge = 0;
+      final rim = edge * edge * edge * 0.16;
+      final light = (0.14 + 0.72 * diffuse + rim) * (0.5 + 0.5 * gyri[i]);
+      var depth = (f.depth[i] + 0.8) / 1.6;
+      if (depth < 0) depth = 0;
+      if (depth > 1) depth = 1;
       final k = (0.04 + 0.56 * light) * (0.78 + 0.22 * depth);
-      colors[i] = ui.Color.lerp(background, tissue, k.clamp(0.0, 1.0))!.toARGB32();
+      var s = (k * 255 + 0.5).toInt();
+      if (s < 0) s = 0;
+      if (s > 255) s = 255;
+      colors[i] = shades[s];
     }
     final grooveWidth = math.max(0.6, view.scale * 0.0042);
     final groovePaint = ui.Paint()
       ..style = ui.PaintingStyle.stroke
       ..strokeCap = ui.StrokeCap.round
-      ..strokeJoin = ui.StrokeJoin.round
       ..strokeWidth = grooveWidth
       ..color = background.withValues(alpha: 0.62);
     final landmarkPaint = ui.Paint()
       ..style = ui.PaintingStyle.stroke
       ..strokeCap = ui.StrokeCap.round
-      ..strokeJoin = ui.StrokeJoin.round
       ..strokeWidth = grooveWidth * 1.5
       ..color = background.withValues(alpha: 0.72);
 
     // Far pieces first, so near ones cover them.
-    final order = [..._pieces]..sort((a, b) => f.meanDepth(a).compareTo(f.meanDepth(b)));
-    final shown = Uint8List(vertexCount);
+    final pieces = [..._pieces]..sort((a, b) => f.meanDepth(a).compareTo(f.meanDepth(b)));
+    final shown = f.shown..fillRange(0, vertexCount, 0);
     final screen = f.screen;
-    for (final piece in order) {
-      final tris = f.visible(piece);
-      if (tris.isEmpty) continue;
-      final idx = Uint16List(tris.length * 3);
-      for (var k = 0; k < tris.length; k++) {
-        final t = tris[k] % 1048576;
-        for (var c = 0; c < 3; c++) {
-          final v = triangles[t * 3 + c];
-          idx[k * 3 + c] = v;
-          shown[v] = 1;
-        }
+    final lines = f.lines;
+    final tissuePaint = ui.Paint();
+    for (final piece in pieces) {
+      final count = f.sortVisible(piece);
+      if (count == 0) continue;
+      final idx = Uint16List(count * 3);
+      for (var k = 0; k < count; k++) {
+        final t = f.order[k] * 3;
+        final a = triangles[t], b = triangles[t + 1], c = triangles[t + 2];
+        idx[k * 3] = a;
+        idx[k * 3 + 1] = b;
+        idx[k * 3 + 2] = c;
+        shown[a] = 1;
+        shown[b] = 1;
+        shown[c] = 1;
       }
       canvas.drawVertices(
         ui.Vertices.raw(ui.VertexMode.triangles, screen, colors: colors, indices: idx),
         ui.BlendMode.dst,
-        ui.Paint(),
+        tissuePaint,
       );
 
       // Grooves between the folds, where the surface faces you.
-      final groove = ui.Path();
+      var m = 0;
       for (var g = piece.grooveStart; g < piece.grooveEnd; g++) {
         final a0 = grooveEdges[g * 4], b0 = grooveEdges[g * 4 + 1];
         final a1 = grooveEdges[g * 4 + 2], b1 = grooveEdges[g * 4 + 3];
         if (shown[a0] + shown[b0] + shown[a1] + shown[b1] < 4) continue;
         final t0 = grooveT[g * 2], t1 = grooveT[g * 2 + 1];
-        groove
-          ..moveTo(screen[a0 * 2] + (screen[b0 * 2] - screen[a0 * 2]) * t0,
-              screen[a0 * 2 + 1] + (screen[b0 * 2 + 1] - screen[a0 * 2 + 1]) * t0)
-          ..lineTo(screen[a1 * 2] + (screen[b1 * 2] - screen[a1 * 2]) * t1,
-              screen[a1 * 2 + 1] + (screen[b1 * 2 + 1] - screen[a1 * 2 + 1]) * t1);
+        lines[m++] = screen[a0 * 2] + (screen[b0 * 2] - screen[a0 * 2]) * t0;
+        lines[m++] = screen[a0 * 2 + 1] + (screen[b0 * 2 + 1] - screen[a0 * 2 + 1]) * t0;
+        lines[m++] = screen[a1 * 2] + (screen[b1 * 2] - screen[a1 * 2]) * t1;
+        lines[m++] = screen[a1 * 2 + 1] + (screen[b1 * 2 + 1] - screen[a1 * 2 + 1]) * t1;
       }
-      canvas.drawPath(groove, groovePaint);
+      if (m > 0) canvas.drawRawPoints(ui.PointMode.lines, Float32List.sublistView(lines, 0, m), groovePaint);
 
       // The big named grooves, a little bolder.
-      final big = ui.Path();
+      m = 0;
       for (final line in piece.landmarks) {
-        var pen = false;
-        for (var i = 0; i < line.length; i++) {
-          final p = line[i];
+        var hasPen = false;
+        var px = 0.0, py = 0.0;
+        for (final p in line) {
           final facing = view.turn(p.nx, p.ny, p.nz).$3;
           if (facing < 0.08) {
-            pen = false;
+            hasPen = false;
             continue;
           }
           final (sx, sy, _, _) = view.project(p.x, p.y, p.z);
-          if (pen) {
-            big.lineTo(sx, sy);
-          } else {
-            big.moveTo(sx, sy);
-            pen = true;
+          if (hasPen && m + 4 <= lines.length) {
+            lines[m++] = px;
+            lines[m++] = py;
+            lines[m++] = sx;
+            lines[m++] = sy;
           }
+          px = sx;
+          py = sy;
+          hasPen = true;
         }
       }
-      canvas.drawPath(big, landmarkPaint);
+      if (m > 0) canvas.drawRawPoints(ui.PointMode.lines, Float32List.sublistView(lines, 0, m), landmarkPaint);
     }
   }
 }
@@ -222,28 +304,62 @@ class _Piece {
   final int vertexStart, vertexEnd, triangleStart, triangleEnd, grooveStart, grooveEnd;
   final List<List<BrainSurfacePoint>> landmarks;
 
-  _Piece(this.vertexStart, this.vertexEnd, this.triangleStart, this.triangleEnd, this.grooveStart,
-      this.grooveEnd, this.landmarks);
+  _Piece(
+    this.vertexStart,
+    this.vertexEnd,
+    this.triangleStart,
+    this.triangleEnd,
+    this.grooveStart,
+    this.grooveEnd,
+    this.landmarks,
+  );
 }
 
-/// One frame's projection of the mesh.
+/// One frame's projection of the mesh, in buffers kept between frames.
 class _Frame {
   final BrainSurface s;
   final Float32List screen;
   final Float32List depth;
-  final Float32List facing;
+  final Int32List colors;
+  final Uint8List shown;
 
-  _Frame(this.s, BrainView view)
-      : screen = Float32List(s.vertexCount * 2),
-        depth = Float32List(s.vertexCount),
-        facing = Float32List(s.vertexCount) {
-    final p = s.positions, n = s.normals;
+  /// Visible triangles of the piece last sorted, far to near.
+  final Int32List order;
+
+  /// Scratch for [sortVisible]: each candidate's bucket and triangle.
+  final Int32List _bucketOf;
+  final Int32List _candidate;
+  final Int32List _starts = Int32List(_buckets + 1);
+
+  /// Line segments (x0, y0, x1, y1) for one batch of grooves.
+  final Float32List lines;
+
+  static const int _buckets = 2048;
+
+  _Frame(this.s)
+    : screen = Float32List(s.vertexCount * 2),
+      depth = Float32List(s.vertexCount),
+      colors = Int32List(s.vertexCount),
+      shown = Uint8List(s.vertexCount),
+      order = Int32List(s.triangleCount),
+      _bucketOf = Int32List(s.triangleCount),
+      _candidate = Int32List(s.triangleCount),
+      lines = Float32List(math.max(s.grooveT.length * 2, 4096));
+
+  void project(BrainView view) {
+    final p = s.positions;
+    final cY = view.cosY, sY = view.sinY, cP = view.cosP, sP = view.sinP;
+    final scale = view.scale, cx = view.cx, cy = view.cy;
     for (var i = 0; i < s.vertexCount; i++) {
-      final (sx, sy, d, _) = view.project(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]);
-      screen[i * 2] = sx;
-      screen[i * 2 + 1] = sy;
-      depth[i] = d;
-      facing[i] = view.turn(n[i * 3], n[i * 3 + 1], n[i * 3 + 2]).$3;
+      final x = p[i * 3], y = p[i * 3 + 1], z = p[i * 3 + 2];
+      final rx = x * cY - z * sY;
+      final rz0 = x * sY + z * cY;
+      final ry = y * cP - rz0 * sP;
+      final rz = y * sP + rz0 * cP;
+      final k = scale * BrainView.fov / (BrainView.fov - rz);
+      screen[i * 2] = cx + rx * k;
+      screen[i * 2 + 1] = cy - ry * k;
+      depth[i] = rz;
     }
   }
 
@@ -255,22 +371,40 @@ class _Frame {
     return sum / math.max(1, p.vertexEnd - p.vertexStart);
   }
 
-  /// [piece]'s triangles facing you, farthest first, each as
-  /// `depthKey * 2^20 + index`.
-  List<int> visible(_Piece piece) {
+  /// Puts [piece]'s triangles that face you into [order], farthest first,
+  /// with a bucket sort on depth (linear time), and returns how many.
+  int sortVisible(_Piece piece) {
     final t = s.triangles;
-    final out = <int>[];
+    var n = 0;
+    var lo = double.infinity, hi = -double.infinity;
     for (var k = piece.triangleStart; k < piece.triangleEnd; k++) {
       final a = t[k * 3], b = t[k * 3 + 1], c = t[k * 3 + 2];
       final ax = screen[a * 2], ay = screen[a * 2 + 1];
       final area = (screen[b * 2] - ax) * (screen[c * 2 + 1] - ay) - (screen[b * 2 + 1] - ay) * (screen[c * 2] - ax);
       if (area >= 0) continue;
       final d = depth[a] + depth[b] + depth[c];
-      final key = ((d + 6) * 4000).round().clamp(0, 0x7FFFFFF);
-      out.add(key * 1048576 + k); // not <<: the web has 32-bit shifts
+      if (d < lo) lo = d;
+      if (d > hi) hi = d;
+      _candidate[n++] = k;
     }
-    out.sort();
-    return out;
+    if (n == 0) return 0;
+    final span = hi - lo;
+    final per = span > 0 ? (_buckets - 1) / span : 0.0;
+    _starts.fillRange(0, _buckets + 1, 0);
+    for (var i = 0; i < n; i++) {
+      final k = _candidate[i];
+      final d = depth[t[k * 3]] + depth[t[k * 3 + 1]] + depth[t[k * 3 + 2]];
+      final b = ((d - lo) * per).toInt();
+      _bucketOf[i] = b;
+      _starts[b + 1]++;
+    }
+    for (var b = 0; b < _buckets; b++) {
+      _starts[b + 1] += _starts[b];
+    }
+    for (var i = 0; i < n; i++) {
+      order[_starts[_bucketOf[i]]++] = _candidate[i];
+    }
+    return n;
   }
 }
 
@@ -347,13 +481,13 @@ class _Builder {
   }
 
   BrainSurface done() => BrainSurface._(
-        Float32List.fromList(pos),
-        Float32List.fromList(nrm),
-        Float32List.fromList(gyr),
-        Uint16List.fromList(tri),
-        Uint16List.fromList(grooves),
-        Float32List.fromList(grooveT),
-        parts,
-        pieces,
-      );
+    Float32List.fromList(pos),
+    Float32List.fromList(nrm),
+    Float32List.fromList(gyr),
+    Uint16List.fromList(tri),
+    Uint16List.fromList(grooves),
+    Float32List.fromList(grooveT),
+    parts,
+    pieces,
+  );
 }
