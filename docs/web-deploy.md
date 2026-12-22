@@ -2,7 +2,7 @@
 
 The Flutter app also builds for the browser. Phones and narrow windows get the
 phone UI, desktop browsers the desktop UI (it switches live when the window is
-resized). It installs as a PWA on Android Chrome. It is hosted on subiserver,
+resized). It installs as a PWA on Android Chrome. It is hosted on the home server,
 next to Navidrome and the NaviVibe services, behind the Cloudflare Tunnel that
 already runs there.
 
@@ -21,7 +21,7 @@ This page is the **one-time setup**. To publish a new version of the web app, se
 
 What the server has today (checked read-only): no nginx and no Caddy binary;
 Docker with the `caddy:latest` image already pulled (the `~/subimusic-proxy`
-Caddy is not running); port 8090 free; `subi` in the `docker` group; `/opt`
+Caddy is not running); port 8090 free; `<user>` in the `docker` group; `/opt`
 owned by root.
 
 ## How the web app signs in (no password stored)
@@ -99,7 +99,7 @@ scp -r tool/web/server <user>@<host>:~/navivibe-web-deploy
 On the server, create the folder once (the only sudo in this step):
 
 ```bash
-sudo install -d -o subi -g subi /opt/navivibe-web
+sudo install -d -o <user> -g <user> /opt/navivibe-web
 ```
 
 Deploy the newest release's web zip (GitHub releases from `main` carry

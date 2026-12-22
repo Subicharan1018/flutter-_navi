@@ -39,3 +39,8 @@ Independent of the five above; needs only weekly-exploration-v1 and `fetch_acces
 ## reshuffle-v2 (Reshuffle stops learning from rejected songs)
 Needs reshuffle-v1. Shuffle server only, one restart:
 `scp -r tool/server/reshuffle-v2 subi@<server>:~/ && cd ~/reshuffle-v2 && bash install.sh --check && bash install.sh && sudo systemctl restart navivibe`
+
+## events-cache-v1 (the first request after the events cache expires no longer waits ~6 s)
+Independent of the others; patches only `navivibe/discover.py`. Shuffle server only, one restart:
+`scp -r tool/server/events-cache-v1 <user>@<server>:~/ && cd ~/events-cache-v1 && bash install.sh --check && bash install.sh && sudo systemctl restart navivibe`
+(`--check` also re-runs every existing server test that reads the events cache.) The first app open right after a restart still loads the events once.

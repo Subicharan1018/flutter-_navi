@@ -18,6 +18,23 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2026-12-22 · Claude · main
+- Did, `[skip release]`: new server package `tool/server/events-cache-v1`. The play-events
+  cache (`discover._all_events`) is now renewed in one background thread while the old copy
+  is served, so discovery, rotation, catalog and weekly exploration no longer wait ~6 s
+  after each expiry. Listed in INSTALL-ORDER.md and reference/server.md; `docs/web-deploy.md`
+  now uses placeholders for the server user and name.
+- Verified: package tests 6 passed on a stub tree; `bash -n install.sh` clean; patch
+  anchors match the live file once. No Dart change, so no `flutter` runs.
+- Open: **not installed** (owner runs `install.sh --check`, `install.sh`, then the sudo
+  restart). Not run against the real server code.
+- Open, uncommitted in other local branches (not on main): connection pool
+  (`claude/kind-hodgkin-14c018`, no launch speed-up measured yet), playlist delta loading
+  (`claude/elegant-babbage-45c9c6`), server-asleep banner and `power-status-v1`
+  (`claude/laughing-elion-17b7a5`), Rust research doc (`claude/cranky-goldstine-3aa91a`).
+  The first three each fix the same `lib/offline_service.dart` import lines, which break
+  `flutter analyze` on main.
+
 ### 2026-12-16 · Claude · claude/own-playlists (on main 83053a0, not pushed)
 - Did, your playlists only, `[skip release]`: Navidrome sends an admin every user's
   playlists. Home's "Your Playlists" shelf now lists only the signed-in user's own
