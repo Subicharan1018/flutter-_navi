@@ -12,6 +12,7 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -19,12 +20,15 @@ import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart' hide PlayerState;
 import 'package:navivibe/utils/platform_utils.dart';
 import 'package:navivibe/core/album_palette.dart';
 import 'package:navivibe/core/theme.dart';
 import 'package:navivibe/features/flow/logic/flow_controller.dart';
+import 'package:navivibe/features/live_sonar/live_sonar_feed.dart';
+import 'package:navivibe/widgets/instruments/live_sonar.dart';
 import 'package:navivibe/lyrics/controllers/lyrics_controller.dart';
 import 'package:navivibe/lyrics/models/lyric_line.dart';
 import 'package:navivibe/models/song.dart';
@@ -221,6 +225,7 @@ Widget _app({
   required Widget home,
   bool playing = true,
   Duration pos = const Duration(seconds: 71),
+  List<Override> extra = const [],
 }) {
   final queue = _songs.contains(current) ? _songs : [current, ..._songs.skip(1)];
   final idx = queue.indexOf(current);
@@ -244,6 +249,7 @@ Widget _app({
       nowPlayingArtworkProvider.overrideWith(() => _FixedArtwork(art)),
       lyricsControllerProvider.overrideWith(_FakeLyrics.new),
       if (_FakePlayer.queueName == 'Flow') flowProvider.overrideWith(_ActiveFlow.new),
+      ...extra,
     ],
     child: ThemeTokens(
       tokens: tokens,
@@ -634,4 +640,64 @@ void main() {
       });
     }
   }
+
+  // ── Live sonar prototype ───────────────────────────────────────────────────
+  //
+  // Now Playing with the full-size sonar fed three moments of a song (a quiet
+  // intro, a verse, a drop). Pictures go to build/live_sonar/.
+  final sonarMoments = <String, SonarFrame>{
+    'quiet': _sonarFrame(level: 0.18, bass: 0.22, mid: 0.12, high: 0.05, seed: 1),
+    'verse': _sonarFrame(level: 0.5, bass: 0.55, mid: 0.42, high: 0.22, seed: 2),
+    'drop': _sonarFrame(level: 0.95, bass: 1.0, mid: 0.75, high: 0.5, seed: 3),
+  };
+  for (final m in sonarMoments.entries) {
+    for (final (label, size) in const [('phone', Size(390, 844)), ('square', Size(412, 700))]) {
+      testWidgets('live sonar prototype — ${m.key} ($label)', (tester) async {
+        debugDisableShadows = false;
+        await tester.runAsync(_prepareCovers);
+        await tester.runAsync(ArtworkField.precache);
+        final song = _songs[0];
+        final art = (await tester.runAsync(() => _artworkFor(song)))!;
+        tester.view.physicalSize = size * 3;
+        tester.view.devicePixelRatio = 3;
+        tester.view.padding = const FakeViewPadding(top: 47 * 3, bottom: 34 * 3);
+        addTearDown(tester.view.reset);
+        final key = GlobalKey();
+        // Start quiet, then cut to this moment so the onset sends rings out.
+        final feed = ValueNotifier<SonarFrame>(sonarMoments['quiet']!);
+        await tester.pumpWidget(_app(
+          current: song,
+          art: art,
+          extra: [sonarFeedProvider.overrideWithValue(feed)],
+          home: RepaintBoundary(key: key, child: const NowPlayingScreen()),
+        ));
+        await _settle(tester);
+        feed.value = m.value;
+        for (var i = 0; i < 12; i++) {
+          await tester.pump(const Duration(milliseconds: 34));
+        }
+        expect(find.byType(LiveSonar), findsOneWidget);
+        final boundary = key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        final image = await tester.runAsync(() => boundary.toImage(pixelRatio: 3));
+        final bytes = await tester.runAsync(() => image!.toByteData(format: ui.ImageByteFormat.png));
+        final dir = Directory('build/live_sonar')..createSync(recursive: true);
+        File('${dir.path}/np_sonar_${label}_${m.key}.png').writeAsBytesSync(bytes!.buffer.asUint8List());
+        debugDisableShadows = true;
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 3));
+      });
+    }
+  }
+}
+
+/// A plausible spectrum: bass-heavy slope with a little per-band texture.
+SonarFrame _sonarFrame({required double level, required double bass, required double mid, required double high, required int seed}) {
+  final bands = Float32List(SonarFrame.bandCount);
+  for (var i = 0; i < bands.length; i++) {
+    final f = i / (bands.length - 1);
+    final base = f < 0.35 ? bass + (mid - bass) * (f / 0.35) : mid + (high - mid) * ((f - 0.35) / 0.65);
+    final h = ((i * 73 + seed * 151) % 97) / 97.0;
+    bands[i] = (base * (0.75 + h * 0.5)).clamp(0.0, 1.0);
+  }
+  return SonarFrame(level: level, bands: bands);
 }

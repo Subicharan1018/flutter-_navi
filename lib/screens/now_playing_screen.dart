@@ -12,6 +12,8 @@ import '../features/film_credits/logic/credit_index.dart' show CreditRole;
 import '../features/film_credits/ui/credit_widgets.dart' show openPersonFromPlayer;
 import '../features/flow/logic/flow_controller.dart' show flowProvider;
 import '../features/flow/ui/flow_pill.dart';
+import '../features/live_sonar/live_sonar_feed.dart';
+import '../widgets/instruments/live_sonar.dart';
 import '../features/peak_moments/ui/peak_mark_button.dart';
 import '../features/peak_moments/ui/peak_scrubber.dart';
 
@@ -699,6 +701,11 @@ class _StageState extends State<_Stage> with SingleTickerProviderStateMixin {
             : Rect.fromLTWH((w - artSize) / 2, top0, artSize, artSize);
         const small = Rect.fromLTWH(20, _headerTop, _headerArt, _headerArt);
         final stride = bleed ? w : artSize + _coverGap;
+        // The sonar fills the width above the title, centred where the
+        // square cover would sit, so it frames the art in either layout.
+        final sonarSide = math.min(w - 12, room + 12);
+        final coverCentre = Offset(w / 2, top0 + artSize / 2);
+        final sonarRect = Rect.fromCenter(center: coverCentre, width: sonarSide, height: sonarSide);
         _stride = stride;
         // Where on the page the art ends, for the colour it fades into.
         final tintY = bleedTop != null
@@ -832,6 +839,24 @@ class _StageState extends State<_Stage> with SingleTickerProviderStateMixin {
                     ),
                   ),
                 ),
+
+                // Live sonar: full size over the art, moving with the song.
+                if (t < 1)
+                  Positioned.fromRect(
+                    rect: sonarRect.shift(Offset(dx, 0)),
+                    child: IgnorePointer(
+                      child: Opacity(
+                        opacity: (1 - t * 2.5).clamp(0.0, 1.0),
+                        child: Consumer(
+                          builder: (context, ref, _) => LiveSonar(
+                            feed: ref.watch(sonarFeedProvider),
+                            ink: const Color(0xFFFFFFFF),
+                            running: widget.playing && inPlayer,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
 
                 // Title block.
                 Positioned(
