@@ -1,4 +1,3 @@
-import 'dart:ui' as ui;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -195,33 +194,24 @@ class _IsobarPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // A weather chart's own marks: isobar contours you can see, and the wind
-    // as short streaks along its direction (not a cloud of dots).
+    paintEtchedPlate(canvas, size, ink, grainCount: 120);
     _ensureContours(size);
-    _contourPaint.color = ink.withValues(alpha: 0.26);
+    _contourPaint.color = ink.withValues(alpha: 0.11);
     for (final path in _cachedContours!) {
       canvas.drawPath(path, _contourPaint);
     }
 
+    buckets.clear();
     final dim = active ? 1.0 : 0.42;
-    final n = px.length;
-    if (_streaks.length != n * 4) _streaks = Float32List(n * 4);
-    for (var i = 0; i < n; i++) {
+    for (var i = 0; i < px.length; i++) {
       final x = px[i] * size.width;
       final y = py[i] * size.height;
-      _streaks[i * 4] = x;
-      _streaks[i * 4 + 1] = y;
-      _streaks[i * 4 + 2] = x - vx[i] * 20;
-      _streaks[i * 4 + 3] = y - vy[i] * 20;
+      buckets.add(x, y, 0.88 * dim);
+      buckets.add(x - vx[i] * 26, y - vy[i] * 26, 0.45 * dim);
+      buckets.add(x - vx[i] * 52, y - vy[i] * 52, 0.20 * dim);
     }
-    _streakPaint.color = ink.withValues(alpha: 0.55 * dim);
-    canvas.drawRawPoints(ui.PointMode.lines, _streaks, _streakPaint);
+    buckets.paint(canvas, ink, baseStroke: 1.05, peakStroke: 1.7);
   }
-
-  Float32List _streaks = Float32List(0);
-  final Paint _streakPaint = Paint()
-    ..strokeWidth = 1.2
-    ..strokeCap = StrokeCap.round;
 
   @override
   bool shouldRepaint(_IsobarPainter old) =>

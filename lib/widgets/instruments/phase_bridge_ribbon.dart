@@ -266,6 +266,8 @@ class _PhaseRibbonPainter extends CustomPainter {
   final Paint _linePaint = Paint()..strokeCap = StrokeCap.round;
   final Paint _strokePaint = Paint()..style = PaintingStyle.stroke;
   final Paint _fillPaint = Paint();
+  final Path _curveOut = Path();
+  final Path _curveIn = Path();
 
   _PhaseRibbonPainter({
     required this.envA,
@@ -282,6 +284,7 @@ class _PhaseRibbonPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    paintEtchedPlate(canvas, size, ink, grainCount: 140);
     if (crossfadeSeconds != null) {
       _paintCrossfade(canvas, size, crossfadeSeconds!);
     } else {
@@ -332,80 +335,73 @@ class _PhaseRibbonPainter extends CustomPainter {
     }
   }
 
-  /// Crossfade's own mark: two lengths of tape. The outgoing song is a solid
-  /// band that thins out over the overlap, the incoming one a hollow band that
-  /// swells in, laid over each other for the crossfade seconds. Off is a butt
-  /// splice: the two meet at one seam, gapless.
   void _paintCrossfade(Canvas canvas, Size size, int sec) {
-    final cy = size.height * 0.5;
-    final half = size.height * 0.24;
+    final cy = size.height * 0.54;
+    final amp = size.height * 0.34;
     final overlapFrac = (sec / 12.0).clamp(0.0, 0.85);
     final mid = size.width * 0.5;
     final halfOverlap = size.width * overlapFrac * 0.45;
     final zoneLeft = mid - halfOverlap;
     final zoneRight = mid + halfOverlap;
-    final span = math.max(1.0, zoneRight - zoneLeft);
 
-    // Gain at x for each song (equal power across the overlap).
-    double out(double x) {
-      if (sec <= 0) return x <= mid ? 1 : 0;
-      final u = ((x - zoneLeft) / span).clamp(0.0, 1.0);
-      return math.cos(u * math.pi * 0.5);
+    // Equal-power fade curves across the overlap chamber (reusing Path instances).
+    _curveOut.reset();
+    _curveIn.reset();
+    const steps = 64;
+    final span = zoneRight - zoneLeft;
+    for (var i = 0; i <= steps; i++) {
+      final u = i / steps;
+      final x = zoneLeft + u * span;
+      final gOut = math.cos(u * math.pi * 0.5);
+      final gIn = math.sin(u * math.pi * 0.5);
+      final yo = cy + amp * (0.85 - gOut * 1.45);
+      final yi = cy + amp * (0.85 - gIn * 1.45);
+      if (i == 0) {
+        _curveOut.moveTo(x, yo);
+        _curveIn.moveTo(x, yi);
+      } else {
+        _curveOut.lineTo(x, yo);
+        _curveIn.lineTo(x, yi);
+      }
     }
 
-    double inn(double x) {
-      if (sec <= 0) return x >= mid ? 1 : 0;
-      final u = ((x - zoneLeft) / span).clamp(0.0, 1.0);
-      return math.sin(u * math.pi * 0.5);
+    // Track A filaments fading out, Track B fading in (single reused Paint).
+    _linePaint.strokeWidth = 1.2;
+    for (var i = 0; i < envA.length; i++) {
+      final x = (i / (envA.length - 1)) * size.width;
+      final u = halfOverlap > 1 ? ((x - zoneLeft) / span).clamp(0.0, 1.0) : (x < mid ? 0.0 : 1.0);
+      final gOut = math.cos(u * math.pi * 0.5);
+      final gIn = math.sin(u * math.pi * 0.5);
+
+      if (gOut > 0.04) {
+        final h = envA[i] * amp * gOut;
+        _linePaint.color = ink.withValues(alpha: 0.25 + 0.65 * gOut);
+        canvas.drawLine(Offset(x, cy - h), Offset(x, cy + h), _linePaint);
+      }
+      if (gIn > 0.04) {
+        final h = envB[i] * amp * gIn;
+        _linePaint.color = ink.withValues(alpha: 0.20 + 0.65 * gIn);
+        canvas.drawLine(Offset(x, cy - h), Offset(x, cy + h), _linePaint);
+      }
     }
 
-    Path band(double Function(double) gain, double from, double to) {
-      const steps = 48;
-      final top = <Offset>[];
-      final bottom = <Offset>[];
-      for (var i = 0; i <= steps; i++) {
-        final x = from + (to - from) * i / steps;
-        final h = half * gain(x);
-        top.add(Offset(x, cy - h));
-        bottom.add(Offset(x, cy + h));
-      }
-      final p = Path()..moveTo(top.first.dx, top.first.dy);
-      for (final o in top.skip(1)) {
-        p.lineTo(o.dx, o.dy);
-      }
-      for (final o in bottom.reversed) {
-        p.lineTo(o.dx, o.dy);
-      }
-      return p..close();
-    }
-
-    final aEnd = sec <= 0 ? mid : zoneRight;
-    final bStart = sec <= 0 ? mid : zoneLeft;
-    _fillPaint.color = ink.withValues(alpha: 0.55);
-    canvas.drawPath(band(out, 0, aEnd), _fillPaint);
-    final incoming = band(inn, bStart, size.width);
-    _fillPaint.color = ink.withValues(alpha: 0.10);
-    canvas.drawPath(incoming, _fillPaint);
-    _strokePaint
-      ..strokeWidth = 1.2
-      ..color = ink.withValues(alpha: 0.85);
-    canvas.drawPath(incoming, _strokePaint);
-
-    if (sec <= 0) {
-      // The splice: one seam, a hair wider than the tape.
+    if (sec > 0) {
+      _strokePaint
+        ..strokeWidth = 1.5
+        ..color = ink.withValues(alpha: 0.65);
+      canvas.drawPath(_curveOut, _strokePaint);
+      _strokePaint.color = ink;
+      canvas.drawPath(_curveIn, _strokePaint);
+      _strokePaint
+        ..strokeWidth = 0.75
+        ..color = ink.withValues(alpha: 0.22);
+      canvas.drawRect(Rect.fromLTRB(zoneLeft, 8, zoneRight, size.height - 8), _strokePaint);
+    } else {
+      // Gapless splice seam.
       _linePaint
         ..color = ink
         ..strokeWidth = 1.5;
-      canvas.drawLine(Offset(mid, cy - half - 5), Offset(mid, cy + half + 5), _linePaint);
-    } else {
-      // The overlap's two ends, as fine ticks above and below the tape.
-      _linePaint
-        ..color = ink.withValues(alpha: 0.45)
-        ..strokeWidth = 1;
-      for (final x in [zoneLeft, zoneRight]) {
-        canvas.drawLine(Offset(x, cy - half - 6), Offset(x, cy - half - 2), _linePaint);
-        canvas.drawLine(Offset(x, cy + half + 2), Offset(x, cy + half + 6), _linePaint);
-      }
+      canvas.drawLine(Offset(mid, 10), Offset(mid, size.height - 10), _linePaint);
     }
   }
 

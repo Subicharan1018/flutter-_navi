@@ -232,7 +232,7 @@ void main() {
       final plate = tester.getRect(find.byType(ChladniPlate));
       final curve = tester.getRect(find.byType(EqCurve));
       expect(plate.bottom, lessThanOrEqualTo(curve.top));
-      expect(plate.height, lessThanOrEqualTo(64));
+      expect(plate.height, inInclusiveRange(100, 120));
       expect(plate.right, lessThanOrEqualTo(390));
       expect(find.text('Peak +6 dB at 1KHz'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());

@@ -375,7 +375,8 @@ class _ChladniPainter extends CustomPainter {
 
     buckets.clear();
     final n = px.length;
-    final dim = enabled ? 1.0 : 0.38;
+    // Off: the resting figure, quieter but still readable (not loose specks).
+    final dim = enabled ? 1.0 : 0.6;
     final bandScale = activeBand != null ? 0.96 : 0.80;
     for (var i = 0; i < n; i++) {
       final sx = insetX + (px[i] * 0.5 + 0.5) * w;

@@ -279,9 +279,7 @@ class _InstrumentDisclosure extends StatefulWidget {
 }
 
 class _InstrumentDisclosureState extends State<_InstrumentDisclosure> {
-  // Phone: open from the start, so the drawing never hides behind a tap.
-  // Desktop keeps it folded so the chart's rows stay in a 1000 px window.
-  bool _open = !PlatformUtils.isDesktop;
+  bool _open = false;
 
   @override
   Widget build(BuildContext context) {
