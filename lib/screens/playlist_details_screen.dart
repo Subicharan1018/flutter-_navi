@@ -15,6 +15,7 @@ import '../core/motion.dart';
 import '../core/theme.dart';
 import '../models/composer.dart';
 import '../models/download_state.dart';
+import '../models/library_sort.dart';
 import '../models/playlist.dart';
 import '../models/playlist_access.dart';
 import '../models/song.dart';
@@ -26,6 +27,7 @@ import '../providers/pins_provider.dart';
 import '../providers/player_provider.dart';
 import '../providers/settings_provider.dart';
 import '../utils/format.dart';
+import '../utils/library_sorting.dart';
 import '../utils/platform_utils.dart';
 import '../utils/playlist_actions.dart';
 import '../utils/queue_actions.dart';
@@ -42,6 +44,7 @@ import '../widgets/ui/media.dart';
 import '../widgets/ui/playlist_cover.dart';
 import '../widgets/ui/states.dart';
 import '../widgets/ui/swipe_actions.dart';
+import 'library/sort_menu.dart';
 import 'playlist_editor.dart';
 import 'playlist_suggestions.dart';
 import 'song_picker_screen.dart';
@@ -86,13 +89,39 @@ class _PlaylistDetailsScreenState extends ConsumerState<PlaylistDetailsScreen> {
     }
   }
 
+  /// How this playlist's songs are sorted (kept on the device, per playlist).
+  LibrarySortPreference get _sort => ref.read(playlistSortProvider(_playlist.id));
+
+  /// True in the playlist's own order, first to last: the only order in which
+  /// dragging songs to new places makes sense.
+  bool get _inPlaylistOrder =>
+      _sort.field == LibrarySortField.playlistOrder && _sort.direction == LibrarySortDirection.asc;
+
   /// Offline, the songs on this device; else every song (Apple Music shows
-  /// a playlist this way while there is no connection).
+  /// a playlist this way while there is no connection). In the chosen sort.
   List<Song> get _shown {
-    if (!ref.read(isOfflineProvider)) return _songs;
+    if (!ref.read(isOfflineProvider)) return sortSongs(_songs, _sort);
     final dl = ref.read(downloadStateProvider);
-    return _songs.where((s) => dl[s.id]?.status == SongDownloadStatus.downloaded).toList();
+    return sortSongs(_songs.where((s) => dl[s.id]?.status == SongDownloadStatus.downloaded).toList(), _sort);
   }
+
+  static const _sortFields = [
+    LibrarySortField.playlistOrder,
+    LibrarySortField.name,
+    LibrarySortField.artistName,
+    LibrarySortField.album,
+    LibrarySortField.recentlyAdded,
+    LibrarySortField.recentlyPlayed,
+    LibrarySortField.playCount,
+    LibrarySortField.duration,
+  ];
+
+  Widget _sortPicker() => SortPicker(
+        pref: playlistSortProvider(_playlist.id),
+        fields: _sortFields,
+        usual: LibrarySortField.playlistOrder,
+        onPick: (f) => ref.read(playlistSortProvider(_playlist.id).notifier).setSort(f),
+      );
 
   List<Song> get _visible => _query.isEmpty
       ? _shown
@@ -158,7 +187,7 @@ class _PlaylistDetailsScreenState extends ConsumerState<PlaylistDetailsScreen> {
     // Find the tapped song by identity: offline filtering can drop songs
     // ahead of it, so the on-screen index isn't the queue index.
     final start = from == null ? 0 : playable.indexOf(from);
-    await n.setQueue(playable, start < 0 ? 0 : start, playlistName: _playlist.name, unshuffledSongs: _songs);
+    await n.setQueue(playable, start < 0 ? 0 : start, playlistName: _playlist.name, unshuffledSongs: sortSongs(_songs, _sort));
   }
 
   // ── Editing ───────────────────────────────────────────────────────────────
@@ -314,6 +343,9 @@ class _PlaylistDetailsScreenState extends ConsumerState<PlaylistDetailsScreen> {
         ? null
         : MoodPalette.of(ref.watch(playlistMoodProvider(playlistCoverKey(_playlist))), seed: _playlist.id).albumPalette;
     final readOnly = _readOnly;
+    // The sort is part of what the page shows: rebuild when it changes.
+    ref.watch(playlistSortProvider(_playlist.id));
+    final inOrder = _inPlaylistOrder;
 
     return ArtworkPage(
       paletteCoverId: ownCover ? _playlist.resolvedCoverArtId(_songs) : null,
@@ -392,9 +424,11 @@ class _PlaylistDetailsScreenState extends ConsumerState<PlaylistDetailsScreen> {
                         ? NaviSearchField(controller: _search, placeholder: 'Find in Playlist')
                         : const SizedBox.shrink(),
                   ),
+                  if (!_editing) _sortPicker(),
                   // The table's selection, Delete and drag replace Edit mode on desktop.
-                  // Offline a change couldn't be saved, so there is no Edit.
-                  if (!readOnly && !_editing && !offline && _query.isEmpty && !useSongTable())
+                  // Offline a change couldn't be saved, so there is no Edit; nor in
+                  // another sort, where a drag would have no clear meaning.
+                  if (!readOnly && !_editing && !offline && _query.isEmpty && inOrder && !useSongTable())
                     _BarTextAction(label: 'Edit', onTap: () => setState(() => _editing = true)),
                 ],
               ),
@@ -448,15 +482,23 @@ class _PlaylistDetailsScreenState extends ConsumerState<PlaylistDetailsScreen> {
               onRemove: () => _remove(_songs[i]),
             ),
           )
-        else if (useSongTable())
+        else if (useSongTable()) ...[
+          // Desktop: the sort sits above the table, and the column headers follow it.
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(Space.gutter, 0, Space.gutter, Space.xs),
+            sliver: SliverToBoxAdapter(child: Align(alignment: Alignment.centerRight, child: _sortPicker())),
+          ),
           SongTableSliver(
             songs: visible,
             playlistId: readOnly ? null : _playlist.id,
             showDateAdded: false,
             onPlay: (song, ordered) => _playOrdered(song, ordered),
             onRemove: readOnly ? null : _removeAll,
-            onReorder: _query.isEmpty && !readOnly ? _moveSongs : null,
-          )
+            onReorder: _query.isEmpty && !readOnly && inOrder ? _moveSongs : null,
+            sort: _sort,
+            onSort: (f) => ref.read(playlistSortProvider(_playlist.id).notifier).setSort(f),
+          ),
+        ]
         else
           SliverFixedExtentList(
             itemExtent: SongTile.extent,

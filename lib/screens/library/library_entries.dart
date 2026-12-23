@@ -47,6 +47,14 @@ class LibEntry {
   /// Seconds, and a release year (0: none), for the list view's columns.
   final int duration;
   final int year;
+
+  /// When it came into the library (a playlist: was made), when a playlist
+  /// last changed, when an album was last played and how often; null or 0
+  /// where the server doesn't say.
+  final DateTime? added;
+  final DateTime? updated;
+  final DateTime? played;
+  final int plays;
   final String? artUrl;
   final NaviGlyph placeholder;
   final bool circular;
@@ -66,6 +74,10 @@ class LibEntry {
     required this.count,
     this.duration = 0,
     this.year = 0,
+    this.added,
+    this.updated,
+    this.played,
+    this.plays = 0,
     required this.artUrl,
     required this.placeholder,
     required this.onTap,
@@ -166,6 +178,8 @@ List<LibEntry> libraryEntries(BuildContext context, WidgetRef ref, LibKind kind)
             secondary: p.owner ?? '',
             count: p.songCount,
             duration: p.duration,
+            added: p.created,
+            updated: p.changed,
             artUrl: (p.coverArt ?? '').isEmpty ? null : svc.getCoverArtUrl(p.coverArt),
             placeholder: NaviGlyph.playlist,
             // Only your own playlists take dropped songs.
@@ -206,6 +220,9 @@ List<LibEntry> libraryEntries(BuildContext context, WidgetRef ref, LibKind kind)
             count: a.songCount,
             duration: a.duration,
             year: a.year,
+            added: a.created,
+            played: a.lastPlayed,
+            plays: a.playCount,
             artUrl: svc.getCoverArtUrl(a.coverArt),
             placeholder: NaviGlyph.library,
             onTap: () => navigateInApp(context, AlbumDetailsScreen(album: a)),

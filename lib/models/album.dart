@@ -9,6 +9,14 @@ class Album {
   final int year;
   final String genre;
 
+  /// When the album came into the library (Subsonic `created`).
+  final DateTime? created;
+
+  /// When it was last played and how often (Navidrome / OpenSubsonic
+  /// `played` and `playCount`); null and 0 where the server doesn't say.
+  final DateTime? lastPlayed;
+  final int playCount;
+
   Album({
     required this.id,
     required this.name,
@@ -19,6 +27,9 @@ class Album {
     required this.duration,
     this.year = 0,
     this.genre = '',
+    this.created,
+    this.lastPlayed,
+    this.playCount = 0,
   });
 
   factory Album.fromJson(Map<String, dynamic> json) {
@@ -40,6 +51,9 @@ class Album {
       duration: asInt(json['duration']),
       year: asInt(json['year']),
       genre: json['genre']?.toString() ?? '',
+      created: DateTime.tryParse(json['created']?.toString() ?? ''),
+      lastPlayed: DateTime.tryParse(json['played']?.toString() ?? ''),
+      playCount: asInt(json['playCount']),
     );
   }
 

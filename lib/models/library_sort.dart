@@ -6,7 +6,48 @@ import 'package:flutter/foundation.dart';
 // =============================================================================
 
 /// Sort field for library sections.
-enum LibrarySortField { name, recentlyAdded, playCount, duration, artistName }
+///
+/// Append only: the index is what is saved on the device.
+enum LibrarySortField {
+  name,
+  recentlyAdded,
+  playCount,
+  duration,
+  artistName,
+  album,
+  year,
+  recentlyPlayed,
+  songCount,
+
+  /// A playlist's last change (Subsonic `changed`).
+  updated,
+
+  /// The order the list has on the server (a playlist's own order).
+  playlistOrder;
+
+  /// The direction a field opens in: dates and counts newest or most first,
+  /// words A to Z, lengths shortest first.
+  LibrarySortDirection get firstDirection => switch (this) {
+        recentlyAdded || recentlyPlayed || playCount || updated || year || songCount => LibrarySortDirection.desc,
+        name || artistName || album || duration || playlistOrder => LibrarySortDirection.asc,
+      };
+}
+
+/// The direction of [field] in plain words ("Newest first", "A to Z").
+String sortDirectionWords(LibrarySortField field, LibrarySortDirection direction) {
+  final asc = direction == LibrarySortDirection.asc;
+  return switch (field) {
+    LibrarySortField.name || LibrarySortField.artistName || LibrarySortField.album => asc ? 'A to Z' : 'Z to A',
+    LibrarySortField.recentlyAdded ||
+    LibrarySortField.recentlyPlayed ||
+    LibrarySortField.updated ||
+    LibrarySortField.year =>
+      asc ? 'Oldest first' : 'Newest first',
+    LibrarySortField.playCount || LibrarySortField.songCount => asc ? 'Fewest first' : 'Most first',
+    LibrarySortField.duration => asc ? 'Shortest first' : 'Longest first',
+    LibrarySortField.playlistOrder => asc ? 'First to last' : 'Last to first',
+  };
+}
 
 /// Sort direction.
 enum LibrarySortDirection { asc, desc }
@@ -30,7 +71,8 @@ class LibrarySortPreference {
     direction: direction ?? this.direction,
   );
 
-  /// Flip direction if same field tapped again, otherwise reset to asc.
+  /// Flip direction if same field tapped again, otherwise open the new field
+  /// in its natural direction ([LibrarySortField.firstDirection]).
   LibrarySortPreference toggleField(LibrarySortField tapped) {
     if (tapped == field) {
       return copyWith(
@@ -39,7 +81,7 @@ class LibrarySortPreference {
             : LibrarySortDirection.asc,
       );
     }
-    return LibrarySortPreference(field: tapped);
+    return LibrarySortPreference(field: tapped, direction: tapped.firstDirection);
   }
 
   // ── Persistence keys ──────────────────────────────────────────────────────

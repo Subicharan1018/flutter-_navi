@@ -2,6 +2,9 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/artist.dart';
+import '../../models/library_sort.dart';
+import '../../providers/library_provider.dart';
+import '../../utils/library_sorting.dart';
 import '../../providers/settings_provider.dart';
 import '../../widgets/app_scaffold.dart' show navigateInApp;
 import '../../widgets/art/navi_icons.dart';
@@ -12,8 +15,9 @@ import '../../widgets/ui/large_title_page.dart';
 import '../../widgets/ui/media.dart';
 import '../../widgets/ui/states.dart';
 import '../artist_screen.dart';
+import 'sort_menu.dart';
 
-/// Every artist on the server, alphabetical.
+/// Every artist on the server, alphabetical (the page sorts it as chosen).
 final libraryArtistsProvider = FutureProvider.autoDispose<List<Artist>>((ref) async {
   final raw = await ref.watch(subsonicServiceProvider).getArtists();
   return [for (final m in raw) Artist.fromJson(m)]
@@ -26,10 +30,16 @@ class ArtistsPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final artists = ref.watch(libraryArtistsProvider);
+    final pref = ref.watch(librarySortProvider.select((m) => m[LibraryFilter.artists] ?? const LibrarySortPreference()));
+    final artists = ref.watch(libraryArtistsProvider).whenData((list) => sortArtists(list, pref));
     final svc = ref.read(subsonicServiceProvider);
     return LargeTitlePage(
       title: 'Artists',
+      trailing: const SortButton(
+        section: LibraryFilter.artists,
+        fields: [LibrarySortField.name, LibrarySortField.songCount],
+        labels: {LibrarySortField.name: 'Name', LibrarySortField.songCount: 'Number of Albums'},
+      ),
       onRefresh: () async => ref.invalidate(libraryArtistsProvider),
       slivers: artists.when(
         loading: () => const [SliverFillRemaining(hasScrollBody: false, child: LoadingState())],
