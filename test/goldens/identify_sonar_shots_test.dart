@@ -17,8 +17,12 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navivibe/core/theme.dart';
+import 'package:navivibe/features/online_fetch/logic/online_fetch_providers.dart';
+import 'package:navivibe/features/recognize/data/recognize_models.dart';
 import 'package:navivibe/features/recognize/logic/recognize_controller.dart';
 import 'package:navivibe/features/recognize/ui/recognize_sheet.dart';
+import 'package:navivibe/providers/settings_provider.dart';
+import 'package:navivibe/services/subsonic_service.dart';
 import 'package:navivibe/utils/platform_utils.dart';
 import 'package:navivibe/widgets/desktop_dialogs.dart';
 
@@ -34,13 +38,18 @@ class _Scripted extends RecognizeController {
   final StreamController<double> feed = StreamController<double>.broadcast();
   @override
   RecognizeState build() => const RecognizeState(RecognizePhase.listening);
-  void set(RecognizePhase p) => state = RecognizeState(p);
+  void set(RecognizePhase p, {RecognizeResult? result}) => state = RecognizeState(p, result: result);
   @override
   Future<void> start() async {}
   @override
   Future<void> cancel() async {}
   @override
   Stream<double> levels() => feed.stream;
+}
+
+class _Subsonic extends Fake implements SubsonicService {
+  @override
+  String getCoverArtUrl(String? id, {int? size}) => '';
 }
 
 Future<void> _save(WidgetTester tester, String name) async {
@@ -100,7 +109,11 @@ Future<_Scripted> _open(WidgetTester tester) async {
   final tokens = AppThemeTokens.fallback;
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [recognizeProvider.overrideWith(() => ctl)],
+      overrides: [
+      recognizeProvider.overrideWith(() => ctl),
+      subsonicServiceProvider.overrideWithValue(_Subsonic()),
+      onlineFetchEnabledProvider.overrideWith((ref) async => true),
+    ],
       child: RepaintBoundary(
         key: _key,
         child: ThemeTokens(
@@ -180,6 +193,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 60));
     }
     await _save(tester, 'identify_4_identifying');
+    ctl.set(RecognizePhase.notFound);
+    await tester.pump(const Duration(milliseconds: 400));
+    await _save(tester, 'identify_6_not_found');
+    ctl.set(RecognizePhase.found,
+        result: RecognizeResult.fromJson({'recognized': true, 'title': 'Hukum', 'artist': 'Anirudh Ravichander', 'album': 'Jailer', 'library': <Object>[]}));
+    await tester.pump(const Duration(milliseconds: 400));
+    await _save(tester, 'identify_7_found');
     await tester.pumpWidget(const SizedBox());
   });
 

@@ -22,6 +22,10 @@ import '../logic/recognize_controller.dart';
 
 const _pad = EdgeInsets.symmetric(horizontal: Space.gutter);
 
+/// Height of the listening state, shared by every state so the sheet keeps
+/// its size as it moves between them (a result with actions may grow).
+const double _stageHeight = 336;
+
 /// "What's this song?": listens through the microphone for about eleven
 /// seconds, asks the server, and offers what to do with the answer — play it
 /// or queue it when it's in the library, fetch it when it isn't.
@@ -65,58 +69,76 @@ class _RecognizeSheetState extends ConsumerState<RecognizeSheet> {
   Widget build(BuildContext context) {
     final state = ref.watch(recognizeProvider);
     final ctl = ref.read(recognizeProvider.notifier);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(0, Space.sm, 0, Space.xl),
-      child: AnimatedSize(
-        duration: Motion.fast,
-        alignment: Alignment.topCenter,
-        child: switch (state.phase) {
-          RecognizePhase.idle => const SizedBox(height: 220),
-          // One widget for both, so the shape of what was heard carries over
-          // from listening into identifying.
-          RecognizePhase.listening || RecognizePhase.identifying => _Capture(
-            identifying: state.phase == RecognizePhase.identifying,
-            levels: ctl.levels,
-            onCancel: () {
-              ctl.cancel();
-              Navigator.of(context).pop();
-            },
+    // A bottom sheet is as wide as its content, and the listening column is
+    // only as wide as its longest line: claim the full width so every state
+    // spans the sheet. States also share one minimum height, so listening,
+    // identifying and the notices don't make the sheet jump.
+    return SizedBox(
+      width: double.infinity,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(0, Space.sm, 0, Space.xl),
+        child: AnimatedSize(
+          duration: Motion.fast,
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: _stageHeight),
+            // A result reads from the top, like any list; the other states
+            // sit in the middle of the shared height.
+            child: Align(
+              alignment: state.phase == RecognizePhase.found
+                  ? Alignment.topCenter
+                  : Alignment.center,
+              child: switch (state.phase) {
+                RecognizePhase.idle => const SizedBox.shrink(),
+                // One widget for both, so the shape of what was heard carries over
+                // from listening into identifying.
+                RecognizePhase.listening ||
+                RecognizePhase.identifying => _Capture(
+                  identifying: state.phase == RecognizePhase.identifying,
+                  levels: ctl.levels,
+                  onCancel: () {
+                    ctl.cancel();
+                    Navigator.of(context).pop();
+                  },
+                ),
+                RecognizePhase.needsPermission => _Notice(
+                  title: 'Allow the microphone',
+                  message:
+                      'NaviVibe listens for about ten seconds to work out what’s playing. '
+                      'The recording is sent to your own server and deleted straight after.',
+                  actionLabel: 'Allow Microphone',
+                  onAction: ctl.start,
+                ),
+                RecognizePhase.blocked => _Notice(
+                  title: 'Microphone is off',
+                  message:
+                      'Turn on Microphone for NaviVibe in Settings to identify songs.',
+                  actionLabel: 'Open Settings',
+                  onAction: ctl.openSettings,
+                ),
+                RecognizePhase.notFound => _Notice(
+                  title: 'Couldn’t identify that',
+                  message:
+                      'Move closer to the music, turn it up a little and try again. '
+                      'Songs with a lot of talking or noise over them are hard to catch.',
+                  actionLabel: 'Try Again',
+                  onAction: ctl.start,
+                ),
+                RecognizePhase.failed => _Notice(
+                  title: 'Couldn’t identify songs right now',
+                  message: state.message ?? 'Try again in a moment.',
+                  actionLabel: 'Try Again',
+                  onAction: ctl.start,
+                ),
+                RecognizePhase.found => _Found(
+                  result: state.result!,
+                  hostContext: widget.hostContext,
+                  onAgain: ctl.start,
+                ),
+              },
+            ),
           ),
-          RecognizePhase.needsPermission => _Notice(
-            title: 'Allow the microphone',
-            message:
-                'NaviVibe listens for about ten seconds to work out what’s playing. '
-                'The recording is sent to your own server and deleted straight after.',
-            actionLabel: 'Allow Microphone',
-            onAction: ctl.start,
-          ),
-          RecognizePhase.blocked => _Notice(
-            title: 'Microphone is off',
-            message:
-                'Turn on Microphone for NaviVibe in Settings to identify songs.',
-            actionLabel: 'Open Settings',
-            onAction: ctl.openSettings,
-          ),
-          RecognizePhase.notFound => _Notice(
-            title: 'Couldn’t identify that',
-            message:
-                'Move closer to the music, turn it up a little and try again. '
-                'Songs with a lot of talking or noise over them are hard to catch.',
-            actionLabel: 'Try Again',
-            onAction: ctl.start,
-          ),
-          RecognizePhase.failed => _Notice(
-            title: 'Couldn’t identify songs right now',
-            message: state.message ?? 'Try again in a moment.',
-            actionLabel: 'Try Again',
-            onAction: ctl.start,
-          ),
-          RecognizePhase.found => _Found(
-            result: state.result!,
-            hostContext: widget.hostContext,
-            onAgain: ctl.start,
-          ),
-        },
+        ),
       ),
     );
   }
