@@ -174,6 +174,7 @@ class _ScopePainter extends CustomPainter {
     double x(int i) => pad + (checks < 2 ? w / 2 : w * i / (checks - 1));
     double y(int ms) => pad + h - (ms / top).clamp(0.0, 1.0) * h;
 
+    paintEtchedPlate(canvas, size, ink, grainCount: 90);
     // The scope's own face: a screen with a square graticule (ten time
     // divisions, centre line marked), so it reads as a CRT, not a chart.
     final face = RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(6));

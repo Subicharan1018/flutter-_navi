@@ -160,6 +160,7 @@ class _SievePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    paintEtchedPlate(canvas, size, ink, grainCount: 110);
 
     final slitWidth = size.width * (0.18 + 0.52 * matchRatio);
     final slitHalf = slitWidth * 0.5;
@@ -254,6 +255,10 @@ class MatchSieve extends StatelessWidget {
   }
 }
 
+/// How strong a found cell is: quieter than the figures above the strip, so
+/// the numbers lead and the tally only backs them up.
+const double tallyFillAlpha = 0.42;
+
 class _TallyPainter extends CustomPainter {
   _TallyPainter({required this.matched, required this.total, required this.ink});
   final int matched;
@@ -270,11 +275,12 @@ class _TallyPainter extends CustomPainter {
     final filled = tallyFilled(matched: matched, total: total, cells: cells);
     final w = (size.width - gap * (cols - 1)) / cols;
     final h = (size.height - gap * (rows - 1)) / rows;
-    final solid = Paint()..color = ink.withValues(alpha: 0.9);
+    paintEtchedPlate(canvas, size, ink, grainCount: 60);
+    final solid = Paint()..color = ink.withValues(alpha: tallyFillAlpha);
     final hollow = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1
-      ..color = ink.withValues(alpha: 0.28);
+      ..color = ink.withValues(alpha: 0.16);
     for (var i = 0; i < cells; i++) {
       // Fill column by column, top then bottom, left to right.
       final c = i ~/ rows;

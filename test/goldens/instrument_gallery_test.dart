@@ -27,6 +27,7 @@ import 'package:navivibe/widgets/instruments/collaboration_loom.dart';
 import 'package:navivibe/widgets/instruments/harmonograph_view.dart';
 import 'package:navivibe/widgets/instruments/isobar_wind_field.dart';
 import 'package:navivibe/widgets/instruments/latency_oscilloscope.dart';
+import 'package:navivibe/widgets/instruments/moire_blend_field.dart';
 import 'package:navivibe/widgets/instruments/optical_sieve_field.dart';
 import 'package:navivibe/widgets/instruments/phase_bridge_ribbon.dart';
 import 'package:navivibe/widgets/instruments/ridge_seismograph.dart';
@@ -85,8 +86,8 @@ final List<_Shot> _shots = [
         hotspotRatios: const [.32, .61],
         onChanged: (_, _) {},
       ), 110),
-  ('04_eq_off', 'Equalizer plate, off', 'Settings › Playback › Equalizer', () => EqualizerPanel(equalizer: _eq()), 470),
-  ('05_eq_on', 'Equalizer plate, on', 'Settings › Playback › Equalizer', () => EqualizerPanel(equalizer: _eq(on: true)), 470),
+  ('04_eq_off', 'Equalizer plate, off', 'Settings › Playback › Equalizer', () => EqualizerPanel(equalizer: _eq()), 540),
+  ('05_eq_on', 'Equalizer plate, on', 'Settings › Playback › Equalizer', () => EqualizerPanel(equalizer: _eq(on: true)), 540),
   ('06_flywheel', 'Flywheel (playback speed)', 'Now Playing › More › Playback speed', () => Center(
         child: StrobeFlywheel(speed: 1.25, onChanged: (_) {}, size: 164),
       ), 190),
@@ -166,6 +167,9 @@ final List<_Shot> _shots = [
         alignment: Alignment.centerLeft,
         child: NocturnalHorizonArc(nightFrom: 1, nightTo: 6, queuedCount: 12, size: 78),
       ), 95),
+  ('23_blend_radial', 'Blend radial (not on any screen yet)', 'Built for Jam › a Blend, never placed there', () => const MoireBlendField(
+        matchPct: 72,
+      ), 200),
 ];
 
 Future<void> _shoot(WidgetTester tester, _Shot s, {int crossfade = 3}) async {

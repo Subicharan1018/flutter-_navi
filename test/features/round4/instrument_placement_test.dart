@@ -151,12 +151,12 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
 
-    testWidgets('phone: a small plate with its reading, above the curve', (tester) async {
+    testWidgets('phone: a plate big enough to read its pattern, beside its reading, above the curve', (tester) async {
       await _phone(tester);
       await pumpEq(tester);
       final plate = tester.getRect(find.byType(ChladniPlate));
       final curve = tester.getRect(find.byType(EqCurve));
-      expect(plate.height, lessThanOrEqualTo(64));
+      expect(plate.height, inInclusiveRange(100, 120));
       expect(plate.bottom, lessThanOrEqualTo(curve.top));
       expect(find.text('Equalizer off'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
@@ -243,6 +243,37 @@ void main() {
     test('last week is counted from the real day counts', () {
       expect(previousPeriodPlays(days(monday), StatsPeriod.week, monday), 70);
       expect(previousPeriodPlays(days(monday), StatsPeriod.all, monday), isNull);
+    });
+
+    testWidgets('early in the week, with no plays yet, the card shows last week\'s days, named so', (tester) async {
+      await _phone(tester);
+      tester.view.physicalSize = const Size(390, 2400);
+      final now = DateTime.now();
+      final monday = DateTime(now.year, now.month, now.day - (now.weekday - 1));
+      await tester.pumpWidget(ProviderScope(
+        retry: (_, _) => null,
+        overrides: [
+          listeningStatsProvider.overrideWith((ref, period) async => ListeningStatsResponse.fromJson({'total_plays': 0, 'total_minutes': 0, 'streak_days': 1})),
+          contributionGraphProvider.overrideWith((ref) async => ContributionGraphResponse(days: [
+                // Plays only before this week began.
+                for (var ago = 14; ago >= 1; ago--) ContributionDay(date: isoDate(DateTime(monday.year, monday.month, monday.day - ago)), count: 5),
+                for (var d = monday; !d.isAfter(now); d = DateTime(d.year, d.month, d.day + 1)) ContributionDay(date: isoDate(d), count: 0),
+              ])),
+          modelStatusProvider.overrideWith((ref) => Future.error('none')),
+          artistCoverUrlProvider.overrideWith((ref, name) async => null),
+        ],
+        child: ThemeTokens(
+          tokens: AppThemeTokens.fallback,
+          child: MaterialApp(theme: AppTheme.build(AppThemeTokens.fallback), home: const StatsScreen()),
+        ),
+      ));
+      await tester.pump(const Duration(seconds: 2));
+      final picker = find.descendant(of: find.byType(SummaryHero), matching: find.byType(StrataDayPicker));
+      expect(picker, findsOneWidget);
+      expect(tester.widget<StrataDayPicker>(picker).counts, List.filled(7, 5));
+      expect(find.text('Last week'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
     });
 
     testWidgets('phone: the day picker sits inside the hero card, and says last week', (tester) async {
@@ -442,6 +473,10 @@ void main() {
       expect(tallyFilled(matched: 1, total: 1000, cells: 48), 1);
       expect(tallyFilled(matched: 999, total: 1000, cells: 48), 47);
       expect(tallyFilled(matched: 10, total: 10, cells: 48), 48);
+    });
+
+    test('import tally stays quieter than the numbers it explains', () {
+      expect(tallyFillAlpha, lessThanOrEqualTo(0.5));
     });
 
     testWidgets('import result: a tally of cells, not a dot cloud', (tester) async {

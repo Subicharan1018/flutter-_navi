@@ -153,7 +153,15 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
             // One window for the figures, the sparkline and the day picker:
             // the server's week starts on Monday, its month on the 1st.
             final window = statsWindow(days, shown, now);
-            final shownDays = window.any((d) => d.$2 > 0) ? window : const <(DateTime, int)>[];
+            // Early in a week (or month) with no plays yet, the card shows the
+            // period before instead of no chart at all, and says so.
+            final previous = previousWindow(days, shown, now);
+            final thisPeriod = window.any((d) => d.$2 > 0);
+            final shownDays = thisPeriod
+                ? window
+                : previous.any((d) => d.$2 > 0)
+                    ? previous
+                    : const <(DateTime, int)>[];
             final before = previousPeriodPlays(days, shown, now);
             // Each section eases in once, the first time it scrolls into view.
             final sections = <Widget>[
@@ -184,10 +192,20 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
                     // Plays by day over the same window, as a day picker inside the card.
                     dayPicker: shownDays.isEmpty
                         ? null
-                        : StrataDayPicker(
-                            key: ValueKey('stats-strata-${shown.name}'),
-                            days: [for (final d in shownDays) dayLabel(d.$1, now)],
-                            counts: [for (final d in shownDays) d.$2],
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (!thisPeriod && shown.previousName != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: Space.xs),
+                                  child: Text(shown.previousName!, style: ThemeTokens.of(context).footnote),
+                                ),
+                              StrataDayPicker(
+                                key: ValueKey('stats-strata-${shown.name}-$thisPeriod'),
+                                days: [for (final d in shownDays) dayLabel(d.$1, now)],
+                                counts: [for (final d in shownDays) d.$2],
+                              ),
+                            ],
                           ),
                   ),
                 ),
@@ -264,6 +282,21 @@ List<(DateTime, int)> statsWindow(List<ContributionDay> days, StatsPeriod period
   return [
     for (final d in _dated(days))
       if (!d.$1.isBefore(from) && !d.$1.isAfter(today)) d,
+  ];
+}
+
+/// The days of the period before this one (last week, last month), oldest
+/// first; empty for All Time.
+List<(DateTime, int)> previousWindow(List<ContributionDay> days, StatsPeriod period, DateTime now) {
+  if (period == StatsPeriod.all) return const [];
+  final end = periodStart(period, now);
+  final start = switch (period) {
+    StatsPeriod.week => DateTime(end.year, end.month, end.day - 7),
+    _ => DateTime(end.year, end.month - 1, 1),
+  };
+  return [
+    for (final d in _dated(days))
+      if (!d.$1.isBefore(start) && d.$1.isBefore(end)) d,
   ];
 }
 

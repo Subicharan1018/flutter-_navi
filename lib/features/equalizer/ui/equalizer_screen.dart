@@ -205,7 +205,8 @@ class _CurveWithPlate extends StatelessWidget {
   final bool enabled;
 
   static const double _plate = 168;
-  static const double _compactPlate = 56;
+  // Big enough to read the sand's figure on a phone, still beside its reading.
+  static const double _compactPlate = 112;
 
   @override
   Widget build(BuildContext context) {
