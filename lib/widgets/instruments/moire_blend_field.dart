@@ -8,6 +8,14 @@ import 'instrument_canvas.dart';
 
 enum BlendFilterSide { all, yours, both, theirs }
 
+/// Radius of each ring set. Height-bound on a wide strip; in a square (the
+/// Blend page's cover spot) it shrinks just enough that both sets, however far
+/// apart the match puts them, stay inside the square.
+double blendRingRadius(Size size, int matchPct) {
+  final sepFactor = 1.28 - (matchPct.clamp(0, 100) / 100.0) * 0.96;
+  return math.min(size.height * 0.43, size.width * 0.47 / (1 + sepFactor / 2));
+}
+
 /// Counter-rotating monochrome Moiré interference lattices for Social Blends.
 ///
 /// Two concentric particle/ring lattices overlap by `matchPct` (`0..100`).
@@ -121,9 +129,10 @@ class _MoirePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    paintEtchedPlate(canvas, size, ink, grainCount: 150);
     final angle = clock.elapsed * 0.16;
     final cy = size.height * 0.5;
-    final radius = math.min(size.height * 0.43, size.width * 0.28);
+    final radius = blendRingRadius(size, matchPct);
     final rSq = radius * radius;
     final sep = radius * (1.28 - (matchPct.clamp(0, 100) / 100.0) * 0.96);
     final cLeftX = size.width * 0.5 - sep * 0.5;

@@ -283,6 +283,7 @@ class _OrbitPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final c = size.center(Offset.zero);
     final r = size.shortestSide * 0.4;
+    paintEtchedPlate(canvas, size, ink, grainCount: 16);
     _stroke
       ..strokeCap = StrokeCap.butt
       ..strokeWidth = 0.9
