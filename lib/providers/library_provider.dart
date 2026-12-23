@@ -10,6 +10,7 @@ import '../models/library_sort.dart';
 import '../models/playlist.dart';
 import '../models/playlist_access.dart';
 import '../models/song.dart';
+import '../utils/library_sorting.dart';
 import 'settings_provider.dart';
 import '../features/library_extras/logic/library_extras_providers.dart' show hiddenSongsProvider;
 import 'download_provider.dart';
@@ -183,7 +184,9 @@ Future<List<Song>> _getCachedSongs(AppDatabase db) async {
 }
 
 /// Library sections; keys the per-section sort preference and the song pager.
-enum LibraryFilter { allSongs, playlists, albums, downloaded }
+/// A library list with its own remembered sort. Append only: the sort is
+/// saved under each value's name.
+enum LibraryFilter { allSongs, playlists, albums, downloaded, artists }
 
 // ---------------------------------------------------------------------------
 // Connectivity-aware providers (Feature 3: Offline Mode)
@@ -529,39 +532,6 @@ List<Song> _sortSongsByCreated(List<Song> songs) {
 }
 
 // ---------------------------------------------------------------------------
-// Sort comparators (pure top-level functions — safe to call from isolates)
-// ---------------------------------------------------------------------------
-
-int _sortCompareAlbum(Album a, Album b, LibrarySortPreference pref) {
-  final cmp = switch (pref.field) {
-    LibrarySortField.name => a.name.toLowerCase().compareTo(
-      b.name.toLowerCase(),
-    ),
-    LibrarySortField.recentlyAdded => 0, // Albums have no creation date
-    LibrarySortField.playCount => 0, // Albums have no play count
-    LibrarySortField.duration => a.duration.compareTo(b.duration),
-    LibrarySortField.artistName => a.artist.toLowerCase().compareTo(
-      b.artist.toLowerCase(),
-    ),
-  };
-  return pref.direction == LibrarySortDirection.asc ? cmp : -cmp;
-}
-
-int _sortComparePlaylist(Playlist a, Playlist b, LibrarySortPreference pref) {
-  final cmp = switch (pref.field) {
-    LibrarySortField.name => a.name.toLowerCase().compareTo(
-      b.name.toLowerCase(),
-    ),
-    // Playlists have no creation date, play count, duration, or artist field.
-    LibrarySortField.recentlyAdded => 0,
-    LibrarySortField.playCount => 0,
-    LibrarySortField.duration => 0,
-    LibrarySortField.artistName => 0,
-  };
-  return pref.direction == LibrarySortDirection.asc ? cmp : -cmp;
-}
-
-// ---------------------------------------------------------------------------
 // LibrarySortNotifier — per-section sort state, persisted to Hive prefs box
 // ---------------------------------------------------------------------------
 
@@ -615,6 +585,41 @@ class LibrarySortNotifier
   }
 }
 
+/// How one playlist's songs are sorted, kept on the device for each playlist
+/// (opening another playlist doesn't change it). Starts in the playlist's
+/// own order.
+class PlaylistSortNotifier extends Notifier<LibrarySortPreference> {
+  PlaylistSortNotifier(this.playlistId);
+  final String playlistId;
+
+  static String fieldKey(String id) => 'playlist_sort_field_$id';
+  static String dirKey(String id) => 'playlist_sort_dir_$id';
+
+  static const initial = LibrarySortPreference(field: LibrarySortField.playlistOrder);
+
+  @override
+  LibrarySortPreference build() {
+    if (!Hive.isBoxOpen('prefs')) return initial;
+    final fi = HiveBoxes.prefs.get(fieldKey(playlistId));
+    final di = HiveBoxes.prefs.get(dirKey(playlistId));
+    if (fi is! int) return initial;
+    return LibrarySortPreference(
+      field: LibrarySortField.values[fi.clamp(0, LibrarySortField.values.length - 1)],
+      direction: di is int ? LibrarySortDirection.values[di.clamp(0, 1)] : LibrarySortDirection.asc,
+    );
+  }
+
+  void setSort(LibrarySortField field) {
+    state = state.toggleField(field);
+    if (!Hive.isBoxOpen('prefs')) return;
+    HiveBoxes.prefs.put(fieldKey(playlistId), state.field.index);
+    HiveBoxes.prefs.put(dirKey(playlistId), state.direction.index);
+  }
+}
+
+final playlistSortProvider =
+    NotifierProvider.autoDispose.family<PlaylistSortNotifier, LibrarySortPreference, String>(PlaylistSortNotifier.new);
+
 final librarySortProvider =
     NotifierProvider<
       LibrarySortNotifier,
@@ -632,8 +637,7 @@ final sortedAlbumsProvider = Provider<AsyncValue<List<Album>>>((ref) {
   final sortPrefs = ref.watch(librarySortProvider);
   final pref = sortPrefs[LibraryFilter.albums] ?? const LibrarySortPreference();
   return ref.watch(libraryAlbumsProvider).whenData((albums) {
-    final sorted = [...albums]..sort((a, b) => _sortCompareAlbum(a, b, pref));
-    return sorted;
+    return sortAlbums(albums, pref);
   });
 });
 
@@ -650,9 +654,7 @@ final sortedPlaylistsProvider = Provider<AsyncValue<List<Playlist>>>((ref) {
   final pref =
       sortPrefs[LibraryFilter.playlists] ?? const LibrarySortPreference();
   return ref.watch(playlistsProvider).whenData((playlists) {
-    final sorted = [...playlists]
-      ..sort((a, b) => _sortComparePlaylist(a, b, pref));
-    return sorted;
+    return sortPlaylists(playlists, pref);
   });
 });
 
@@ -903,7 +905,9 @@ class PaginatedSongsNotifier extends StateNotifier<PaginatedSongsState> {
                 ? OrderingMode.asc
                 : OrderingMode.desc,
           );
-        }
+        },
+        // Ties (same artist, album or year) read A to Z by title.
+        (t) => OrderingTerm(expression: t.trackName),
       ]);
 
       query.limit(pageSize, offset: currentOffset);
@@ -973,6 +977,16 @@ class PaginatedSongsNotifier extends StateNotifier<PaginatedSongsState> {
         return table.durationSec;
       case LibrarySortField.artistName:
         return table.artistName;
+      case LibrarySortField.album:
+        return table.albumName;
+      case LibrarySortField.year:
+        return table.year;
+      // Not offered for the whole library (the mirror has no such column).
+      case LibrarySortField.recentlyPlayed:
+      case LibrarySortField.songCount:
+      case LibrarySortField.updated:
+      case LibrarySortField.playlistOrder:
+        return table.trackName;
     }
   }
 }

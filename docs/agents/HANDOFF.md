@@ -18,6 +18,27 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2026-12-23 · Claude · claude/project-thread-ppck9a
+- Did, `[skip release]`: sort options everywhere. Phone/tablet/TV/narrow web: Sort on Playlists
+  (Name, Recently Added, Recently Updated, Number of Songs, Length), Artists (Name, Number of
+  Albums), Albums (+Year, Recently Added, Recently Played, Most Played), Songs (+Album, Year),
+  and a playlist page (Playlist Order, Title, Artist, Album, Recently Added, Recently Played,
+  Most Played, Length; remembered per playlist; Edit only in playlist order). Desktop: Library
+  page sort remembered per tab, plus Recently added/updated/played and Most played; playlist
+  page gets a sort button above the table and the headers follow it; Songs table headers follow
+  the remembered sort (whole library, via SQL). Album reads `created`/`played`/`playCount`,
+  Playlist reads `created`/`changed` (Subsonic/OpenSubsonic fields). One sorter:
+  `lib/utils/library_sorting.dart`. `LibrarySortField` and `LibraryFilter` appended only.
+  Dates and counts now open newest/most first (was oldest first for Recently Added).
+- Verified: `flutter analyze --no-pub lib test` no issues; `flutter test --no-pub
+  --exclude-tags golden` 2796 passed, 1 skipped. New: test/models/library_sort_test.dart,
+  test/utils/library_sorting_test.dart, test/screens/library_sort_ui_test.dart,
+  test/screens/desktop_sort_test.dart, a song_table_test case. Screenshot tool
+  test/goldens/sort_shots_test.dart (SORT_SHOTS_DIR). Not run on a real device.
+- Open: desktop playlist goldens in song_table_goldens_test (playlist table, shell, find) will
+  differ by the new sort row: re-record on Windows. song_table.dart gained optional `sort`/`onSort`.
+- Release: `[skip release]`, not pushed.
+
 ### 2026-12-22 · Claude · main
 - Did, `[skip release]`: new server package `tool/server/events-cache-v1`. The play-events
   cache (`discover._all_events`) is now renewed in one background thread while the old copy
