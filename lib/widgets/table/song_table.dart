@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/focus/navi_focus.dart';
 import '../shell/desktop/desktop_layout.dart';
 import '../../core/theme.dart';
+import '../../models/library_sort.dart';
 import '../ui/navi_icon_button.dart';
 import '../ui/sliver_width_builder.dart';
 import '../ui/states.dart';
@@ -78,6 +79,12 @@ class SongTableSliver extends ConsumerStatefulWidget {
   /// column where there is room. Null = no such column.
   final String? Function(Song song)? whyLabel;
 
+  /// A sort the page keeps (and remembers): the headers show it, a header click
+  /// asks [onSort] for it, and [songs] are shown in the order given. Null: the
+  /// table sorts by its headers itself, until it is closed.
+  final LibrarySortPreference? sort;
+  final void Function(LibrarySortField field)? onSort;
+
   const SongTableSliver({
     super.key,
     required this.songs,
@@ -89,6 +96,8 @@ class SongTableSliver extends ConsumerStatefulWidget {
     this.showAlbum = true,
     this.showDateAdded = false,
     this.whyLabel,
+    this.sort,
+    this.onSort,
   });
 
   @override
@@ -554,7 +563,36 @@ class SongTableState extends ConsumerState<SongTableSliver> {
 
   // ── Build ─────────────────────────────────────────────────────────────────
 
-  void _toggleSort(SongSort s) => setState(() {
+  /// The header that matches a page's sort, if one does.
+  static SongSort _headerFor(LibrarySortField f) => switch (f) {
+        LibrarySortField.name => SongSort.title,
+        LibrarySortField.album => SongSort.album,
+        LibrarySortField.recentlyAdded => SongSort.added,
+        LibrarySortField.duration => SongSort.duration,
+        _ => SongSort.none,
+      };
+
+  static LibrarySortField? _fieldFor(SongSort s) => switch (s) {
+        SongSort.title => LibrarySortField.name,
+        SongSort.album => LibrarySortField.album,
+        SongSort.added => LibrarySortField.recentlyAdded,
+        SongSort.duration => LibrarySortField.duration,
+        SongSort.none => null,
+      };
+
+  void _toggleSort(SongSort s) {
+    final ask = widget.onSort;
+    if (ask != null) {
+      final f = _fieldFor(s);
+      if (f == null) return;
+      setState(_clearSelection);
+      ask(f);
+      return;
+    }
+    _toggleLocalSort(s);
+  }
+
+  void _toggleLocalSort(SongSort s) => setState(() {
         _clearSelection();
         if (_sort != s) {
           _sort = s;
@@ -591,8 +629,8 @@ class SongTableState extends ConsumerState<SongTableSliver> {
           pinned: true,
           delegate: _HeaderDelegate(
             columns: cols,
-            sort: _sort,
-            asc: _asc,
+            sort: widget.sort != null ? _headerFor(widget.sort!.field) : _sort,
+            asc: widget.sort != null ? widget.sort!.direction == LibrarySortDirection.asc : _asc,
             focus: _focus,
             onKey: _onKey,
             onSort: _toggleSort,
