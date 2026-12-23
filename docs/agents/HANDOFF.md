@@ -18,6 +18,24 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2026-12-23 · Claude · claude/multi-select-download (rebased on main 74e23ae)
+- Did, `[skip release]`: pick several songs and download them on Windows and Linux (the
+  desktop song table, `lib/widgets/table/song_table.dart`, so Songs, playlists, albums,
+  artists, Favorites, search results and category pages). A tick box per row (on hover, on
+  a picked row, on every row once two are picked; clicking it ticks without clearing the
+  rest), a Select all box in the header, `Download N` in the selection bar (then
+  `Downloading X of Y`, then `Downloaded`; failed downloads are tried again), `Download N
+  Songs` in the right-click menu of a multi-selection, Ctrl+arrow moves the cursor without
+  changing the selection and Ctrl+Space ticks. Under 640 px the bar keeps icons only.
+  Phones, TV and web unchanged (no multi-select there before either; web has no downloads).
+- Verified: `flutter analyze --no-pub lib test` no issues; `flutter test --no-pub
+  --exclude-tags golden` 2781 passed, 1 skipped (Linux, Flutter 3.47.0). Pictures by eye
+  only; not run on real Windows.
+- Open: the # column now starts with the tick box, so numbers sit 24 px further right.
+  Desktop goldens with a song table need re-recording on Windows (playlist_*, songs_*,
+  shell_*, state_songs_* and any other page with the table). Rebased on the sort change: its
+  sort row and header sorting kept beside the tick boxes.
+
 ### 2026-12-23 · Claude · claude/project-thread-ppck9a
 - Did, `[skip release]`: sort options everywhere. Phone/tablet/TV/narrow web: Sort on Playlists
   (Name, Recently Added, Recently Updated, Number of Songs, Length), Artists (Name, Number of

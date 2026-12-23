@@ -193,7 +193,7 @@ void main() {
   });
 
   group('alignment', () {
-    testWidgets('table text starts at the page\'s left edge, like the title; the wash reaches just outside it', (tester) async {
+    testWidgets('the table starts at the page\'s left edge, like the title; the wash reaches just outside it', (tester) async {
       await size(tester, 1366, 768);
       await tester.pumpWidget(_app(CustomScrollView(slivers: [
         SliverPadding(
@@ -201,9 +201,12 @@ void main() {
           sliver: SongTableSliver(songs: [_s(1), _s(2)], onPlay: (a, b) {}),
         ),
       ])));
-      final left = tester.getTopLeft(find.text('#')).dx;
-      expect(left, 24, reason: 'the # column starts where the page title does');
-      expect(tester.getTopLeft(find.text('1')).dx, 24);
+      // The tick box (Select all in the header, one per row) leads the # column
+      // and starts where the page title does; the numbers line up just after it.
+      final box = tester.getTopLeft(find.bySemanticsLabel('Select all')).dx;
+      expect(box, 24, reason: 'the # column starts where the page title does');
+      final num = tester.getTopLeft(find.text('#')).dx;
+      expect(tester.getTopLeft(find.text('1')).dx, num, reason: 'row numbers sit under the # label');
       final wash = find.descendant(of: find.ancestor(of: find.text('Song A'), matching: find.byType(Stack)).first, matching: find.byType(DecoratedBox)).first;
       expect(tester.getTopLeft(wash).dx, 16, reason: 'the hover and selected wash start 8 px outside the text edge');
     });
