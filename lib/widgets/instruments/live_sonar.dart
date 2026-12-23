@@ -23,10 +23,9 @@ class SonarFrame {
   static final SonarFrame silent = SonarFrame(level: 0, bands: Float32List(bandCount), live: false);
 }
 
-/// Full-size sonar for Now Playing: the Identify sonar's look (vernier rim,
-/// acoustic membrane, echo rings, dust) driven by the song itself.
+/// Full-size sonar for Now Playing: the Identify sonar's look (acoustic
+/// membrane, echo rings, dust; no rim or dial) driven by the song itself.
 ///
-/// - The rim's 72 ticks are a radial spectrum: each grows with its band.
 /// - The membrane's outline follows the spectrum, bass at the bottom and
 ///   treble at the top, mirrored left and right.
 /// - A jump in loudness (a kick, a drop) sends an echo ring outward.
@@ -182,7 +181,6 @@ class _LiveSonarPainter extends CustomPainter {
   _LiveSonarPainter({required this.clock, required this.state, required this.dust, required this.ink})
       : super(repaint: clock);
 
-  static const int _ticks = 72;
   static const int _segs = 144;
 
   @override
@@ -190,29 +188,16 @@ class _LiveSonarPainter extends CustomPainter {
     final time = clock.elapsed;
     final cx = size.width / 2, cy = size.height / 2;
     final c = Offset(cx, cy);
-    // One centre, one boundary: everything sits inside the tick ring.
+    // One centre, no rim or dial: the outline carries the spectrum, and
+    // nothing is drawn past [ceiling].
     final rim = size.shortestSide / 2 - 1;
-    final tickMax = rim * 0.11;
-    final ceiling = rim - tickMax - 8; // the membrane never reaches the ticks
-    final baseR = rim * 0.34;
+    final ceiling = rim - 6;
+    final baseR = rim * 0.36;
     final span = ceiling - baseR - 6;
     final level = state.level;
     final breathe = state.live ? 0.0 : 0.03 * math.sin(time * 1.4);
 
-    // Rim: 72 ticks pointing in, each a spectrum bar (no outer circle).
-    final dirs = unitRingDirs(_ticks);
-    for (var i = 0; i < _ticks; i++) {
-      // unitRingDirs starts at angle 0 (3 o'clock); shift so frac 0 is top.
-      final frac = ((i / _ticks) + 0.25) % 1.0;
-      final v = state.bandAt(frac);
-      final major = i % 6 == 0;
-      final len = (major ? 6.0 : 3.0) + v * (tickMax - 6);
-      _tick.color = ink.withValues(alpha: (major ? 0.45 : 0.22) + v * 0.4);
-      final ux = dirs[i * 2], uy = dirs[i * 2 + 1];
-      canvas.drawLine(Offset(cx + ux * (rim - len), cy + uy * (rim - len)), Offset(cx + ux * (rim - 1.5), cy + uy * (rim - 1.5)), _tick);
-    }
-
-    // Echo rings from onsets: born at the membrane, gone before the ticks.
+    // Echo rings from onsets: born at the membrane, gone before the edge.
     for (final born in state.rings) {
       final p = (time - born) / _LiveSonarState._ringLife;
       if (p < 0 || p >= 1) continue;
