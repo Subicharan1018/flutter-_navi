@@ -1,12 +1,11 @@
-// Round 2: the harmonograph ("song shape") is placed in Smart Shuffle's brain
-// section, for the song you tap, and only when the server sent every feature
-// it draws from (energy, mood, acoustic, dance and tempo). Nothing is guessed.
+// The harmonograph ("song shape") sits in Smart Shuffle's Why These Songs
+// section, for the highest-ranked pick whose every feature came from the
+// server (energy, mood, acoustic, dance and tempo). Nothing is guessed.
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navivibe/core/theme.dart';
 import 'package:navivibe/features/ai_shuffle/data/models/recommended_song.dart';
-import 'package:navivibe/features/ai_shuffle/ui/widgets/brain_field.dart';
 import 'package:navivibe/features/ai_shuffle/ui/widgets/taste_math.dart';
 import 'package:navivibe/features/ai_shuffle/ui/widgets/taste_studio.dart';
 import 'package:navivibe/models/song.dart';
@@ -44,7 +43,7 @@ void main() {
     final flat = TastePoint.of(_song('s2'), _rec(audio: {..._all, 'energy': .2}));
     final third = TastePoint.of(_song('s3'), _rec(audio: {..._all, 'energy': .9}, tempo: 90));
 
-    Future<void> pump(WidgetTester tester) async {
+    Future<void> pump(WidgetTester tester, {List<TastePoint>? points}) async {
       PlatformUtils.debugDesktopOverride = true;
       tester.view.physicalSize = const Size(1280, 1400);
       tester.view.devicePixelRatio = 1;
@@ -55,7 +54,13 @@ void main() {
           tokens: AppThemeTokens.fallback,
           child: Scaffold(
             body: SingleChildScrollView(
-              child: TasteStudio(points: [shaped, flat, third], dial: null, onDial: (_) {}, onResetDial: () {}, onPlaySong: (_) {}),
+              child: TasteStudio(
+                points: points ?? [flat, shaped, third],
+                dial: null,
+                onDial: (_) {},
+                onResetDial: () {},
+                onPlaySong: (_) {},
+              ),
             ),
           ),
         ),
@@ -63,33 +68,21 @@ void main() {
       await tester.pump();
     }
 
-    Future<void> select(WidgetTester tester, String id) async {
-      tester.widget<BrainField>(find.byType(BrainField)).onSelect(id);
-      await tester.pump();
-    }
-
-    testWidgets('nothing picked: no song shape', (tester) async {
+    testWidgets('the top pick with every feature shows its shape, title and numbers, with no tap', (tester) async {
       await pump(tester);
-      expect(find.byType(HarmonographView), findsNothing);
-    });
-
-    testWidgets('a picked song with every feature shows its shape and its numbers in words', (tester) async {
-      await pump(tester);
-      await select(tester, 's1');
       final h = tester.widget<HarmonographView>(find.byType(HarmonographView));
       expect((h.energy, h.valence, h.acousticness, h.danceability, h.tempo), (.7, .4, .1, .65, 128.0));
+      expect(find.textContaining('Song s1'), findsOneWidget);
       expect(find.textContaining('128 BPM'), findsOneWidget);
     });
 
-    testWidgets('a picked song without a tempo shows no shape', (tester) async {
-      await pump(tester);
-      await select(tester, 's2');
+    testWidgets('no pick has a tempo: no song shape', (tester) async {
+      await pump(tester, points: [flat, flat]);
       expect(find.byType(HarmonographView), findsNothing);
     });
 
     testWidgets('the shape turns with the arrow keys and says so', (tester) async {
       await pump(tester);
-      await select(tester, 's1');
       final handle = tester.ensureSemantics();
       final shape = find.bySemanticsLabel(RegExp(r'^Song shape$'));
       expect(tester.getSemantics(shape).value, contains('tempo 128 beats per minute'));

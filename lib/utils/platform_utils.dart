@@ -80,10 +80,6 @@ abstract final class PlatformUtils {
   /// True in a browser whose primary pointer is touch (no hover).
   static bool get isTouchWeb => kIsWeb && WebFormFactor.touchPrimary;
 
-  /// True while running under `flutter test`, where background isolates
-  /// would never finish inside a test's fake clock.
-  static bool get inFlutterTest => !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
-
   /// True only on Linux.
   static bool get isLinux =>
       !kIsWeb && Platform.isLinux && !Platform.environment.containsKey('FLUTTER_TEST');

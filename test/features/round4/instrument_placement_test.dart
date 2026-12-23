@@ -13,7 +13,7 @@ import 'package:navivibe/core/theme.dart';
 import 'package:navivibe/features/ai_shuffle/data/models/contribution_graph_response.dart';
 import 'package:navivibe/features/ai_shuffle/data/models/listening_stats_response.dart';
 import 'package:navivibe/features/ai_shuffle/logic/shuffle_providers.dart';
-import 'package:navivibe/features/ai_shuffle/ui/widgets/brain_field.dart';
+import 'package:navivibe/features/ai_shuffle/ui/widgets/energy_dial.dart';
 import 'package:navivibe/features/ai_shuffle/ui/widgets/taste_math.dart';
 import 'package:navivibe/features/ai_shuffle/ui/widgets/taste_studio.dart';
 import 'package:navivibe/features/equalizer/data/eq_engine.dart';
@@ -169,27 +169,36 @@ void main() {
     });
   });
 
-  group('Smart Shuffle brain', () {
+  group('Smart Shuffle, Why These Songs', () {
     TastePoint p(int i) => TastePoint(id: 'p$i', title: 'T$i', artist: 'A', score: .9 - i * .05, energy: .1 + i * .08, valence: .5, dance: .5);
-    Widget studio() => TasteStudio(
-          points: [for (var i = 0; i < 10; i++) p(i)],
+    Widget studio(List<TastePoint> points) => TasteStudio(
+          points: points,
           dial: null,
           onDial: (_) {},
           onResetDial: () {},
           onPlaySong: (_) {},
         );
 
-    testWidgets('phone: the brain is compact so the energy dial shows with it', (tester) async {
-      await _phone(tester);
-      await tester.pumpWidget(_app(studio()));
-      expect(tester.getSize(find.byType(BrainField)).height, lessThanOrEqualTo(210));
-      await tester.pumpWidget(const SizedBox());
-    });
+    for (final (name, setUp) in [('phone', _phone), ('desktop', _desktop)]) {
+      testWidgets('$name: no brain; the energy dial sits right under the header', (tester) async {
+        await setUp(tester);
+        await tester.pumpWidget(_app(studio([for (var i = 0; i < 10; i++) p(i)])));
+        expect(find.textContaining('brain'), findsNothing);
+        expect(find.textContaining('neuron'), findsNothing);
+        final header = tester.getRect(find.text('Why These Songs'));
+        final dial = tester.getRect(find.byType(EnergyDial));
+        expect(dial.top - header.bottom, lessThan(48), reason: 'no empty space where the brain was');
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
 
-    testWidgets('desktop: unchanged', (tester) async {
-      await _desktop(tester);
-      await tester.pumpWidget(_app(studio()));
-      expect(tester.getSize(find.byType(BrainField)).height, 320);
+    testWidgets('nothing to show (no energy spread, no song shape): the section is left out', (tester) async {
+      await _phone(tester);
+      final flat = [for (var i = 0; i < 5; i++) TastePoint(id: 'f$i', title: 'F$i', artist: 'A', score: .5, energy: 0, valence: 0, dance: 0)];
+      expect(TasteStudio.hasContent(flat), isFalse);
+      await tester.pumpWidget(_app(studio(flat)));
+      expect(find.text('Why These Songs'), findsNothing);
+      expect(tester.getSize(find.byType(TasteStudio)).height, 0);
       await tester.pumpWidget(const SizedBox());
     });
   });
