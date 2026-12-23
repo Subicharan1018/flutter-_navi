@@ -12,7 +12,7 @@ import '../../../widgets/add_to_playlist_dialog.dart';
 import '../../../widgets/art/navi_icons.dart';
 import '../../../widgets/cover_art.dart';
 import '../../../widgets/desktop_dialogs.dart';
-import '../../../widgets/instruments/sonar_membrane.dart';
+import '../../../widgets/instruments/sound_trace.dart';
 import '../../../widgets/ui/action_sheet.dart';
 import '../../../widgets/ui/media.dart';
 import '../../online_fetch/logic/online_fetch_providers.dart';
@@ -31,7 +31,10 @@ const _pad = EdgeInsets.symmetric(horizontal: Space.gutter);
 Future<void> showRecognizeSheet(BuildContext hostContext) async {
   // The recorder writes a temp file; the browser build has none (yet).
   if (!PlatformUtils.supportsSongRecognition) {
-    showToast(hostContext, 'Song recognition is in the Android and Windows apps');
+    showToast(
+      hostContext,
+      'Song recognition is in the Android and Windows apps',
+    );
     return;
   }
   await showPlatformSheet<void>(
@@ -69,13 +72,16 @@ class _RecognizeSheetState extends ConsumerState<RecognizeSheet> {
         alignment: Alignment.topCenter,
         child: switch (state.phase) {
           RecognizePhase.idle => const SizedBox(height: 220),
-          RecognizePhase.listening => _Listening(
+          // One widget for both, so the shape of what was heard carries over
+          // from listening into identifying.
+          RecognizePhase.listening || RecognizePhase.identifying => _Capture(
+            identifying: state.phase == RecognizePhase.identifying,
+            levels: ctl.levels,
             onCancel: () {
               ctl.cancel();
               Navigator.of(context).pop();
             },
           ),
-          RecognizePhase.identifying => const _Identifying(),
           RecognizePhase.needsPermission => _Notice(
             title: 'Allow the microphone',
             message:
@@ -116,17 +122,31 @@ class _RecognizeSheetState extends ConsumerState<RecognizeSheet> {
   }
 }
 
-/// The microphone is open: a quietly breathing disc around the mic glyph.
-class _Listening extends StatefulWidget {
+/// The microphone is open, then the clip is being matched. The room's
+/// loudness is written around the mic disc as it is recorded; one full turn
+/// is the whole clip. While identifying, the closed shape stays and a slow
+/// light reads it.
+class _Capture extends StatefulWidget {
+  final bool identifying;
+  final Stream<double> Function() levels;
   final VoidCallback onCancel;
-  const _Listening({required this.onCancel});
+  const _Capture({
+    required this.identifying,
+    required this.levels,
+    required this.onCancel,
+  });
 
   @override
-  State<_Listening> createState() => _ListeningState();
+  State<_Capture> createState() => _CaptureState();
 }
 
-class _ListeningState extends State<_Listening>
+class _CaptureState extends State<_Capture>
     with SingleTickerProviderStateMixin {
+  final SoundTraceRecording _recording = SoundTraceRecording();
+  late final Stream<double> _levels = widget.levels();
+  bool _quiet = false;
+
+  // The low-memory ripple keeps its own small clock.
   late final AnimationController _c = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 2200),
@@ -136,7 +156,6 @@ class _ListeningState extends State<_Listening>
   void didChangeDependencies() {
     super.didChangeDependencies();
     final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    // Desktop draws the sonar membrane, which keeps its own clock.
     reduce || physicalInstruments ? _c.stop() : _c.repeat();
   }
 
@@ -149,37 +168,87 @@ class _ListeningState extends State<_Listening>
   @override
   Widget build(BuildContext context) {
     final t = ThemeTokens.of(context);
+    final identifying = widget.identifying;
+    final Widget instrument;
+    if (physicalInstruments) {
+      instrument = SoundTrace(
+        recording: _recording,
+        levels: _levels,
+        listenFor: RecognizeController.listenFor,
+        identifying: identifying,
+        size: 184,
+        center: _micDisc(t),
+        onQuietChanged: (q) {
+          if (mounted) setState(() => _quiet = q);
+        },
+      );
+    } else if (identifying) {
+      instrument = SizedBox.square(
+        dimension: 168,
+        child: Center(
+          child: SizedBox(
+            width: 28,
+            height: 28,
+            child: CircularProgressIndicator(
+              strokeWidth: 2.5,
+              color: t.textSecondary,
+            ),
+          ),
+        ),
+      );
+    } else {
+      instrument = SizedBox(
+        width: 168,
+        height: 168,
+        child: AnimatedBuilder(
+          animation: _c,
+          builder: (context, _) => CustomPaint(
+            painter: _RipplePainter(_c.value, t.textPrimary),
+            child: Center(child: _micDisc(t)),
+          ),
+        ),
+      );
+    }
+    final hint = _quiet && !identifying
+        ? 'Can’t hear much. Move closer.'
+        : 'Hold your phone near the music';
     return Padding(
       padding: _pad,
       child: Semantics(
         liveRegion: true,
-        label: 'Listening',
+        label: identifying ? 'Identifying' : 'Listening',
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             const SizedBox(height: Space.md),
-            // Desktop: the sonar membrane in place of the ripple. There is no
-            // live microphone level, so it only breathes (amplitude 0).
-            if (physicalInstruments)
-              SonarMembrane(listening: true, amplitude: 0, size: 168, center: _micDisc(t))
-            else
-              SizedBox(
-                width: 168,
-                height: 168,
-                child: AnimatedBuilder(
-                  animation: _c,
-                  builder: (context, _) => CustomPaint(
-                    painter: _RipplePainter(_c.value, t.textPrimary),
-                    child: Center(child: _micDisc(t)),
-                  ),
+            instrument,
+            const SizedBox(height: Space.lg),
+            Text(identifying ? 'Identifying…' : 'Listening…', style: t.title3),
+            const SizedBox(height: Space.xs),
+            // Kept in place while identifying so the sheet doesn't jump.
+            Visibility(
+              visible: !identifying,
+              maintainSize: true,
+              maintainAnimation: true,
+              maintainState: true,
+              child: AnimatedSwitcher(
+                duration: Motion.fast,
+                child: Text(
+                  hint,
+                  key: ValueKey(hint),
+                  style: t.subheadline,
+                  textAlign: TextAlign.center,
                 ),
               ),
+            ),
             const SizedBox(height: Space.lg),
-            Text('Listening…', style: t.title3),
-            const SizedBox(height: Space.xs),
-            Text('Hold your phone near the music', style: t.subheadline),
-            const SizedBox(height: Space.lg),
-            TintedButton(label: 'Cancel', onTap: widget.onCancel),
+            Visibility(
+              visible: !identifying,
+              maintainSize: true,
+              maintainAnimation: true,
+              maintainState: true,
+              child: TintedButton(label: 'Cancel', onTap: widget.onCancel),
+            ),
           ],
         ),
       ),
@@ -188,11 +257,13 @@ class _ListeningState extends State<_Listening>
 }
 
 Widget _micDisc(AppThemeTokens t) => Container(
-      width: 84,
-      height: 84,
-      decoration: BoxDecoration(shape: BoxShape.circle, color: t.accent),
-      child: Center(child: NaviIcon(NaviGlyph.mic, size: 38, color: t.onAccent, filled: true)),
-    );
+  width: 84,
+  height: 84,
+  decoration: BoxDecoration(shape: BoxShape.circle, color: t.accent),
+  child: Center(
+    child: NaviIcon(NaviGlyph.mic, size: 38, color: t.onAccent, filled: true),
+  ),
+);
 
 class _RipplePainter extends CustomPainter {
   final double t;
@@ -218,43 +289,6 @@ class _RipplePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_RipplePainter old) => old.t != t || old.color != color;
-}
-
-class _Identifying extends StatelessWidget {
-  const _Identifying();
-
-  @override
-  Widget build(BuildContext context) {
-    final t = ThemeTokens.of(context);
-    return Padding(
-      padding: _pad,
-      child: SizedBox(
-        height: 220,
-        child: Semantics(
-          liveRegion: true,
-          label: 'Identifying',
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (physicalInstruments)
-                const SonarMembrane(listening: false, identifying: true, amplitude: 0, size: 132)
-              else
-                SizedBox(
-                  width: 28,
-                  height: 28,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.5,
-                    color: t.textSecondary,
-                  ),
-                ),
-              const SizedBox(height: Space.lg),
-              Text('Identifying…', style: t.title3),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class _Notice extends StatelessWidget {
