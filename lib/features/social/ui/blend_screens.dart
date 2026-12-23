@@ -8,9 +8,11 @@ import '../../../widgets/app_scaffold.dart' show navigateInApp;
 import '../../../widgets/art/generated_cover.dart';
 import '../../../widgets/art/navi_icons.dart';
 import '../../../widgets/cover_art.dart';
+import '../../../widgets/instruments/moire_blend_field.dart';
 import '../../../widgets/ui/action_sheet.dart';
 import '../../../widgets/ui/large_title_page.dart';
 import '../../../widgets/ui/media.dart';
+import '../../../utils/platform_utils.dart';
 import '../../../widgets/ui/states.dart';
 import '../data/social_api.dart';
 import '../data/social_models.dart';
@@ -160,14 +162,25 @@ class BlendScreen extends ConsumerWidget {
   }
 }
 
-class _BlendBody extends ConsumerWidget {
+class _BlendBody extends ConsumerStatefulWidget {
   final Blend blend;
   const _BlendBody({required this.blend});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_BlendBody> createState() => _BlendBodyState();
+}
+
+class _BlendBodyState extends ConsumerState<_BlendBody> {
+  /// Which side of the Blend the list shows; picked on the rings or the
+  /// words under them, and tapping the same side again shows everything.
+  BlendFilterSide _side = BlendFilterSide.all;
+
+  void _pick(BlendFilterSide s) => setState(() => _side = _side == s ? BlendFilterSide.all : s);
+
+  @override
+  Widget build(BuildContext context) {
     final t = ThemeTokens.of(context);
-    final b = blend;
+    final b = widget.blend;
     final svc = ref.read(subsonicServiceProvider);
     final me = ref.read(settingsProvider).username.toLowerCase();
     final byId = ref.watch(socialSongsProvider(b.songs.map((s) => s.songId).join(','))).asData?.value ?? const {};
@@ -177,6 +190,13 @@ class _BlendBody extends ConsumerWidget {
       if (s.from == 'both') return 'You both';
       return s.from.toLowerCase() == me ? 'From you' : 'From ${s.from}';
     }
+
+    BlendFilterSide sideOf(BlendSong s) {
+      if (s.from == 'both') return BlendFilterSide.both;
+      return s.from.toLowerCase() == me ? BlendFilterSide.yours : BlendFilterSide.theirs;
+    }
+
+    final shown = _side == BlendFilterSide.all ? b.songs : [for (final s in b.songs) if (sideOf(s) == _side) s];
 
     Widget note(NaviGlyph g, String title, String message) =>
         SliverToBoxAdapter(child: SocialNote(glyph: g, title: title, message: message));
@@ -238,10 +258,21 @@ class _BlendBody extends ConsumerWidget {
               ]),
             ),
           ),
+          if (b.matchPct != null)
+            SliverToBoxAdapter(
+              child: _BlendSides(
+                matchPct: b.matchPct!,
+                withUser: b.withUser,
+                side: _side,
+                onPick: _pick,
+              ),
+            ),
+          if (shown.isEmpty && b.songs.isNotEmpty)
+            note(NaviGlyph.blend, 'Nothing on this side yet', 'Tap the same side again to see every song.'),
           SliverList.builder(
-            itemCount: b.songs.length,
+            itemCount: shown.length,
             itemBuilder: (context, i) {
-              final s = b.songs[i];
+              final s = shown[i];
               final song = byId[s.songId];
               return CupertinoClickable(
                 onTap: song == null
@@ -268,6 +299,70 @@ class _BlendBody extends ConsumerWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// The Blend's overlap rings, right under the match figure: the left third is
+/// your songs, the middle what you share, the right theirs. Tapping a side
+/// (on the rings or the words under them) keeps only that side's songs in the
+/// list. The words stay on a low-memory phone, where the rings are off.
+class _BlendSides extends StatelessWidget {
+  final int matchPct;
+  final String withUser;
+  final BlendFilterSide side;
+  final ValueChanged<BlendFilterSide> onPick;
+  const _BlendSides({required this.matchPct, required this.withUser, required this.side, required this.onPick});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeTokens.of(context);
+    Widget label(BlendFilterSide s, String text, TextAlign align) {
+      final on = side == s;
+      return Expanded(
+        child: Semantics(
+          button: true,
+          selected: on,
+          label: on ? '$text, showing only these. Tap to show all' : 'Show only $text',
+          excludeSemantics: true,
+          child: CupertinoButton(
+            key: ValueKey('blend-side-${s.name}'),
+            padding: EdgeInsets.zero,
+            minimumSize: const Size(44, 44),
+            onPressed: () => onPick(s),
+            child: SizedBox(
+              width: double.infinity,
+              child: Text(
+                text,
+                textAlign: align,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.footnote.copyWith(
+                  color: on ? t.textPrimary : t.textSecondary,
+                  fontWeight: on ? FontWeight.w600 : FontWeight.w400,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Space.gutter, 0, Space.gutter, Space.sm),
+      child: Column(children: [
+        MoireBlendField(
+          matchPct: matchPct,
+          filter: side,
+          onFilterChanged: (s) => onPick(s == BlendFilterSide.all ? side : s),
+          height: PlatformUtils.isDesktop ? 180 : 112,
+        ),
+        Row(children: [
+          label(BlendFilterSide.yours, 'From you', TextAlign.left),
+          label(BlendFilterSide.both, 'You both', TextAlign.center),
+          label(BlendFilterSide.theirs, 'From $withUser', TextAlign.right),
+        ]),
+      ]),
     );
   }
 }

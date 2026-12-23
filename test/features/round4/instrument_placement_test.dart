@@ -2,6 +2,7 @@
 // compact on a phone and only grows on desktop. Plus the defects found in the
 // same review of the Android screenshots (Stats week, CRT on first open,
 // queue header, credits, Smart Reshuffle glyph, stacked sheets).
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,6 +22,9 @@ import 'package:navivibe/features/equalizer/ui/eq_curve.dart';
 import 'package:navivibe/features/equalizer/ui/equalizer_screen.dart';
 import 'package:navivibe/features/exportify_import/data/exportify_models.dart';
 import 'package:navivibe/features/exportify_import/ui/exportify_result_screen.dart';
+import 'package:navivibe/features/social/data/social_models.dart';
+import 'package:navivibe/features/social/logic/social_providers.dart';
+import 'package:navivibe/features/social/ui/blend_screens.dart';
 import 'package:navivibe/features/status/logic/status_model.dart';
 import 'package:navivibe/features/status/logic/status_providers.dart';
 import 'package:navivibe/features/status/ui/status_screen.dart';
@@ -41,6 +45,7 @@ import 'package:navivibe/utils/platform_utils.dart';
 import 'package:navivibe/widgets/art/navi_icons.dart';
 import 'package:navivibe/widgets/instruments/chladni_plate.dart';
 import 'package:navivibe/widgets/instruments/latency_oscilloscope.dart';
+import 'package:navivibe/widgets/instruments/moire_blend_field.dart';
 import 'package:navivibe/widgets/instruments/optical_sieve_field.dart';
 import 'package:navivibe/widgets/instruments/phase_bridge_ribbon.dart';
 import 'package:navivibe/widgets/instruments/strata_timeline.dart';
@@ -463,6 +468,96 @@ void main() {
       for (var i = 0; i < 4; i++) {
         await tester.pump(const Duration(seconds: 16));
       }
+    });
+  });
+
+  group('Blend radial', () {
+    const blend = Blend(id: 'b1', withUser: 'Bob', status: 'active', matchPct: 72, refreshedOn: 'Monday', songs: [
+      BlendSong(songId: 's1', title: 'Both song', from: 'both'),
+      BlendSong(songId: 's2', title: 'My song', from: 'u'),
+      BlendSong(songId: 's3', title: 'Bob song', from: 'Bob'),
+    ]);
+
+    Future<void> pumpBlend(WidgetTester tester, Blend b) async {
+      await tester.pumpWidget(ProviderScope(
+        retry: (_, _) => null,
+        overrides: [
+          playerProvider.overrideWith((ref) => FakePlayer(true)),
+          settingsProvider.overrideWith((ref) => _Settings()),
+          subsonicServiceProvider.overrideWithValue(_Subsonic()),
+          blendDetailProvider.overrideWith((ref, id) async => b),
+          socialSongsProvider.overrideWith((ref, ids) async => const <String, Song>{}),
+        ],
+        child: ThemeTokens(
+          tokens: AppThemeTokens.fallback,
+          child: MaterialApp(theme: AppTheme.build(AppThemeTokens.fallback), home: const BlendScreen(id: 'b1')),
+        ),
+      ));
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    Future<void> done(WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 6));
+    }
+
+    testWidgets('phone: the rings sit right under the match percentage, full width, compact', (tester) async {
+      await _phone(tester);
+      await pumpBlend(tester, blend);
+      final radial = find.byType(MoireBlendField);
+      expect(radial, findsOneWidget);
+      final match = tester.getRect(find.text('72% match'));
+      final r = tester.getRect(radial);
+      // Directly below the header that holds the percentage, nothing between.
+      expect(r.top, greaterThan(match.bottom));
+      expect(r.top - match.bottom, lessThan(110));
+      expect(r.height, inInclusiveRange(100, 130));
+      expect(r.width, greaterThan(320));
+      // It comes before the song list.
+      expect(r.bottom, lessThan(tester.getRect(find.text('Both song')).top));
+      expect(tester.takeException(), isNull);
+      await done(tester);
+    });
+
+    testWidgets('tapping a side, or its label, keeps only that side\'s songs', (tester) async {
+      await _phone(tester);
+      await pumpBlend(tester, blend);
+      expect(find.text('From you'), findsWidgets);
+      expect(find.text('You both'), findsWidgets);
+      expect(find.text('From Bob'), findsWidgets);
+
+      await tester.tap(find.byKey(const ValueKey('blend-side-theirs')));
+      await tester.pump();
+      expect(find.text('Bob song'), findsOneWidget);
+      expect(find.text('My song'), findsNothing);
+      expect(find.text('Both song'), findsNothing);
+      expect(tester.widget<MoireBlendField>(find.byType(MoireBlendField)).filter, BlendFilterSide.theirs);
+      // The picked side reads brighter than the others, never dimmer.
+      Color colorOf(String text) => tester.widget<Text>(find.descendant(of: find.byType(CupertinoButton), matching: find.text(text))).style!.color!;
+      expect(colorOf('From Bob'), AppThemeTokens.fallback.textPrimary);
+      expect(colorOf('From you'), AppThemeTokens.fallback.textSecondary);
+
+      // Tapping the same side again shows everything.
+      await tester.tap(find.byKey(const ValueKey('blend-side-theirs')));
+      await tester.pump();
+      expect(find.text('My song'), findsOneWidget);
+      expect(find.text('Both song'), findsOneWidget);
+
+      // The rings themselves: the left third is yours.
+      final r = tester.getRect(find.byType(MoireBlendField));
+      await tester.tapAt(Offset(r.left + r.width * 0.15, r.center.dy));
+      await tester.pump();
+      expect(find.text('My song'), findsOneWidget);
+      expect(find.text('Bob song'), findsNothing);
+      await done(tester);
+    });
+
+    testWidgets('no match figure yet: no rings, nothing guessed', (tester) async {
+      await _phone(tester);
+      await pumpBlend(tester, const Blend(id: 'b1', withUser: 'Bob', status: 'active', songs: [BlendSong(songId: 's1', title: 'Both song', from: 'both')]));
+      expect(find.byType(MoireBlendField), findsNothing);
+      expect(find.text('Both song'), findsOneWidget);
+      await done(tester);
     });
   });
 

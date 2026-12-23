@@ -32,6 +32,9 @@ import 'package:navivibe/features/exportify_import/data/exportify_api.dart';
 import 'package:navivibe/features/exportify_import/data/exportify_models.dart';
 import 'package:navivibe/features/exportify_import/logic/exportify_providers.dart';
 import 'package:navivibe/features/exportify_import/ui/exportify_result_screen.dart';
+import 'package:navivibe/features/social/data/social_models.dart';
+import 'package:navivibe/features/social/logic/social_providers.dart';
+import 'package:navivibe/features/social/ui/blend_screens.dart';
 import 'package:navivibe/features/status/logic/status_model.dart';
 import 'package:navivibe/features/status/logic/status_providers.dart';
 import 'package:navivibe/features/status/ui/status_screen.dart';
@@ -288,5 +291,47 @@ void main() {
     );
     await tester.pump(const Duration(seconds: 2));
     await _save(tester, 'instrument_marks');
+  });
+
+  group('blend page', () {
+    const songs = [
+      ('k', 'Kannukulla', 'both'),
+      ('l', 'Loser', 'u'),
+      ('v', 'Vaa Vasuki', 'Bob'),
+      ('a', 'Aeroplane (From "Scene")', 'both'),
+      ('m', 'Matargashti', 'Bob'),
+      ('n', 'New Person, Same Old Mistakes', 'u'),
+      ('o', 'Oorum Blood', 'both'),
+      ('p', 'Pasoori', 'Bob'),
+    ];
+    final blend = Blend(id: 'b1', withUser: 'Bob', status: 'active', matchPct: 72, refreshedOn: 'Monday', songs: [
+      for (final s in songs) BlendSong(songId: s.$1, title: s.$2, from: s.$3),
+    ]);
+    final byId = {for (final s in songs) s.$1: _song(s.$1, s.$2, 'Artist ${s.$1.toUpperCase()}', '')};
+    List<Override> overrides() => [
+          settingsProvider.overrideWith((ref) => _Settings()),
+          subsonicServiceProvider.overrideWithValue(_Subsonic()),
+          blendDetailProvider.overrideWith((ref, id) async => blend),
+          socialSongsProvider.overrideWith((ref, ids) async => byId),
+        ];
+
+    testWidgets('blend page, every song', skip: skip != null, (tester) async {
+      await _pump(tester, const BlendScreen(id: 'b1'), overrides: overrides());
+      await _save(tester, 'blend_page');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('blend page, only Bob\'s side', skip: skip != null, (tester) async {
+      await _pump(tester, const BlendScreen(id: 'b1'), overrides: overrides());
+      await tester.tap(find.byKey(const ValueKey('blend-side-theirs')));
+      // Let the button's press fade finish before the picture.
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      await _save(tester, 'blend_page_bob_side');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 6));
+    });
   });
 }
