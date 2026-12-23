@@ -190,7 +190,7 @@ class _LiveSonarPainter extends CustomPainter {
     final time = clock.elapsed;
     final cx = size.width / 2, cy = size.height / 2;
     final c = Offset(cx, cy);
-    // One centre, one boundary: everything sits inside the rim circle.
+    // One centre, one boundary: everything sits inside the tick ring.
     final rim = size.shortestSide / 2 - 1;
     final tickMax = rim * 0.11;
     final ceiling = rim - tickMax - 8; // the membrane never reaches the ticks
@@ -199,10 +199,7 @@ class _LiveSonarPainter extends CustomPainter {
     final level = state.level;
     final breathe = state.live ? 0.0 : 0.03 * math.sin(time * 1.4);
 
-    // Rim: a hairline circle with 72 ticks pointing in, each a spectrum bar.
-    _ring.color = ink.withValues(alpha: 0.16);
-    _ring.strokeWidth = 1.0;
-    canvas.drawCircle(c, rim, _ring);
+    // Rim: 72 ticks pointing in, each a spectrum bar (no outer circle).
     final dirs = unitRingDirs(_ticks);
     for (var i = 0; i < _ticks; i++) {
       // unitRingDirs starts at angle 0 (3 o'clock); shift so frac 0 is top.

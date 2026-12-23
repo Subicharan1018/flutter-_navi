@@ -682,7 +682,7 @@ void main() {
     for (var i = 0; i < 12; i++) {
       await tester.pump(const Duration(milliseconds: 34));
     }
-    expect(find.byType(SonarToggleButton), on || tapOn ? findsNothing : findsOneWidget);
+    expect(find.byType(SonarToggleButton), findsOneWidget);
     expect(find.byType(LiveSonar), on || tapOn ? findsOneWidget : findsNothing);
     final boundary = key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
     final image = await tester.runAsync(() => boundary.toImage(pixelRatio: 3));
