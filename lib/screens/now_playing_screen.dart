@@ -905,6 +905,7 @@ class _StageState extends State<_Stage> with SingleTickerProviderStateMixin {
                                           child: LiveSonar(
                                             feed: ref.watch(sonarFeedProvider),
                                             ink: Colors.white,
+                                            tint: ref.watch(nowPlayingArtworkProvider)?.palette.vibrant,
                                             running: widget.playing && inPlayer,
                                           ),
                                         ),
