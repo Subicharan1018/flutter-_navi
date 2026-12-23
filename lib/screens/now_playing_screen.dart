@@ -14,7 +14,6 @@ import '../features/flow/logic/flow_controller.dart' show flowProvider;
 import '../features/flow/ui/flow_pill.dart';
 import '../features/live_sonar/live_sonar_feed.dart';
 import '../features/live_sonar/sonar_toggle.dart';
-import '../widgets/instruments/live_sonar.dart';
 import '../features/peak_moments/ui/peak_mark_button.dart';
 import '../features/peak_moments/ui/peak_scrubber.dart';
 
@@ -702,19 +701,10 @@ class _StageState extends State<_Stage> with SingleTickerProviderStateMixin {
             : Rect.fromLTWH((w - artSize) / 2, top0, artSize, artSize);
         const small = Rect.fromLTWH(20, _headerTop, _headerArt, _headerArt);
         final stride = bleed ? w : artSize + _coverGap;
-        // The sonar fills the width above the title, centred where the
-        // square cover would sit, so it frames the art in either layout.
-        final sonarSide = bleed ? math.min(w - 12, room + 12) : artSize - 8;
-        // Its layer covers the art: the whole full-bleed art down to the
-        // title (reaching up under the status bar so it has no top edge),
-        // or exactly the square cover.
-        final sonarLayer = bleedTop != null
-            ? Rect.fromLTRB(0, -(bleedTop + _bleedSlack), w, titleTop0 + 8)
-            : Rect.fromLTWH((w - artSize) / 2, top0, artSize, artSize);
-        // The sonar's centre inside that layer.
-        final sonarCentre = bleedTop != null
-            ? Offset(w / 2, (bleedTop + _bleedSlack) + (titleTop0 - 4) / 2)
-            : Offset(artSize / 2, artSize / 2);
+        // The sonar pops up as a card over the art: inset from the screen's
+        // sides and ending above the title, so the title and every control
+        // stay in view and in reach.
+        final sonarPanel = Rect.fromLTRB(12, 0, w - 12, titleTop0 - 10);
         _stride = stride;
         // Where on the page the art ends, for the colour it fades into.
         final tintY = bleedTop != null
@@ -849,82 +839,56 @@ class _StageState extends State<_Stage> with SingleTickerProviderStateMixin {
                   ),
                 ),
 
-                // Live sonar: off until the listener turns it on with the
-                // button on the art; then it pops up full size as its own
-                // layer over a dimmed art, and runs only while playing.
+                // Live sonar: off until the listener taps the button on the
+                // art; then a card pops up over the art holding the sonar, and
+                // its own close button puts it away.
                 if (t < 1)
                   Positioned.fromRect(
-                    rect: sonarLayer.shift(Offset(dx, 0)),
-                    child: IgnorePointer(
-                      child: Opacity(
-                        opacity: (1 - t * 2.5).clamp(0.0, 1.0),
-                        child: Consumer(
-                          builder: (context, ref, _) {
-                            final on = ref.watch(nowPlayingSonarProvider);
-                            return AnimatedSwitcher(
-                              duration: const Duration(milliseconds: 360),
-                              reverseDuration: const Duration(milliseconds: 220),
-                              transitionBuilder: (child, a) => FadeTransition(
-                                opacity: a,
-                                child: ScaleTransition(
-                                  scale: Tween(begin: 0.86, end: 1.0)
-                                      .animate(CurvedAnimation(parent: a, curve: Curves.easeOutBack)),
-                                  child: child,
-                                ),
+                    rect: sonarPanel,
+                    child: Opacity(
+                      opacity: (1 - t * 2.5).clamp(0.0, 1.0),
+                      child: Consumer(
+                        builder: (context, ref, _) {
+                          final on = ref.watch(nowPlayingSonarProvider);
+                          return AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 280),
+                            reverseDuration: const Duration(milliseconds: 180),
+                            switchInCurve: Curves.easeOutExpo,
+                            switchOutCurve: Curves.easeInCubic,
+                            transitionBuilder: (child, a) => FadeTransition(
+                              opacity: a,
+                              child: ScaleTransition(
+                                scale: Tween(begin: 0.92, end: 1.0).animate(a),
+                                alignment: Alignment.topRight, // grows out of the button
+                                child: child,
                               ),
-                              child: !on
-                                  ? const SizedBox.expand(key: ValueKey('sonar-off'))
-                                  : Stack(
-                                      key: const ValueKey('sonar-on'),
-                                      children: [
-                                        // Dims the art so the sonar reads as
-                                        // its own layer, fading out just
-                                        // above the title.
-                                        Positioned.fill(
-                                          child: DecoratedBox(
-                                            decoration: BoxDecoration(
-                                              borderRadius: BorderRadius.circular(bleed ? 0 : 12),
-                                              color: bleed ? null : Colors.black.withValues(alpha: 0.56),
-                                              gradient: bleed
-                                                  ? LinearGradient(
-                                                      begin: Alignment.topCenter,
-                                                      end: Alignment.bottomCenter,
-                                                      colors: [
-                                                        Colors.black.withValues(alpha: 0.55),
-                                                        Colors.black.withValues(alpha: 0.55),
-                                                        Colors.black.withValues(alpha: 0.0),
-                                                      ],
-                                                      stops: const [0.0, 0.82, 1.0],
-                                                    )
-                                                  : null,
-                                            ),
-                                          ),
-                                        ),
-                                        Positioned.fromRect(
-                                          rect: Rect.fromCenter(center: sonarCentre, width: sonarSide, height: sonarSide),
-                                          child: LiveSonar(
-                                            feed: ref.watch(sonarFeedProvider),
-                                            ink: Colors.white,
-                                            running: widget.playing && inPlayer,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                            );
-                          },
-                        ),
+                            ),
+                            child: !on
+                                ? const SizedBox.shrink(key: ValueKey('sonar-off'))
+                                : SonarPanel(
+                                    key: const ValueKey('sonar-on'),
+                                    feed: ref.watch(sonarFeedProvider),
+                                    running: widget.playing && inPlayer,
+                                  ),
+                          );
+                        },
                       ),
                     ),
                   ),
 
-                // The sonar's on/off button, top right of the art.
+                // The button that opens it, top right of the art (hidden
+                // while the card is up: the card has its own close).
                 if (t < 0.4)
                   Positioned(
                     right: bleed ? 14 : (w - artRect.right) + 10,
                     top: bleed ? 6 : artRect.top + 10,
                     child: Opacity(
                       opacity: (1 - t * 2.5).clamp(0.0, 1.0),
-                      child: const SonarToggleButton(),
+                      child: Consumer(
+                        builder: (context, ref, _) => ref.watch(nowPlayingSonarProvider)
+                            ? const SizedBox.shrink()
+                            : const SonarToggleButton(),
+                      ),
                     ),
                   ),
 
