@@ -42,6 +42,7 @@ import 'package:navivibe/screens/stats/widgets/summary_grid.dart';
 import 'package:navivibe/services/subsonic_service.dart';
 import 'package:navivibe/utils/format.dart';
 import 'package:navivibe/utils/platform_utils.dart';
+import 'package:navivibe/widgets/art/generated_cover.dart';
 import 'package:navivibe/widgets/art/navi_icons.dart';
 import 'package:navivibe/widgets/instruments/chladni_plate.dart';
 import 'package:navivibe/widgets/instruments/latency_oscilloscope.dart';
@@ -501,25 +502,40 @@ void main() {
       await tester.pump(const Duration(seconds: 6));
     }
 
-    testWidgets('phone: the rings sit right under the match percentage, full width, compact', (tester) async {
+    testWidgets('phone: the rings take the cover square\'s place, beside the match percentage', (tester) async {
       await _phone(tester);
       await pumpBlend(tester, blend);
       final radial = find.byType(MoireBlendField);
-      expect(radial, findsOneWidget);
+      expect(radial, findsOneWidget); // once only: no second row of rings
+      expect(find.byType(GeneratedCover), findsNothing);
       final match = tester.getRect(find.text('72% match'));
       final r = tester.getRect(radial);
-      // Directly below the header that holds the percentage, nothing between.
-      expect(r.top, greaterThan(match.bottom));
-      expect(r.top - match.bottom, lessThan(110));
-      expect(r.height, inInclusiveRange(100, 130));
-      expect(r.width, greaterThan(320));
-      // It comes before the song list.
-      expect(r.bottom, lessThan(tester.getRect(find.text('Both song')).top));
+      expect(r.width, r.height); // a square, like the cover it replaces
+      expect(r.width, inInclusiveRange(96, 120));
+      expect(r.right, lessThanOrEqualTo(match.left)); // to the left of the figure
+      // Level with the figure: centred on the header row, as the cover was.
+      expect(r.top, lessThan(match.center.dy));
+      expect(r.bottom, greaterThan(match.bottom));
+      // The side words sit under the header, before the songs.
+      final words = tester.getRect(find.byKey(const ValueKey('blend-side-both')));
+      expect(words.top, greaterThanOrEqualTo(r.bottom));
+      expect(words.bottom, lessThan(tester.getRect(find.text('Both song')).top));
       expect(tester.takeException(), isNull);
       await done(tester);
     });
 
-    testWidgets('tapping a side, or its label, keeps only that side\'s songs', (tester) async {
+    test('the rings fit inside a square at any match, and keep their size on a wide strip', () {
+      for (final pct in [0, 30, 72, 100]) {
+        const sq = Size(104, 104);
+        final r = blendRingRadius(sq, pct);
+        final sep = r * (1.28 - pct / 100 * 0.96);
+        expect(sep / 2 + r, lessThanOrEqualTo(sq.width / 2), reason: '$pct%');
+        expect(r, greaterThan(sq.width * 0.27), reason: 'big enough to read at $pct%');
+      }
+      expect(blendRingRadius(const Size(400, 180), 72), closeTo(180 * 0.43, 0.01));
+    });
+
+    testWidgets('tapping a side\'s words keeps only that side\'s songs', (tester) async {
       await _phone(tester);
       await pumpBlend(tester, blend);
       expect(find.text('From you'), findsWidgets);
@@ -543,19 +559,20 @@ void main() {
       expect(find.text('My song'), findsOneWidget);
       expect(find.text('Both song'), findsOneWidget);
 
-      // The rings themselves: the left third is yours.
-      final r = tester.getRect(find.byType(MoireBlendField));
-      await tester.tapAt(Offset(r.left + r.width * 0.15, r.center.dy));
+      // The words pick a side; the rings show which one is picked.
+      await tester.tap(find.byKey(const ValueKey('blend-side-yours')));
       await tester.pump();
       expect(find.text('My song'), findsOneWidget);
       expect(find.text('Bob song'), findsNothing);
+      expect(tester.widget<MoireBlendField>(find.byType(MoireBlendField)).filter, BlendFilterSide.yours);
       await done(tester);
     });
 
-    testWidgets('no match figure yet: no rings, nothing guessed', (tester) async {
+    testWidgets('no match figure yet: the cover stays, no rings guessed', (tester) async {
       await _phone(tester);
       await pumpBlend(tester, const Blend(id: 'b1', withUser: 'Bob', status: 'active', songs: [BlendSong(songId: 's1', title: 'Both song', from: 'both')]));
       expect(find.byType(MoireBlendField), findsNothing);
+      expect(find.byType(GeneratedCover), findsOneWidget); // the cover stays
       expect(find.text('Both song'), findsOneWidget);
       await done(tester);
     });

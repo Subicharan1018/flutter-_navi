@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/physical_instruments.dart' show physicalInstruments;
 import '../../../core/theme.dart';
 import '../../../providers/player_provider.dart';
 import '../../../providers/settings_provider.dart';
@@ -12,7 +13,6 @@ import '../../../widgets/instruments/moire_blend_field.dart';
 import '../../../widgets/ui/action_sheet.dart';
 import '../../../widgets/ui/large_title_page.dart';
 import '../../../widgets/ui/media.dart';
-import '../../../utils/platform_utils.dart';
 import '../../../widgets/ui/states.dart';
 import '../data/social_api.dart';
 import '../data/social_models.dart';
@@ -240,7 +240,10 @@ class _BlendBodyState extends ConsumerState<_BlendBody> {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(Space.gutter, Space.sm, Space.gutter, Space.md),
               child: Row(children: [
-                _blendCover(b, 96),
+                if (b.matchPct != null && physicalInstruments)
+                  _BlendRings(matchPct: b.matchPct!, side: _side)
+                else
+                  _blendCover(b, 96),
                 const SizedBox(width: Space.lg),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -261,7 +264,6 @@ class _BlendBodyState extends ConsumerState<_BlendBody> {
           if (b.matchPct != null)
             SliverToBoxAdapter(
               child: _BlendSides(
-                matchPct: b.matchPct!,
                 withUser: b.withUser,
                 side: _side,
                 onPick: _pick,
@@ -303,16 +305,40 @@ class _BlendBodyState extends ConsumerState<_BlendBody> {
   }
 }
 
-/// The Blend's overlap rings, right under the match figure: the left third is
-/// your songs, the middle what you share, the right theirs. Tapping a side
-/// (on the rings or the words under them) keeps only that side's songs in the
-/// list. The words stay on a low-memory phone, where the rings are off.
-class _BlendSides extends StatelessWidget {
+/// The Blend's overlap rings in the cover's spot beside the match figure:
+/// the left set is you, the right set is them, and where they cross is what
+/// you share. They show which side the list is on; at this size the three
+/// tap areas would be too small, so the words under the header pick the side.
+class _BlendRings extends StatelessWidget {
   final int matchPct;
+  final BlendFilterSide side;
+  const _BlendRings({required this.matchPct, required this.side});
+
+  static const double size = 104;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeTokens.of(context);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(Radii.cover),
+      child: ColoredBox(
+        color: t.fill,
+        child: SizedBox.square(
+          dimension: size,
+          child: MoireBlendField(matchPct: matchPct, filter: side, height: size),
+        ),
+      ),
+    );
+  }
+}
+
+/// "From you / You both / From Bob" under the header: tapping one keeps only
+/// that side's songs, tapping it again shows them all.
+class _BlendSides extends StatelessWidget {
   final String withUser;
   final BlendFilterSide side;
   final ValueChanged<BlendFilterSide> onPick;
-  const _BlendSides({required this.matchPct, required this.withUser, required this.side, required this.onPick});
+  const _BlendSides({required this.withUser, required this.side, required this.onPick});
 
   @override
   Widget build(BuildContext context) {
@@ -350,18 +376,10 @@ class _BlendSides extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(Space.gutter, 0, Space.gutter, Space.sm),
-      child: Column(children: [
-        MoireBlendField(
-          matchPct: matchPct,
-          filter: side,
-          onFilterChanged: (s) => onPick(s == BlendFilterSide.all ? side : s),
-          height: PlatformUtils.isDesktop ? 180 : 112,
-        ),
-        Row(children: [
-          label(BlendFilterSide.yours, 'From you', TextAlign.left),
-          label(BlendFilterSide.both, 'You both', TextAlign.center),
-          label(BlendFilterSide.theirs, 'From $withUser', TextAlign.right),
-        ]),
+      child: Row(children: [
+        label(BlendFilterSide.yours, 'From you', TextAlign.left),
+        label(BlendFilterSide.both, 'You both', TextAlign.center),
+        label(BlendFilterSide.theirs, 'From $withUser', TextAlign.right),
       ]),
     );
   }
