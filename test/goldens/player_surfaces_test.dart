@@ -28,6 +28,7 @@ import 'package:navivibe/core/album_palette.dart';
 import 'package:navivibe/core/theme.dart';
 import 'package:navivibe/features/flow/logic/flow_controller.dart';
 import 'package:navivibe/features/live_sonar/live_sonar_feed.dart';
+import 'package:navivibe/features/live_sonar/sonar_toggle.dart';
 import 'package:navivibe/widgets/instruments/live_sonar.dart';
 import 'package:navivibe/lyrics/controllers/lyrics_controller.dart';
 import 'package:navivibe/lyrics/models/lyric_line.dart';
@@ -650,41 +651,59 @@ void main() {
     'verse': _sonarFrame(level: 0.5, bass: 0.55, mid: 0.42, high: 0.22, seed: 2),
     'drop': _sonarFrame(level: 0.95, bass: 1.0, mid: 0.75, high: 0.5, seed: 3),
   };
-  for (final m in sonarMoments.entries) {
-    for (final (label, size) in const [('phone', Size(390, 844)), ('square', Size(412, 700))]) {
-      testWidgets('live sonar prototype — ${m.key} ($label)', (tester) async {
-        debugDisableShadows = false;
-        await tester.runAsync(_prepareCovers);
-        await tester.runAsync(ArtworkField.precache);
-        final song = _songs[0];
-        final art = (await tester.runAsync(() => _artworkFor(song)))!;
-        tester.view.physicalSize = size * 3;
-        tester.view.devicePixelRatio = 3;
-        tester.view.padding = const FakeViewPadding(top: 47 * 3, bottom: 34 * 3);
-        addTearDown(tester.view.reset);
-        final key = GlobalKey();
-        // Start quiet, then cut to this moment so the onset sends rings out.
-        final feed = ValueNotifier<SonarFrame>(sonarMoments['quiet']!);
-        await tester.pumpWidget(_app(
-          current: song,
-          art: art,
-          extra: [sonarFeedProvider.overrideWithValue(feed)],
-          home: RepaintBoundary(key: key, child: const NowPlayingScreen()),
-        ));
-        await _settle(tester);
-        feed.value = m.value;
-        for (var i = 0; i < 12; i++) {
-          await tester.pump(const Duration(milliseconds: 34));
-        }
-        expect(find.byType(LiveSonar), findsOneWidget);
-        final boundary = key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-        final image = await tester.runAsync(() => boundary.toImage(pixelRatio: 3));
-        final bytes = await tester.runAsync(() => image!.toByteData(format: ui.ImageByteFormat.png));
-        final dir = Directory('build/live_sonar')..createSync(recursive: true);
-        File('${dir.path}/np_sonar_${label}_${m.key}.png').writeAsBytesSync(bytes!.buffer.asUint8List());
-        debugDisableShadows = true;
-        await tester.pumpWidget(const SizedBox());
-        await tester.pump(const Duration(seconds: 3));
+  Future<void> sonarShot(WidgetTester tester, String name, {required Size size, required bool on, SonarFrame? moment, bool tapOn = false}) async {
+    debugDisableShadows = false;
+    await tester.runAsync(_prepareCovers);
+    await tester.runAsync(ArtworkField.precache);
+    final song = _songs[0];
+    final art = (await tester.runAsync(() => _artworkFor(song)))!;
+    tester.view.physicalSize = size * 3;
+    tester.view.devicePixelRatio = 3;
+    tester.view.padding = const FakeViewPadding(top: 47 * 3, bottom: 34 * 3);
+    addTearDown(tester.view.reset);
+    final key = GlobalKey();
+    // Start quiet, then cut to this moment so the onset sends rings out.
+    final feed = ValueNotifier<SonarFrame>(sonarMoments['quiet']!);
+    await tester.pumpWidget(_app(
+      current: song,
+      art: art,
+      extra: [
+        sonarFeedProvider.overrideWithValue(feed),
+        sonarStoreProvider.overrideWithValue(MapSonarStore({HiveSonarStore.key: on})),
+      ],
+      home: RepaintBoundary(key: key, child: const NowPlayingScreen()),
+    ));
+    await _settle(tester);
+    if (tapOn) {
+      await tester.tap(find.byType(SonarToggleButton));
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+    if (moment != null) feed.value = moment;
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 34));
+    }
+    expect(find.byType(SonarToggleButton), findsOneWidget);
+    expect(find.byType(LiveSonar), on || tapOn ? findsOneWidget : findsNothing);
+    final boundary = key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    final image = await tester.runAsync(() => boundary.toImage(pixelRatio: 3));
+    final bytes = await tester.runAsync(() => image!.toByteData(format: ui.ImageByteFormat.png));
+    final dir = Directory('build/live_sonar')..createSync(recursive: true);
+    File('${dir.path}/$name.png').writeAsBytesSync(bytes!.buffer.asUint8List());
+    debugDisableShadows = true;
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 3));
+  }
+
+  for (final (label, size) in const [('phone', Size(390, 844)), ('square', Size(412, 700))]) {
+    testWidgets('live sonar prototype — off ($label)', (tester) async {
+      await sonarShot(tester, 'np_sonar_${label}_0_off', size: size, on: false);
+    });
+    testWidgets('live sonar prototype — tapping the button pops it up ($label)', (tester) async {
+      await sonarShot(tester, 'np_sonar_${label}_1_tapped', size: size, on: false, tapOn: true, moment: sonarMoments['verse']);
+    });
+    for (final m in sonarMoments.entries) {
+      testWidgets('live sonar prototype — on, ${m.key} ($label)', (tester) async {
+        await sonarShot(tester, 'np_sonar_${label}_2_on_${m.key}', size: size, on: true, moment: m.value);
       });
     }
   }
