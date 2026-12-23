@@ -16,6 +16,7 @@ import '../../features/smart_playlists/ui/smart_widgets.dart';
 import '../../features/social/data/social_models.dart' show CollabPlaylist;
 import '../../features/social/logic/social_providers.dart' show collabListProvider, socialEnabledProvider;
 import '../../features/social/ui/collab_screens.dart' show CollabRow, createCollab;
+import '../../models/library_sort.dart';
 import '../../models/playlist.dart';
 import '../../models/playlist_access.dart';
 import '../../providers/library_provider.dart';
@@ -31,6 +32,7 @@ import '../../widgets/ui/action_sheet.dart';
 import '../../widgets/ui/large_title_page.dart';
 import '../../widgets/ui/media.dart';
 import 'library_entries.dart' show LibSection;
+import 'sort_menu.dart';
 import '../../widgets/ui/states.dart';
 import '../playlist_editor.dart';
 import '../favorites_screen.dart';
@@ -75,6 +77,17 @@ class PlaylistsPage extends ConsumerWidget {
 
     return LargeTitlePage(
       title: 'Playlists',
+      trailing: const SortButton(
+        section: LibraryFilter.playlists,
+        fields: [
+          LibrarySortField.name,
+          LibrarySortField.recentlyAdded,
+          LibrarySortField.updated,
+          LibrarySortField.songCount,
+          LibrarySortField.duration,
+        ],
+        labels: {LibrarySortField.name: 'Name'},
+      ),
       onRefresh: () async => ref.invalidate(playlistsProvider),
       slivers: [
         SliverList.list(children: [

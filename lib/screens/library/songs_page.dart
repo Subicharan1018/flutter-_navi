@@ -72,6 +72,8 @@ class _SongsPageState extends ConsumerState<SongsPage> {
         fields: [
           LibrarySortField.name,
           LibrarySortField.artistName,
+          LibrarySortField.album,
+          LibrarySortField.year,
           LibrarySortField.recentlyAdded,
           LibrarySortField.playCount,
           LibrarySortField.duration,
@@ -115,8 +117,8 @@ class _SongsPageState extends ConsumerState<SongsPage> {
                 child: PlayShuffleButtons(
                   onPlay: () => _play(songs),
                   onShuffle: () => _play(songs, shuffle: true),
-                  // Play starts at the top of the list in the page's own sort (the
-                  // button at the top right), not the table's column sort.
+                  // Play starts at the top of the list in the page's sort (the
+                  // button at the top right; the column headers follow it).
                   scope: widget.downloadedOnly ? 'Plays your downloads, from the top' : 'Plays your whole library, from the top',
                 ),
               ),
@@ -129,6 +131,10 @@ class _SongsPageState extends ConsumerState<SongsPage> {
                 songs: songs,
                 showDateAdded: true,
                 onPlay: (song, ordered) => _play(ordered, index: ordered.indexOf(song)),
+                // The headers follow the page's sort (kept on the device), and a
+                // header click sorts the whole library, not just the rows loaded.
+                sort: ref.watch(librarySortProvider)[LibraryFilter.allSongs] ?? const LibrarySortPreference(),
+                onSort: (f) => ref.read(librarySortProvider.notifier).setSort(LibraryFilter.allSongs, f),
               ),
             )
           else
