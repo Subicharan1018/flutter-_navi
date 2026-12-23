@@ -29,7 +29,15 @@ class AlbumsPage extends ConsumerWidget {
       title: 'Albums',
       trailing: const SortButton(
         section: LibraryFilter.albums,
-        fields: [LibrarySortField.name, LibrarySortField.artistName, LibrarySortField.duration],
+        fields: [
+          LibrarySortField.name,
+          LibrarySortField.artistName,
+          LibrarySortField.year,
+          LibrarySortField.recentlyAdded,
+          LibrarySortField.recentlyPlayed,
+          LibrarySortField.playCount,
+          LibrarySortField.duration,
+        ],
       ),
       onRefresh: () async => ref.invalidate(libraryAlbumsProvider),
       slivers: [

@@ -10,6 +10,10 @@ class Playlist {
   /// playlists). Null when the server doesn't say.
   final String? owner;
 
+  /// When it was made and last changed (Subsonic `created` and `changed`).
+  final DateTime? created;
+  final DateTime? changed;
+
   Playlist({
     required this.id,
     required this.name,
@@ -18,6 +22,8 @@ class Playlist {
     required this.duration,
     this.coverArt,
     this.owner,
+    this.created,
+    this.changed,
   });
 
   factory Playlist.fromJson(Map<String, dynamic> json) {
@@ -33,6 +39,8 @@ class Playlist {
           : int.tryParse(json['duration']?.toString() ?? '') ?? 0,
       coverArt: json['coverArt']?.toString(),
       owner: json['owner']?.toString(),
+      created: DateTime.tryParse(json['created']?.toString() ?? ''),
+      changed: DateTime.tryParse(json['changed']?.toString() ?? ''),
     );
   }
 
@@ -46,6 +54,8 @@ class Playlist {
         'duration': duration,
         if (coverArt != null) 'coverArt': coverArt,
         if (owner != null) 'owner': owner,
+        if (created != null) 'created': created!.toIso8601String(),
+        if (changed != null) 'changed': changed!.toIso8601String(),
       };
 
   /// Returns the best available cover-art ID for this playlist.

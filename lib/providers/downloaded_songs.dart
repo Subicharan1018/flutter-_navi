@@ -1,5 +1,6 @@
-import '../models/library_sort.dart';
 import '../models/song.dart';
+
+export '../utils/library_sorting.dart' show sortSongs;
 
 /// The Downloaded list: every id the device holds, described by the library
 /// mirror where it knows the song, else by the metadata saved beside the
@@ -30,20 +31,4 @@ List<Song> mergeDownloadedSongs({
     for (final s in songs)
       if (s.title.toLowerCase().contains(q) || s.artist.toLowerCase().contains(q)) s,
   ];
-}
-
-/// [songs] ordered by a library sort preference (same fields as the database
-/// query the other lists use).
-List<Song> sortSongs(List<Song> songs, LibrarySortPreference pref) {
-  int byField(Song a, Song b) => switch (pref.field) {
-        LibrarySortField.name => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
-        LibrarySortField.artistName => a.artist.toLowerCase().compareTo(b.artist.toLowerCase()),
-        LibrarySortField.duration => a.duration.compareTo(b.duration),
-        LibrarySortField.playCount => a.playCount.compareTo(b.playCount),
-        LibrarySortField.recentlyAdded =>
-          (a.created ?? DateTime.fromMillisecondsSinceEpoch(0))
-              .compareTo(b.created ?? DateTime.fromMillisecondsSinceEpoch(0)),
-      };
-  final sorted = [...songs]..sort(byField);
-  return pref.direction == LibrarySortDirection.asc ? sorted : sorted.reversed.toList();
 }

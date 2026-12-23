@@ -2,6 +2,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hive_ce/hive.dart';
+
+import '../../core/hive_boxes.dart';
 
 import '../../core/focus/navi_focus.dart';
 import '../../core/theme.dart';
@@ -30,7 +33,54 @@ import '../library_screen.dart' show PinsGrid;
 // sortable list, with right-click menus and a Play button on hover.
 // =============================================================================
 
-enum LibSort { library, name, artist, count, duration, year }
+/// Append only: the choice is saved on the device by name.
+enum LibSort {
+  library,
+  name,
+  artist,
+  count,
+  duration,
+  year,
+  added,
+  updated,
+  played,
+  plays;
+
+  /// Dates and play counts open newest or most first; the rest as before.
+  bool get opensAscending => switch (this) {
+        added || updated || played || plays => false,
+        _ => true,
+      };
+}
+
+/// The Library page's sort for each tab, kept on the device.
+class DesktopLibrarySort {
+  static String _sortKey(LibKind k) => 'desktop_library_sort_${k.name}';
+  static String _ascKey(LibKind k) => 'desktop_library_asc_${k.name}';
+
+  static (LibSort, bool) read(LibKind kind) {
+    if (!Hive.isBoxOpen('prefs')) return (LibSort.library, true);
+    final name = HiveBoxes.prefs.get(_sortKey(kind));
+    final sort = LibSort.values.where((s) => s.name == name).firstOrNull ?? LibSort.library;
+    final asc = HiveBoxes.prefs.get(_ascKey(kind));
+    return (sort, asc is bool ? asc : true);
+  }
+
+  static void write(LibKind kind, LibSort sort, bool asc) {
+    if (!Hive.isBoxOpen('prefs')) return;
+    HiveBoxes.prefs.put(_sortKey(kind), sort.name);
+    HiveBoxes.prefs.put(_ascKey(kind), asc);
+  }
+}
+
+/// A sort's direction in words, for the sort menu.
+String _directionWords(LibSort s, bool asc) => switch (s) {
+      LibSort.name || LibSort.artist => asc ? 'A to Z' : 'Z to A',
+      LibSort.count || LibSort.plays => asc ? 'Fewest first' : 'Most first',
+      LibSort.duration => asc ? 'Shortest first' : 'Longest first',
+      LibSort.year || LibSort.added || LibSort.updated || LibSort.played => asc ? 'Oldest first' : 'Newest first',
+      LibSort.library => '',
+    };
 
 class DesktopLibraryPage extends ConsumerStatefulWidget {
   const DesktopLibraryPage({super.key});
@@ -41,16 +91,17 @@ class DesktopLibraryPage extends ConsumerStatefulWidget {
 
 class _DesktopLibraryPageState extends ConsumerState<DesktopLibraryPage> {
   LibKind _kind = LibKind.playlists;
-  LibSort _sort = LibSort.library;
-  bool _asc = true;
+
+  /// Each tab's sort, read from the device the first time the tab shows.
+  final _sorts = <LibKind, (LibSort, bool)>{};
+  (LibSort, bool) get _current => _sorts[_kind] ??= DesktopLibrarySort.read(_kind);
+  LibSort get _sort => _current.$1;
+  bool get _asc => _current.$2;
 
   void _pickSort(LibSort s) => setState(() {
-        if (_sort == s && s != LibSort.library) {
-          _asc = !_asc;
-        } else {
-          _sort = s;
-          _asc = true;
-        }
+        final next = _sort == s && s != LibSort.library ? (s, !_asc) : (s, s.opensAscending);
+        _sorts[_kind] = next;
+        DesktopLibrarySort.write(_kind, next.$1, next.$2);
       });
 
   List<LibEntry> _sorted(List<LibEntry> list) {
@@ -61,10 +112,33 @@ class _DesktopLibraryPageState extends ConsumerState<DesktopLibraryPage> {
           LibSort.count => a.count.compareTo(b.count),
           LibSort.duration => a.duration.compareTo(b.duration),
           LibSort.year => a.year.compareTo(b.year),
-          LibSort.library => 0,
+          LibSort.plays => a.plays.compareTo(b.plays),
+          LibSort.added || LibSort.updated || LibSort.played || LibSort.library => 0,
         };
+    DateTime? date(LibEntry e) => switch (_sort) {
+          LibSort.added => e.added,
+          LibSort.updated => e.updated,
+          LibSort.played => e.played,
+          _ => null,
+        };
+    final byDate = _sort == LibSort.added || _sort == LibSort.updated || _sort == LibSort.played;
+    int ordered(LibEntry a, LibEntry b) {
+      if (byDate) {
+        // No date (the server didn't say) goes last, whichever way.
+        final da = date(a), db = date(b);
+        if (da == null || db == null) {
+          if (da != null) return -1;
+          if (db != null) return 1;
+          return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+        }
+        final c = da.compareTo(db);
+        return _asc ? c : -c;
+      }
+      return _asc ? cmp(a, b) : cmp(b, a);
+    }
+
     // Sorting never mixes your playlists with other people's.
-    return sortWithinSections(list, _asc ? cmp : (a, b) => cmp(b, a));
+    return sortWithinSections(list, ordered);
   }
 
   /// "Shared with you" folds away.
@@ -81,12 +155,16 @@ class _DesktopLibraryPageState extends ConsumerState<DesktopLibraryPage> {
           (LibSort.name, 'Name'),
           if (_kind == LibKind.albums) (LibSort.artist, 'Artist'),
           if (_kind == LibKind.albums) (LibSort.year, 'Year'),
+          if (_kind != LibKind.artists) (LibSort.added, 'Recently added'),
+          if (_kind == LibKind.playlists) (LibSort.updated, 'Recently updated'),
+          if (_kind == LibKind.albums) (LibSort.played, 'Recently played'),
+          if (_kind == LibKind.albums) (LibSort.plays, 'Most played'),
           if (_kind != LibKind.artists) (LibSort.count, 'Number of songs') else (LibSort.count, 'Number of albums'),
           if (_kind != LibKind.artists) (LibSort.duration, 'Length'),
         ])
           SheetAction(
             label: label,
-            detail: _sort == s && s != LibSort.library ? (_asc ? 'Ascending' : 'Descending') : null,
+            detail: _sort == s && s != LibSort.library ? _directionWords(s, _asc) : null,
             icon: _sort == s ? NaviGlyph.check : null,
             keepOpen: false,
             onTap: () => _pickSort(s),
@@ -327,6 +405,10 @@ class _Toolbar extends StatelessWidget {
               LibSort.count => asc ? 'Fewest first' : 'Most first',
               LibSort.duration => asc ? 'Shortest first' : 'Longest first',
               LibSort.year => asc ? 'Oldest first' : 'Newest first',
+              LibSort.added => asc ? 'Added, oldest first' : 'Recently added',
+              LibSort.updated => asc ? 'Updated, oldest first' : 'Recently updated',
+              LibSort.played => asc ? 'Played, longest ago' : 'Recently played',
+              LibSort.plays => asc ? 'Least played' : 'Most played',
             },
             onTap: onSort,
           ),

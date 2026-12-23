@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart' hide PlayerState;
 import 'package:navivibe/core/pointer_anchor.dart';
 import 'package:navivibe/core/theme.dart';
+import 'package:navivibe/models/library_sort.dart';
 import 'package:navivibe/models/song.dart';
 import 'package:navivibe/providers/catalog_provider.dart';
 import 'package:navivibe/providers/player_provider.dart';
@@ -68,6 +69,8 @@ Widget _app(
   bool dates = true,
   List<Song> queue = const [],
   int playing = -1,
+  LibrarySortPreference? sort,
+  void Function(LibrarySortField field)? onSort,
 }) =>
     PointerAnchor(
       child: ProviderScope(
@@ -95,6 +98,8 @@ Widget _app(
                         },
                         onRemove: remove ? (l) => h.removed.addAll([for (final s in l) s.id]) : null,
                         onReorder: reorder ? (from, before) => h.moves.add((from, before)) : null,
+                        sort: sort,
+                        onSort: onSort,
                       ),
                     ],
                   ),
@@ -254,6 +259,28 @@ void main() {
       await tester.tap(find.text('Title'));
       await tester.pump();
       expect(order(tester).first, 'Song F');
+    });
+
+    testWidgets('a sort kept outside: a header click asks for it, and the rows stay as given', (tester) async {
+      await _size(tester, 1366, 768);
+      final asked = <LibrarySortField>[];
+      await tester.pumpWidget(_app(
+        h,
+        songs.reversed.toList(),
+        sort: const LibrarySortPreference(field: LibrarySortField.duration, direction: LibrarySortDirection.desc),
+        onSort: asked.add,
+      ));
+      expect(
+        find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Sort by Time' && w.properties.value == 'descending'),
+        findsOneWidget,
+        reason: 'the header shows the page\'s sort',
+      );
+      await tester.tap(find.text('Title'));
+      await tester.pump();
+      await tester.tap(find.text('Added'));
+      await tester.pump();
+      expect(asked, [LibrarySortField.name, LibrarySortField.recentlyAdded]);
+      expect(order(tester).first, 'Song F', reason: 'the page sorts; the table shows what it is given');
     });
 
     testWidgets('sorting by time puts the shortest first', (tester) async {
