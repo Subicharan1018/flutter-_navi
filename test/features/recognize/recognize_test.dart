@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -29,7 +30,12 @@ class _FakeMic implements MicRecorder {
   bool openedSettings = false;
   int accessCalls = 0;
 
+  final levelFeed = StreamController<double>.broadcast();
+
   _FakeMic({this.answer = MicAccess.granted, this.clip = 'clip.wav'});
+
+  @override
+  Stream<double> levels() => levelFeed.stream;
 
   @override
   Future<MicAccess> access({required bool request}) async {
@@ -76,13 +82,19 @@ class _FakePlayer extends StateNotifier<PlayerState> implements PlayerNotifier {
   _FakePlayer(super.state);
 
   @override
-  Future<void> setQueue(List<Song> songs, int index,
-      {String? playlistName, List<Song>? unshuffledSongs, bool forceShuffle = false}) async {
+  Future<void> setQueue(
+    List<Song> songs,
+    int index, {
+    String? playlistName,
+    List<Song>? unshuffledSongs,
+    bool forceShuffle = false,
+  }) async {
     queued.add(songs);
   }
 
   @override
-  dynamic noSuchMethod(Invocation i) => i.isMethod ? Future<void>.value() : null;
+  dynamic noSuchMethod(Invocation i) =>
+      i.isMethod ? Future<void>.value() : null;
 }
 
 class _FakeSubsonic extends Fake implements SubsonicService {
@@ -96,16 +108,28 @@ const _inLibrary = RecognizeResult(
   artist: 'Kamal Haasan',
   album: 'Guna',
   score: 0.93,
-  library: [LibraryHit(songId: 'lib-1', title: 'Kanmani Anbodu', artist: 'Kamal Haasan')],
+  library: [
+    LibraryHit(
+      songId: 'lib-1',
+      title: 'Kanmani Anbodu',
+      artist: 'Kamal Haasan',
+    ),
+  ],
 );
 
-const _outside = RecognizeResult(recognized: true, title: 'Rowdy Baby', artist: 'Dhanush');
+const _outside = RecognizeResult(
+  recognized: true,
+  title: 'Rowdy Baby',
+  artist: 'Dhanush',
+);
 
 ProviderContainer _container({required _FakeMic mic, required _FakeApi api}) {
-  final c = ProviderContainer(overrides: [
-    micRecorderProvider.overrideWithValue(mic),
-    recognizeApiProvider.overrideWithValue(api),
-  ]);
+  final c = ProviderContainer(
+    overrides: [
+      micRecorderProvider.overrideWithValue(mic),
+      recognizeApiProvider.overrideWithValue(api),
+    ],
+  );
   addTearDown(c.dispose);
   return c;
 }
@@ -116,24 +140,33 @@ void main() {
   setUp(() => RecognizeController.listenFor = const Duration(milliseconds: 10));
 
   group('models', () {
-    test('a recognised track keeps its library matches; junk ids are dropped', () {
-      final r = RecognizeResult.fromJson({
-        'recognized': true,
-        'title': 'T',
-        'artist': 'A',
-        'score': 0.8,
-        'library': [
-          {'song_id': 'a', 'title': 'T', 'artist': 'A'},
-          {'title': 'no id'},
-        ],
-      });
-      expect(r.inLibrary, isTrue);
-      expect(r.library.single.songId, 'a');
-      expect(r.searchText, 'T A');
-    });
+    test(
+      'a recognised track keeps its library matches; junk ids are dropped',
+      () {
+        final r = RecognizeResult.fromJson({
+          'recognized': true,
+          'title': 'T',
+          'artist': 'A',
+          'score': 0.8,
+          'library': [
+            {'song_id': 'a', 'title': 'T', 'artist': 'A'},
+            {'title': 'no id'},
+          ],
+        });
+        expect(r.inLibrary, isTrue);
+        expect(r.library.single.songId, 'a');
+        expect(r.searchText, 'T A');
+      },
+    );
 
     test('anything not marked recognised is not found', () {
-      expect(RecognizeResult.fromJson({'recognized': false, 'title': 'x'}).recognized, isFalse);
+      expect(
+        RecognizeResult.fromJson({
+          'recognized': false,
+          'title': 'x',
+        }).recognized,
+        isFalse,
+      );
       expect(RecognizeResult.fromJson(const {}).inLibrary, isFalse);
     });
   });
@@ -141,7 +174,9 @@ void main() {
   group('api', () {
     late File clip;
     setUp(() async {
-      clip = File('${Directory.systemTemp.path}${Platform.pathSeparator}recognize_api_test.wav');
+      clip = File(
+        '${Directory.systemTemp.path}${Platform.pathSeparator}recognize_api_test.wav',
+      );
       await clip.writeAsBytes(List.filled(64, 1));
     });
     tearDown(() async {
@@ -154,14 +189,16 @@ void main() {
     });
 
     test('uploads the clip as multipart and parses the answer', () async {
-      final adapter = FakeAdapter((_) => jsonBody(200, {
-            'recognized': true,
-            'title': 'T',
-            'artist': 'A',
-            'library': [
-              {'song_id': 'x', 'title': 'T', 'artist': 'A'},
-            ],
-          }));
+      final adapter = FakeAdapter(
+        (_) => jsonBody(200, {
+          'recognized': true,
+          'title': 'T',
+          'artist': 'A',
+          'library': [
+            {'song_id': 'x', 'title': 'T', 'artist': 'A'},
+          ],
+        }),
+      );
       final r = await RecognizeApi(fakeDio(adapter)).recognize(clip.path);
       final sent = adapter.requests.single;
       expect(sent.path, '/recognize');
@@ -172,7 +209,9 @@ void main() {
 
     test('explains a server that has no key or no route', () async {
       Future<String> messageFor(int code, [Map<String, dynamic>? body]) async {
-        final api = RecognizeApi(fakeDio(FakeAdapter((_) => jsonBody(code, body ?? const {}))));
+        final api = RecognizeApi(
+          fakeDio(FakeAdapter((_) => jsonBody(code, body ?? const {}))),
+        );
         try {
           await api.recognize(clip.path);
         } on RecognizeException catch (e) {
@@ -182,32 +221,41 @@ void main() {
       }
 
       expect(await messageFor(404), contains('doesn’t support'));
-      expect(await messageFor(503, {'error': 'ACOUSTID_API_KEY is not set'}), 'ACOUSTID_API_KEY is not set');
+      expect(
+        await messageFor(503, {'error': 'ACOUSTID_API_KEY is not set'}),
+        'ACOUSTID_API_KEY is not set',
+      );
       expect(await messageFor(503), contains('isn’t set up'));
     });
   });
 
   group('controller', () {
-    test('listens, sends the clip, shows the match, and the clip is not kept', () async {
-      final mic = _FakeMic();
-      final api = _FakeApi(result: _inLibrary);
-      final c = _container(mic: mic, api: api);
-      final sub = c.listen(recognizeProvider, (_, _) {});
-      addTearDown(sub.close);
+    test(
+      'listens, sends the clip, shows the match, and the clip is not kept',
+      () async {
+        final mic = _FakeMic();
+        final api = _FakeApi(result: _inLibrary);
+        final c = _container(mic: mic, api: api);
+        final sub = c.listen(recognizeProvider, (_, _) {});
+        addTearDown(sub.close);
 
-      final started = c.read(recognizeProvider.notifier).start();
-      await started;
-      expect(c.read(recognizeProvider).phase, RecognizePhase.listening);
-      expect(mic.started, isTrue);
+        final started = c.read(recognizeProvider.notifier).start();
+        await started;
+        expect(c.read(recognizeProvider).phase, RecognizePhase.listening);
+        expect(mic.started, isTrue);
 
-      await _wait();
-      expect(c.read(recognizeProvider).phase, RecognizePhase.found);
-      expect(c.read(recognizeProvider).result!.title, 'Kanmani Anbodu');
-      expect(api.paths, ['clip.wav']);
-    });
+        await _wait();
+        expect(c.read(recognizeProvider).phase, RecognizePhase.found);
+        expect(c.read(recognizeProvider).result!.title, 'Kanmani Anbodu');
+        expect(api.paths, ['clip.wav']);
+      },
+    );
 
     test('an unrecognised clip is "not found", not an error', () async {
-      final c = _container(mic: _FakeMic(), api: _FakeApi(result: RecognizeResult.notFound));
+      final c = _container(
+        mic: _FakeMic(),
+        api: _FakeApi(result: RecognizeResult.notFound),
+      );
       final sub = c.listen(recognizeProvider, (_, _) {});
       addTearDown(sub.close);
       await c.read(recognizeProvider.notifier).start();
@@ -218,7 +266,11 @@ void main() {
     test('a server failure is shown in its own words', () async {
       final c = _container(
         mic: _FakeMic(),
-        api: _FakeApi(error: const RecognizeException('Song recognition isn’t set up on your server yet.')),
+        api: _FakeApi(
+          error: const RecognizeException(
+            'Song recognition isn’t set up on your server yet.',
+          ),
+        ),
       );
       final sub = c.listen(recognizeProvider, (_, _) {});
       addTearDown(sub.close);
@@ -228,28 +280,34 @@ void main() {
       expect(c.read(recognizeProvider).message, contains('isn’t set up'));
     });
 
-    test('permission: asked again when only denied, Settings when blocked, no recording either way', () async {
-      final mic = _FakeMic(answer: MicAccess.denied);
-      final c = _container(mic: mic, api: _FakeApi(result: _inLibrary));
-      final sub = c.listen(recognizeProvider, (_, _) {});
-      addTearDown(sub.close);
-      final ctl = c.read(recognizeProvider.notifier);
+    test(
+      'permission: asked again when only denied, Settings when blocked, no recording either way',
+      () async {
+        final mic = _FakeMic(answer: MicAccess.denied);
+        final c = _container(
+          mic: mic,
+          api: _FakeApi(result: _inLibrary),
+        );
+        final sub = c.listen(recognizeProvider, (_, _) {});
+        addTearDown(sub.close);
+        final ctl = c.read(recognizeProvider.notifier);
 
-      await ctl.start();
-      expect(c.read(recognizeProvider).phase, RecognizePhase.needsPermission);
-      expect(mic.started, isFalse);
+        await ctl.start();
+        expect(c.read(recognizeProvider).phase, RecognizePhase.needsPermission);
+        expect(mic.started, isFalse);
 
-      mic.answer = MicAccess.blocked;
-      await ctl.start();
-      expect(c.read(recognizeProvider).phase, RecognizePhase.blocked);
-      await ctl.openSettings();
-      expect(mic.openedSettings, isTrue);
+        mic.answer = MicAccess.blocked;
+        await ctl.start();
+        expect(c.read(recognizeProvider).phase, RecognizePhase.blocked);
+        await ctl.openSettings();
+        expect(mic.openedSettings, isTrue);
 
-      mic.answer = MicAccess.granted;
-      await ctl.start();
-      expect(c.read(recognizeProvider).phase, RecognizePhase.listening);
-      expect(mic.accessCalls, 3);
-    });
+        mic.answer = MicAccess.granted;
+        await ctl.start();
+        expect(c.read(recognizeProvider).phase, RecognizePhase.listening);
+        expect(mic.accessCalls, 3);
+      },
+    );
 
     test('cancel stops the microphone and nothing is sent', () async {
       final mic = _FakeMic();
@@ -270,7 +328,10 @@ void main() {
     });
 
     test('an empty recording fails cleanly', () async {
-      final c = _container(mic: _FakeMic(clip: null), api: _FakeApi(result: _inLibrary));
+      final c = _container(
+        mic: _FakeMic(clip: null),
+        api: _FakeApi(result: _inLibrary),
+      );
       final sub = c.listen(recognizeProvider, (_, _) {});
       addTearDown(sub.close);
       await c.read(recognizeProvider.notifier).start();
@@ -279,39 +340,72 @@ void main() {
     });
   });
 
+  group('loudness', () {
+    test('the controller passes the microphone loudness on', () async {
+      final mic = _FakeMic();
+      final container = ProviderContainer(
+        overrides: [micRecorderProvider.overrideWithValue(mic)],
+      );
+      addTearDown(container.dispose);
+      final seen = <double>[];
+      final sub = container
+          .read(recognizeProvider.notifier)
+          .levels()
+          .listen(seen.add);
+      mic.levelFeed
+        ..add(0.2)
+        ..add(0.9);
+      await _wait();
+      expect(seen, [0.2, 0.9]);
+      await sub.cancel();
+    });
+  });
+
   group('sheet', () {
     late _FakePlayer player;
+    late _FakeMic mic;
 
     Widget app(RecognizeResult result, {bool online = false}) {
-      player = _FakePlayer(PlayerState(
-        queue: const [],
-        currentIndex: 0,
-        isPlaying: false,
-        shuffleMode: false,
-        autoplayMode: false,
-        repeatMode: LoopMode.off,
-        starredIds: const [],
-        syncMode: SyncMode.activeHere,
-      ));
+      mic = _FakeMic();
+      player = _FakePlayer(
+        PlayerState(
+          queue: const [],
+          currentIndex: 0,
+          isPlaying: false,
+          shuffleMode: false,
+          autoplayMode: false,
+          repeatMode: LoopMode.off,
+          starredIds: const [],
+          syncMode: SyncMode.activeHere,
+        ),
+      );
       return ProviderScope(
         overrides: [
-          micRecorderProvider.overrideWithValue(_FakeMic()),
+          micRecorderProvider.overrideWithValue(mic),
           recognizeApiProvider.overrideWithValue(_FakeApi(result: result)),
           playerProvider.overrideWith((ref) => player),
           subsonicServiceProvider.overrideWithValue(_FakeSubsonic()),
-          recognizedSongProvider.overrideWith((ref, id) async => makeSong(id: id, title: 'Kanmani Anbodu')),
+          recognizedSongProvider.overrideWith(
+            (ref, id) async => makeSong(id: id, title: 'Kanmani Anbodu'),
+          ),
           onlineFetchEnabledProvider.overrideWith((ref) async => online),
         ],
-        child: Builder(builder: (context) {
-          final tokens = AppThemeTokens.fallback;
-          return ThemeTokens(
-            tokens: tokens,
-            child: MaterialApp(
-              theme: AppTheme.build(tokens),
-              home: Scaffold(body: SingleChildScrollView(child: RecognizeSheet(hostContext: context))),
-            ),
-          );
-        }),
+        child: Builder(
+          builder: (context) {
+            final tokens = AppThemeTokens.fallback;
+            return ThemeTokens(
+              tokens: tokens,
+              child: MaterialApp(
+                theme: AppTheme.build(tokens),
+                home: Scaffold(
+                  body: SingleChildScrollView(
+                    child: RecognizeSheet(hostContext: context),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
       );
     }
 
@@ -319,34 +413,63 @@ void main() {
       await tester.pump(); // starts listening
       await tester.pump(const Duration(milliseconds: 20));
       await tester.pump(const Duration(milliseconds: 20)); // answer is in
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
       await tester.pump(const Duration(milliseconds: 400));
     }
 
-    testWidgets('a library song offers Play Now, queueing and playlists; Play Now plays it', (tester) async {
+    testWidgets('a near-silent room swaps the hint for one that helps', (
+      tester,
+    ) async {
+      RecognizeController.listenFor = const Duration(seconds: 8);
       await tester.pumpWidget(app(_inLibrary));
-      await listen(tester);
-      expect(find.text('Song identified'), findsOneWidget);
-      expect(find.text('Kanmani Anbodu'), findsWidgets);
-      expect(find.text('Play Next'), findsOneWidget);
-      expect(find.text('Play Last'), findsOneWidget);
-      expect(find.text('Add to Playlist…'), findsOneWidget);
-      expect(find.text('Download'), findsNothing);
-
-      await tester.tap(find.text('Play Now'));
       await tester.pump();
-      expect(player.queued.single.single.id, 'lib-1');
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(find.text('Hold your phone near the music'), findsOneWidget);
+      for (var i = 0; i < 40; i++) {
+        mic.levelFeed.add(0.01);
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('Can’t hear much. Move closer.'), findsOneWidget);
+      expect(find.text('Hold your phone near the music'), findsNothing);
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('a song that is not in the library offers a download when online fetch is on', (tester) async {
-      await tester.pumpWidget(app(_outside, online: true));
-      await listen(tester);
-      expect(find.text('Rowdy Baby'), findsOneWidget);
-      expect(find.text('Play Now'), findsNothing);
-      expect(find.text('Download'), findsOneWidget);
-    });
+    testWidgets(
+      'a library song offers Play Now, queueing and playlists; Play Now plays it',
+      (tester) async {
+        await tester.pumpWidget(app(_inLibrary));
+        await listen(tester);
+        expect(find.text('Song identified'), findsOneWidget);
+        expect(find.text('Kanmani Anbodu'), findsWidgets);
+        expect(find.text('Play Next'), findsOneWidget);
+        expect(find.text('Play Last'), findsOneWidget);
+        expect(find.text('Add to Playlist…'), findsOneWidget);
+        expect(find.text('Download'), findsNothing);
 
-    testWidgets('without online fetch it only says it is not in the library', (tester) async {
+        await tester.tap(find.text('Play Now'));
+        await tester.pump();
+        expect(player.queued.single.single.id, 'lib-1');
+      },
+    );
+
+    testWidgets(
+      'a song that is not in the library offers a download when online fetch is on',
+      (tester) async {
+        await tester.pumpWidget(app(_outside, online: true));
+        await listen(tester);
+        expect(find.text('Rowdy Baby'), findsOneWidget);
+        expect(find.text('Play Now'), findsNothing);
+        expect(find.text('Download'), findsOneWidget);
+      },
+    );
+
+    testWidgets('without online fetch it only says it is not in the library', (
+      tester,
+    ) async {
       await tester.pumpWidget(app(_outside));
       await listen(tester);
       expect(find.textContaining('isn’t in your library'), findsOneWidget);

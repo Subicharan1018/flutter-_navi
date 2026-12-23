@@ -53,7 +53,8 @@ class RecognizeState {
 /// Listen for ~11 seconds, send the clip to the server, show what it found.
 /// autoDispose: closing the sheet stops the microphone and drops the clip.
 class RecognizeController extends Notifier<RecognizeState> {
-  @visibleForTesting
+  /// How long the microphone listens. The sheet's sound trace makes one turn
+  /// in this time. Tests shorten it.
   static Duration listenFor = const Duration(seconds: 11);
 
   Timer? _timer;
@@ -147,6 +148,9 @@ class RecognizeController extends Notifier<RecognizeState> {
       }
     }
   }
+
+  /// The room's loudness while listening, 0..1, for the sheet's sound trace.
+  Stream<double> levels() => _mic.levels();
 
   /// Stops listening and forgets the clip.
   Future<void> cancel() async {

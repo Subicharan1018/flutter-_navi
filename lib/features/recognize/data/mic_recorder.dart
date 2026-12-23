@@ -4,6 +4,16 @@ import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:record/record.dart';
 
+/// Turns a microphone reading in dBFS into a 0..1 loudness.
+///
+/// -60 dBFS (a quiet room) is 0 and -10 dBFS (music played loud close by) is 1.
+/// Returns null for the all-zero reading the recorder gives on a platform that
+/// can't measure level, so a missing reading never shows as a loud room.
+double? soundLevelFromDbfs(double current, {double? max}) {
+  if (current == 0 && (max ?? 0) == 0) return null;
+  return ((current + 60) / 50).clamp(0.0, 1.0);
+}
+
 /// Where the microphone permission stands.
 enum MicAccess {
   granted,
@@ -23,6 +33,10 @@ abstract class MicRecorder {
 
   /// Starts recording to a new temporary file and returns its path.
   Future<String> start();
+
+  /// Loudness of the room, 0..1, a few times a second while recording.
+  /// Empty where the platform can't measure it.
+  Stream<double> levels();
 
   /// Stops and returns the finished file's path (null if nothing was kept).
   Future<String?> stop();
@@ -73,6 +87,14 @@ class DeviceMicRecorder implements MicRecorder {
     _path = path;
     return path;
   }
+
+  @override
+  Stream<double> levels() => _recorder
+      .onAmplitudeChanged(const Duration(milliseconds: 60))
+      .map((a) => soundLevelFromDbfs(a.current, max: a.max))
+      .where((v) => v != null)
+      .cast<double>()
+      .handleError((Object _) {});
 
   @override
   Future<String?> stop() async {
