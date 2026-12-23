@@ -7,9 +7,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart' hide PlayerState;
 import 'package:navivibe/core/pointer_anchor.dart';
 import 'package:navivibe/core/theme.dart';
+import 'package:navivibe/models/download_state.dart';
 import 'package:navivibe/models/library_sort.dart';
 import 'package:navivibe/models/song.dart';
 import 'package:navivibe/providers/catalog_provider.dart';
+import 'package:navivibe/providers/download_provider.dart';
 import 'package:navivibe/providers/player_provider.dart';
 import 'package:navivibe/providers/settings_provider.dart';
 import 'package:navivibe/services/subsonic_service.dart';
@@ -53,7 +55,36 @@ class _FakeSubsonic extends Fake implements SubsonicService {
   String getCoverArtUrl(String? id, {int? size}) => '';
 }
 
+/// Downloads asked for, by song id; [start] seeds what is already on the device.
+class _FakeDownloads extends DownloadStateNotifier {
+  _FakeDownloads(this.start, this.asked);
+  final Map<String, SongDownloadStatus> start;
+  final List<String> asked;
+
+  @override
+  Map<String, SongDownloadState> build() => {
+        for (final e in start.entries) e.key: SongDownloadState(songId: e.key, status: e.value),
+      };
+
+  @override
+  Future<void> downloadPlaylist(List<Song> songs) async {
+    final todo = [for (final s in songs) if (statusOf(s.id) == SongDownloadStatus.notDownloaded) s];
+    asked.addAll([for (final s in todo) s.id]);
+    state = {...state, for (final s in todo) s.id: SongDownloadState(songId: s.id, status: SongDownloadStatus.queued)};
+  }
+
+  @override
+  Future<void> downloadSong(Song song, {bool notify = true}) async {
+    final st = statusOf(song.id);
+    if (st != SongDownloadStatus.notDownloaded && st != SongDownloadStatus.failed) return;
+    asked.add(song.id);
+    state = {...state, song.id: SongDownloadState(songId: song.id, status: SongDownloadStatus.queued)};
+  }
+}
+
 class _Harness {
+  final downloads = <String>[];
+  Map<String, SongDownloadStatus> onDevice = {};
   final played = <String>[];
   List<String> playedQueue = [];
   final removed = <String>[];
@@ -78,6 +109,7 @@ Widget _app(
           playerProvider.overrideWith((ref) => _FakePlayer(queue: queue, index: playing)),
           subsonicServiceProvider.overrideWithValue(_FakeSubsonic()),
           catalogSongProvider.overrideWith((ref, id) => null),
+          downloadStateProvider.overrideWith(() => _FakeDownloads(h.onDevice, h.downloads)),
         ],
         child: MaterialApp(
           theme: AppTheme.build(AppThemeTokens.fallback),
@@ -460,6 +492,107 @@ void main() {
       await mouse.moveTo(tester.getCenter(_row('Song C')));
       await tester.pump();
       expect(find.byTooltip('Play'), findsOneWidget);
+    });
+  });
+
+  group('pick several and download', () {
+    Finder check(String title) => find.bySemanticsLabel('Select $title');
+
+    testWidgets('a row\'s checkbox adds it to the selection without clearing the rest', (tester) async {
+      await _size(tester, 1366, 768);
+      await tester.pumpWidget(_app(h, songs));
+      await _click(tester, _row('Song B'));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(_row('Song D')));
+      await tester.pump();
+      await _click(tester, check('Song D'));
+      expect(_selected(tester, 'Song B'), isTrue);
+      expect(_selected(tester, 'Song D'), isTrue);
+      expect(h.played, isEmpty, reason: 'ticking a box never plays');
+      // With two picked every row shows its box; ticking again takes it out.
+      await _click(tester, check('Song F'));
+      expect(_selected(tester, 'Song F'), isTrue);
+      await _click(tester, check('Song D'));
+      expect(_selected(tester, 'Song D'), isFalse);
+      expect(_selected(tester, 'Song B'), isTrue);
+    });
+
+    testWidgets('the header box selects every row, and clears them again', (tester) async {
+      await _size(tester, 1366, 768);
+      await tester.pumpWidget(_app(h, songs));
+      await _click(tester, find.bySemanticsLabel('Select all'));
+      for (final s in songs) {
+        expect(_selected(tester, s.title), isTrue, reason: s.title);
+      }
+      expect(find.text('6 selected'), findsOneWidget);
+      await _click(tester, find.bySemanticsLabel('Select all'));
+      expect(_selected(tester, 'Song A'), isFalse);
+      expect(find.text('6 selected'), findsNothing);
+    });
+
+    testWidgets('the selection bar downloads the picked songs not yet on the device', (tester) async {
+      h.onDevice = {'s4': SongDownloadStatus.downloaded, 's5': SongDownloadStatus.failed};
+      await _size(tester, 1366, 768);
+      await tester.pumpWidget(_app(h, songs));
+      await _click(tester, _row('Song B'));
+      await _click(tester, _row('Song E'), shift: true);
+      expect(find.text('4 selected'), findsOneWidget);
+      expect(find.text('Download 3'), findsOneWidget, reason: 'one of the four is already downloaded');
+      await tester.tap(find.text('Download 3'));
+      await tester.pump();
+      expect(h.downloads..sort(), ['s2', 's3', 's5'], reason: 'a failed one is tried again');
+      expect(find.text('Downloading 1 of 4'), findsOneWidget, reason: 'the one already on the device counts as done');
+    });
+
+    testWidgets('a picked set already on the device reads Downloaded', (tester) async {
+      h.onDevice = {'s1': SongDownloadStatus.downloaded, 's2': SongDownloadStatus.downloaded};
+      await _size(tester, 1366, 768);
+      await tester.pumpWidget(_app(h, songs));
+      await _click(tester, _row('Song A'));
+      await _click(tester, _row('Song B'), ctrl: true);
+      expect(find.text('Downloaded'), findsOneWidget);
+      expect(find.textContaining('Download '), findsNothing);
+    });
+
+    testWidgets('the right-click menu on a multi-selection downloads it', (tester) async {
+      await _size(tester, 1366, 768);
+      await tester.pumpWidget(_app(h, songs));
+      await _click(tester, _row('Song B'));
+      await _click(tester, _row('Song D'), ctrl: true);
+      await tester.tapAt(tester.getCenter(_row('Song D')), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Download 2 Songs'));
+      await tester.pumpAndSettle();
+      expect(h.downloads, ['s2', 's4']);
+    });
+
+    testWidgets('Ctrl+Space ticks the row the keyboard is on', (tester) async {
+      await _size(tester, 1366, 768);
+      await tester.pumpWidget(_app(h, songs));
+      await _click(tester, _row('Song A'));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(_selected(tester, 'Song A'), isTrue);
+      expect(_selected(tester, 'Song B'), isFalse);
+      expect(_selected(tester, 'Song C'), isTrue);
+    });
+
+    testWidgets('the selection bar fits a narrow window', (tester) async {
+      h.onDevice = {'s3': SongDownloadStatus.downloading};
+      for (final w in [1366.0, 860.0, 600.0, 420.0]) {
+        await _size(tester, w, 700);
+        await tester.pumpWidget(const SizedBox()); // a fresh table each width, nothing picked
+        await tester.pumpWidget(_app(h, songs));
+        await _click(tester, find.bySemanticsLabel('Select all'));
+        expect(tester.takeException(), isNull, reason: 'width $w');
+        expect(find.bySemanticsLabel(RegExp('Download')), findsWidgets, reason: 'width $w');
+      }
     });
   });
 }

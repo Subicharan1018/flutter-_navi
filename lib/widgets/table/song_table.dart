@@ -14,8 +14,10 @@ import '../ui/navi_icon_button.dart';
 import '../ui/sliver_width_builder.dart';
 import '../ui/states.dart';
 import '../../features/online_fetch/ui/fetch_activity.dart' show showAddSongsToPlaylist;
+import '../../models/download_state.dart';
 import '../../models/song.dart';
 import '../../providers/catalog_provider.dart';
+import '../../providers/download_provider.dart';
 import '../../providers/player_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../utils/format.dart';
@@ -27,13 +29,17 @@ import '../desktop_dialogs.dart';
 import '../now_playing_bars.dart';
 import '../options_menu.dart';
 import '../ui/action_sheet.dart';
+import '../ui/collection_hero.dart' show CollectionDownloadProgress;
 
 // =============================================================================
 // song_table.dart — the Windows song list.
 //
 // A table, not tall cards: #, title + artist, album, date added, duration, with
 // a pinned header you can sort by. Rows are 48 px. Click selects, Ctrl/Shift
-// extend, double-click or Enter plays, right-click opens the menu, rows drag to
+// extend, a row's box (shown on hover, and on every row once two are picked)
+// ticks it in or out, the header box picks all; with two or more picked the
+// header becomes a bar that plays, queues, downloads or removes them. Double-click
+// or Enter plays, right-click opens the menu, rows drag to
 // reorder (in a playlist) or onto a playlist in the sidebar. Phones, tablets and
 // TVs keep [SongTile]; pages choose with [useSongTable].
 // =============================================================================
@@ -346,6 +352,34 @@ class SongTableState extends ConsumerState<SongTableSliver> {
     _focus.requestFocus();
   }
 
+  /// A row's box: tick [i] in or out, keeping the rest (Shift ticks the range).
+  void _toggle(int i, {bool shift = false}) => _select(i, ctrl: true, shift: shift);
+
+  /// The header box: everything, or (when everything is picked) nothing.
+  void _toggleAll() {
+    final n = _rows.length;
+    setState(() {
+      if (n > 0 && _selected.length < n) {
+        _selected
+          ..clear()
+          ..addAll([for (var i = 0; i < n; i++) i]);
+        _anchor = 0;
+        _cursor = n - 1;
+      } else {
+        _clearSelection();
+      }
+    });
+    _focus.requestFocus();
+  }
+
+  /// The header box's state: true all, false none, null some.
+  bool? get _allState {
+    final n = _rows.length;
+    final picked = _selected.where((i) => i < n).length;
+    if (picked == 0) return false;
+    return picked == n ? true : null;
+  }
+
   List<Song> get _selectedSongs {
     final rows = _rows;
     final idx = _selected.where((i) => i < rows.length).toList()..sort();
@@ -382,7 +416,17 @@ class SongTableState extends ConsumerState<SongTableSliver> {
     final ctrl = HardwareKeyboard.instance.isControlPressed;
     final shift = HardwareKeyboard.instance.isShiftPressed;
     final rows = _rows;
-    if (k == LogicalKeyboardKey.arrowDown) {
+    if (ctrl && !shift && (k == LogicalKeyboardKey.arrowDown || k == LogicalKeyboardKey.arrowUp)) {
+      // Ctrl+arrow walks the cursor and leaves the selection; Ctrl+Space ticks the row.
+      final n = rows.length;
+      if (n == 0) return KeyEventResult.handled;
+      final d = k == LogicalKeyboardKey.arrowDown ? 1 : -1;
+      final to = (_cursor < 0 ? (d > 0 ? 0 : n - 1) : _cursor + d).clamp(0, n - 1);
+      setState(() => _cursor = to);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _reveal(to));
+    } else if (ctrl && k == LogicalKeyboardKey.space) {
+      if (_cursor >= 0 && _cursor < rows.length) _toggle(_cursor);
+    } else if (k == LogicalKeyboardKey.arrowDown) {
       _move(1, shift: shift);
     } else if (k == LogicalKeyboardKey.arrowUp) {
       _move(-1, shift: shift);
@@ -466,6 +510,14 @@ class SongTableState extends ConsumerState<SongTableSliver> {
           icon: NaviGlyph.addToPlaylist,
           onTap: () => showAddSongsToPlaylist(page, songs),
         ),
+        if (PlatformUtils.supportsOfflineFiles && _notOnDevice(ref.read(downloadStateProvider), songs) > 0)
+          SheetAction(
+            label: _notOnDevice(ref.read(downloadStateProvider), songs) == 1
+                ? 'Download 1 Song'
+                : 'Download ${_notOnDevice(ref.read(downloadStateProvider), songs)} Songs',
+            icon: NaviGlyph.downloadCircle,
+            onTap: () => downloadPicked(ref, songs),
+          ),
         if (widget.onRemove != null)
           SheetAction(
             label: 'Remove ${songs.length} from Playlist',
@@ -485,52 +537,60 @@ class SongTableState extends ConsumerState<SongTableSliver> {
 
   Widget _selectionBar(List<Song> songs) {
     final page = context;
-    return Builder(builder: (context) {
+    return LayoutBuilder(builder: (context, box) {
       final t = ThemeTokens.of(context);
-      Widget action(String label, NaviGlyph icon, VoidCallback onTap, {bool danger = false}) => Semantics(
-            button: true,
-            label: label,
-            child: NaviPressable(
-              onTap: onTap,
-              radius: 6,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 28),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: Space.sm),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      NaviIcon(icon, size: 15, color: danger ? t.danger : t.textPrimary),
-                      const SizedBox(width: 6),
-                      Text(label, style: t.footnote.copyWith(color: danger ? t.danger : t.textPrimary, fontWeight: FontWeight.w600)),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          );
+      // Under ~640 px the actions keep their icons and drop their words (a tooltip
+      // and the screen-reader label still name them).
+      final compact = box.maxWidth < 640;
       return Row(
         children: [
+          SizedBox(
+            width: _Columns.check,
+            child: Align(alignment: Alignment.centerLeft, child: _TickBox(value: _allState, label: 'Select all', onTap: _toggleAll)),
+          ),
+          const SizedBox(width: 6),
           Text('${songs.length} selected', style: t.footnote.copyWith(color: t.textPrimary, fontWeight: FontWeight.w700)),
-          const SizedBox(width: Space.lg),
-          action('Play', NaviGlyph.play, () => widget.onPlay(songs.first, songs)),
-          action('Add to…', NaviGlyph.addToPlaylist, () {
-            showDesktopMenu<void>(
-              context: page,
-              builder: (_) => SheetGroup(children: [
-                SheetAction(label: 'Play Next', icon: NaviGlyph.playNext, onTap: () => queueSongs(page, ref, songs, next: true)),
-                SheetAction(label: 'Add to Queue', icon: NaviGlyph.queue, onTap: () => queueSongs(page, ref, songs, next: false)),
-                SheetAction(label: 'A Playlist…', icon: NaviGlyph.addToPlaylist, onTap: () => showAddSongsToPlaylist(page, songs)),
-              ]),
-            );
-          }),
-          if (widget.onRemove != null)
-            action('Remove', NaviGlyph.minus, () {
-              setState(_clearSelection);
-              widget.onRemove!(songs);
-            }, danger: true),
+          SizedBox(width: compact ? Space.sm : Space.lg),
+          Flexible(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _BarAction(label: 'Play', icon: NaviGlyph.play, compact: compact, onTap: () => widget.onPlay(songs.first, songs)),
+                  _BarAction(
+                    label: 'Add to…',
+                    icon: NaviGlyph.addToPlaylist,
+                    compact: compact,
+                    onTap: () {
+                      showDesktopMenu<void>(
+                        context: page,
+                        builder: (_) => SheetGroup(children: [
+                          SheetAction(label: 'Play Next', icon: NaviGlyph.playNext, onTap: () => queueSongs(page, ref, songs, next: true)),
+                          SheetAction(label: 'Add to Queue', icon: NaviGlyph.queue, onTap: () => queueSongs(page, ref, songs, next: false)),
+                          SheetAction(label: 'A Playlist…', icon: NaviGlyph.addToPlaylist, onTap: () => showAddSongsToPlaylist(page, songs)),
+                        ]),
+                      );
+                    },
+                  ),
+                  if (PlatformUtils.supportsOfflineFiles) _DownloadPicked(songs: songs, compact: compact),
+                  if (widget.onRemove != null)
+                    _BarAction(
+                      label: 'Remove',
+                      icon: NaviGlyph.minus,
+                      compact: compact,
+                      danger: true,
+                      onTap: () {
+                        setState(_clearSelection);
+                        widget.onRemove!(songs);
+                      },
+                    ),
+                ],
+              ),
+            ),
+          ),
           const Spacer(),
-          action('Clear', NaviGlyph.close, () => setState(_clearSelection)),
+          _BarAction(label: 'Clear', icon: NaviGlyph.close, compact: compact, onTap: () => setState(_clearSelection)),
         ],
       );
     });
@@ -637,6 +697,9 @@ class SongTableState extends ConsumerState<SongTableSliver> {
             showArtwork: widget.showArtwork,
             onColumns: (widget.showAlbum || widget.showDateAdded) ? _columnsMenu : null,
             selectionCount: picked.length,
+            rowCount: rows.length,
+            allState: _allState,
+            onSelectAll: rows.isEmpty ? null : _toggleAll,
             selectionBar: picked.length > 1 ? _selectionBar(picked) : null,
           ),
         ),
@@ -679,6 +742,9 @@ class _Columns {
   const _Columns({required this.album, required this.added, this.why = false, required this.width});
 
   static const double num = 56;
+
+  /// The tick box at the start of the # column (rows and header).
+  static const double check = 24;
   static const double dateW = 112;
   static const double durW = 64;
   static const double menuW = 44;
@@ -698,6 +764,11 @@ class _HeaderDelegate extends SliverPersistentHeaderDelegate {
   final Widget? selectionBar;
   final int selectionCount;
 
+  /// The header's tick box: all rows (true), none (false) or some (null).
+  final int rowCount;
+  final bool? allState;
+  final VoidCallback? onSelectAll;
+
   _HeaderDelegate({
     required this.columns,
     required this.sort,
@@ -709,6 +780,9 @@ class _HeaderDelegate extends SliverPersistentHeaderDelegate {
     this.onColumns,
     this.selectionBar,
     this.selectionCount = 0,
+    this.rowCount = 0,
+    this.allState = false,
+    this.onSelectAll,
   });
 
   @override
@@ -723,6 +797,8 @@ class _HeaderDelegate extends SliverPersistentHeaderDelegate {
       old.sort != sort ||
       old.asc != asc ||
       old.selectionCount != selectionCount ||
+      old.rowCount != rowCount ||
+      old.allState != allState ||
       old.showArtwork != showArtwork;
 
   @override
@@ -781,7 +857,20 @@ class _HeaderDelegate extends SliverPersistentHeaderDelegate {
               :
               Row(
             children: [
-              SizedBox(width: _Columns.num, child: Align(alignment: Alignment.centerLeft, child: cell('#', null))),
+              SizedBox(
+                width: _Columns.num,
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: _Columns.check,
+                      child: onSelectAll == null
+                          ? null
+                          : Align(alignment: Alignment.centerLeft, child: _TickBox(value: allState, label: 'Select all', onTap: onSelectAll)),
+                    ),
+                    cell('#', null),
+                  ],
+                ),
+              ),
               Expanded(flex: 4, child: Align(alignment: Alignment.centerLeft, child: cell('Title', SongSort.title))),
               if (columns.album) Expanded(flex: 3, child: Align(alignment: Alignment.centerLeft, child: cell('Album', SongSort.album))),
               if (columns.why) Expanded(flex: 3, child: Align(alignment: Alignment.centerLeft, child: cell('Why', null))),
@@ -903,6 +992,11 @@ class _RowState extends ConsumerState<_Row> {
   void _down(PointerDownEvent e) {
     final ctrl = HardwareKeyboard.instance.isControlPressed;
     final shift = HardwareKeyboard.instance.isShiftPressed;
+    if (e.buttons == kPrimaryButton && e.localPosition.dx < _Columns.check) {
+      // The row's box: tick in or out, never clearing the others.
+      _t._toggle(widget.index, shift: shift);
+      return;
+    }
     if (e.buttons == kPrimaryButton) {
       // Pressing inside a multi-selection keeps it, so it can be dragged as a group.
       if (_selected && !ctrl && !shift && _t._selected.length > 1) {
@@ -928,28 +1022,51 @@ class _RowState extends ConsumerState<_Row> {
     final svc = ref.read(subsonicServiceProvider);
     final rows = _t._rows;
 
+    // The box shows on hover, on a picked row, and on every row once two are
+    // picked, so more can be ticked with the mouse alone.
+    final showBox = _hover || selected || _t._selected.length > 1;
     final numCell = SizedBox(
       width: _Columns.num,
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: _hover
-            ? MouseRegion(
-                cursor: SystemMouseCursors.click,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => _t.widget.onPlay(song, rows),
-                  child: Tooltip(
-                    message: 'Play',
-                    child: SizedBox(width: 32, height: 32, child: Center(child: NaviIcon(NaviGlyph.play, size: 16, color: t.textPrimary, filled: true))),
-                  ),
-                ),
-              )
-            : isCurrent
-                ? NowPlayingBars(isPlaying: isPlaying, color: t.textPrimary, size: 14)
-                : Text(
-                    '${widget.index + 1}',
-                    style: t.footnote.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
-                  ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: _Columns.check,
+            child: showBox
+                ? Align(
+                    alignment: Alignment.centerLeft,
+                    child: _TickBox(
+                      value: selected,
+                      label: 'Select ${song.title}',
+                      onTap: () => _t._toggle(widget.index),
+                      rowHandlesPointer: true,
+                    ),
+                  )
+                : null,
+          ),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: _hover
+                  ? MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => _t.widget.onPlay(song, rows),
+                        child: Tooltip(
+                          message: 'Play',
+                          child: SizedBox(width: 32, height: 32, child: Center(child: NaviIcon(NaviGlyph.play, size: 16, color: t.textPrimary, filled: true))),
+                        ),
+                      ),
+                    )
+                  : isCurrent
+                      ? NowPlayingBars(isPlaying: isPlaying, color: t.textPrimary, size: 14)
+                      : Text(
+                          '${widget.index + 1}',
+                          style: t.footnote.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+                        ),
+            ),
+          ),
+        ],
       ),
     );
 
@@ -1161,5 +1278,183 @@ class _DragChip extends StatelessWidget {
         child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.subheadline.copyWith(color: t.textPrimary)),
       ),
     );
+  }
+}
+
+
+// ── Picking several songs ────────────────────────────────────────────────────
+
+/// How many of [songs] are not on the device (never downloaded, or failed).
+int _notOnDevice(Map<String, SongDownloadState> dl, List<Song> songs) {
+  var n = 0;
+  for (final s in songs) {
+    final st = dl[s.id]?.status ?? SongDownloadStatus.notDownloaded;
+    if (st == SongDownloadStatus.notDownloaded || st == SongDownloadStatus.failed) n++;
+  }
+  return n;
+}
+
+/// Downloads the picked [songs] that are not on the device yet: new ones join
+/// the queue as a batch, failed ones are tried again.
+void downloadPicked(WidgetRef ref, List<Song> songs) {
+  final n = ref.read(downloadStateProvider.notifier);
+  final dl = ref.read(downloadStateProvider);
+  final failed = [for (final s in songs) if (dl[s.id]?.status == SongDownloadStatus.failed) s];
+  unawaited(n.downloadPlaylist(songs));
+  for (final s in failed) {
+    unawaited(n.downloadSong(s));
+  }
+}
+
+/// A small tick box: filled with a check when on, a dash when some (header).
+/// The row's own pointer handler does the ticking; [onTap] is for a screen
+/// reader, and in the header for the pointer too.
+class _TickBox extends StatelessWidget {
+  final bool? value;
+  final String label;
+  final VoidCallback? onTap;
+
+  /// In a row the row's pointer handler ticks the box, so a click here must not
+  /// tick it a second time.
+  final bool rowHandlesPointer;
+  const _TickBox({required this.value, required this.label, this.onTap, this.rowHandlesPointer = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeTokens.of(context);
+    final on = value != false;
+    final box = Container(
+      width: 16,
+      height: 16,
+      decoration: BoxDecoration(
+        color: on ? t.accent : Colors.transparent,
+        borderRadius: BorderRadius.circular(4),
+        border: on ? null : Border.all(color: t.textSecondary, width: 1.4),
+      ),
+      alignment: Alignment.center,
+      child: value == true
+          ? NaviIcon(NaviGlyph.check, size: 12, color: t.onAccent)
+          : value == null
+              ? Container(width: 8, height: 2, decoration: BoxDecoration(color: t.onAccent, borderRadius: BorderRadius.circular(1)))
+              : null,
+    );
+    return Semantics(
+      container: true,
+      checked: value == true,
+      mixed: value == null,
+      label: label,
+      onTap: onTap,
+      child: Tooltip(
+        message: label,
+        waitDuration: const Duration(milliseconds: 600),
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          // Swallows the row's double-click (which plays) on the box; quick
+          // clicks on the box only tick.
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: rowHandlesPointer ? () {} : onTap,
+            onDoubleTap: () {},
+            child: SizedBox(width: 22, height: 28, child: Align(alignment: Alignment.centerLeft, child: box)),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One action in the selection bar: icon and word, or the icon alone when [compact].
+class _BarAction extends StatelessWidget {
+  final String label;
+  final NaviGlyph icon;
+  final VoidCallback? onTap;
+  final bool danger;
+  final bool compact;
+  final Widget? leading;
+  final String? semanticLabel;
+  const _BarAction({
+    required this.label,
+    required this.icon,
+    required this.onTap,
+    this.danger = false,
+    this.compact = false,
+    this.leading,
+    this.semanticLabel,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeTokens.of(context);
+    final color = onTap == null ? t.textSecondary : (danger ? t.danger : t.textPrimary);
+    Widget child = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 28, minWidth: 28),
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: compact ? 6 : Space.sm),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            leading ?? NaviIcon(icon, size: 15, color: color),
+            if (!compact) ...[
+              const SizedBox(width: 6),
+              Text(label, style: t.footnote.copyWith(color: color, fontWeight: FontWeight.w600)),
+            ],
+          ],
+        ),
+      ),
+    );
+    child = onTap == null ? child : NaviPressable(onTap: onTap!, radius: 6, child: child);
+    if (compact) child = Tooltip(message: semanticLabel ?? label, child: child);
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      label: semanticLabel ?? label,
+      excludeSemantics: true,
+      child: child,
+    );
+  }
+}
+
+/// The selection bar's download: "Download 3" (the picked songs not on the
+/// device), then "Downloading" while they go, then "Downloaded".
+class _DownloadPicked extends ConsumerWidget {
+  final List<Song> songs;
+  final bool compact;
+  const _DownloadPicked({required this.songs, required this.compact});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = ThemeTokens.of(context);
+    final dl = ref.watch(downloadStateProvider);
+    final left = _notOnDevice(dl, songs);
+    final p = CollectionDownloadProgress.of(songs, dl);
+    if (left > 0) {
+      return _BarAction(
+        label: 'Download $left',
+        semanticLabel: left == 1 ? 'Download 1 song' : 'Download $left songs',
+        icon: NaviGlyph.download,
+        compact: compact,
+        onTap: () => downloadPicked(ref, songs),
+      );
+    }
+    if (p.running) {
+      return _BarAction(
+        label: 'Downloading ${p.done} of ${p.total}',
+        semanticLabel: 'Downloading, ${p.done} of ${p.total} done',
+        icon: NaviGlyph.download,
+        compact: compact,
+        onTap: null,
+        leading: SizedBox(
+          width: 14,
+          height: 14,
+          child: CircularProgressIndicator(
+            value: p.fraction > 0 ? p.fraction : null,
+            strokeWidth: 2,
+            color: t.textPrimary,
+            backgroundColor: t.fill,
+          ),
+        ),
+      );
+    }
+    return _BarAction(label: 'Downloaded', icon: NaviGlyph.check, compact: compact, onTap: null);
   }
 }
