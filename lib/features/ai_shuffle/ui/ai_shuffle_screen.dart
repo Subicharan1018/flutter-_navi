@@ -263,9 +263,9 @@ class _AiShuffleScreenState extends ConsumerState<AiShuffleScreen> {
       ],
     ];
 
-    // Why These Songs: the brain stays inline on every platform, after the
-    // songs (or beside them on a wide window).
-    final Widget? brain = state == null && fieldPoints.length >= 3
+    // Why These Songs: the energy dial and the song shape, after the songs (or
+    // beside them on a wide window). Left out when it would be empty.
+    final Widget? why = state == null && fieldPoints.length >= 3 && TasteStudio.hasContent(fieldPoints)
         ? SliverToBoxAdapter(
             child: TasteStudio(
               points: fieldPoints,
@@ -297,7 +297,7 @@ class _AiShuffleScreenState extends ConsumerState<AiShuffleScreen> {
                       maxExtent: (width * 0.3).clamp(360.0, 440.0),
                       sliver: SliverMainAxisGroup(slivers: [
                         describe,
-                        ?brain,
+                        ?why,
                       ]),
                     ),
                   ])
@@ -306,8 +306,8 @@ class _AiShuffleScreenState extends ConsumerState<AiShuffleScreen> {
                     const SliverToBoxAdapter(child: SizedBox(height: Space.xl)),
                     describe,
                     ...songs,
-                    if (brain != null) const SliverToBoxAdapter(child: SizedBox(height: Space.xl)),
-                    ?brain,
+                    if (why != null) const SliverToBoxAdapter(child: SizedBox(height: Space.xl)),
+                    ?why,
                   ]),
           )
         else ...[
@@ -315,8 +315,8 @@ class _AiShuffleScreenState extends ConsumerState<AiShuffleScreen> {
           const SliverToBoxAdapter(child: SizedBox(height: Space.xl)),
           describe,
           ...songs,
-          if (brain != null) const SliverToBoxAdapter(child: SizedBox(height: Space.xl)),
-          ?brain,
+          if (why != null) const SliverToBoxAdapter(child: SizedBox(height: Space.xl)),
+          ?why,
         ],
       ],
     );
