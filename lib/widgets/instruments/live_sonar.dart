@@ -5,6 +5,19 @@ import 'package:flutter/widgets.dart';
 
 import 'instrument_canvas.dart';
 
+/// Where a [SonarFrame] came from.
+enum SonarMode {
+  /// The song's actual output, read as it plays.
+  live,
+
+  /// Timed to the song's tempo (its BPM from the shuffle server), where the
+  /// platform can't give the live sound.
+  beat,
+
+  /// Nothing to follow: a calm resting breath.
+  idle,
+}
+
 /// One reading of the playing song's sound: overall loudness and a coarse
 /// spectrum, low frequencies first. Every value runs 0..1.
 class SonarFrame {
@@ -12,15 +25,15 @@ class SonarFrame {
 
   final double level;
   final Float32List bands;
+  final SonarMode mode;
 
-  /// True when the values come from the actual audio; false for the calm
-  /// idle sweep shown where a platform gives no live sound.
-  final bool live;
-
-  SonarFrame({required this.level, required this.bands, this.live = true})
+  SonarFrame({required this.level, required this.bands, this.mode = SonarMode.live})
       : assert(bands.length == bandCount);
 
-  static final SonarFrame silent = SonarFrame(level: 0, bands: Float32List(bandCount), live: false);
+  /// True when the values follow the song (its sound or its beat).
+  bool get live => mode != SonarMode.idle;
+
+  static final SonarFrame silent = SonarFrame(level: 0, bands: Float32List(bandCount), mode: SonarMode.idle);
 }
 
 /// Full-size sonar for Now Playing, driven by the song itself. No rim, no

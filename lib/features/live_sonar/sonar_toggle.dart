@@ -6,6 +6,7 @@ import 'package:hive_ce/hive.dart';
 
 import '../../core/theme.dart';
 import '../../player/player_controls.dart' show GlyphButton;
+import 'live_sonar_feed.dart' show sonarMicProvider;
 
 /// Where the on/off choice is kept between launches.
 abstract class SonarStore {
@@ -66,7 +67,12 @@ class SonarToggleButton extends ConsumerWidget {
       selected: on,
       selectedColor: Colors.white,
       semanticLabel: on ? 'Live sonar on' : 'Live sonar off',
-      onTap: () => ref.read(nowPlayingSonarProvider.notifier).toggle(),
+      onTap: () async {
+        // Turning it on: on Android, explain and ask for the live sound first
+        // (only the first time; after a no it follows the beat).
+        if (!on) await ref.read(sonarMicProvider.notifier).askIfNeeded(context);
+        ref.read(nowPlayingSonarProvider.notifier).toggle();
+      },
       child: CustomPaint(
         size: const Size.square(22),
         painter: _SonarGlyph(on ? const Color(0xFF101418) : Colors.white),
