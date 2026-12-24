@@ -250,6 +250,7 @@ class FakeSessionSyncService implements SessionSyncService {
     double? durationS,
     int? queueIndex,
     bool? queueLocked,
+    int? asOfMs,
   }) {
     pushedUpdates.add({
       'track_id': trackId,
@@ -259,6 +260,7 @@ class FakeSessionSyncService implements SessionSyncService {
       'track_title': trackTitle,
       'queue_index': queueIndex,
       'queue_locked': queueLocked,
+      'as_of_ms': asOfMs,
     });
   }
 
@@ -329,7 +331,15 @@ class FakeSessionSyncService implements SessionSyncService {
   void resetAccount() {}
 
   @override
-  void releasePlayback() {}
+  void releasePlayback() => released++;
+  int released = 0;
+
+  @override
+  void checkNow() {}
+
+  @override
+  Future<void> leave({Duration atMost = Duration.zero}) async => left++;
+  int left = 0;
 
   @override
   void requestDevices() {}
@@ -1071,7 +1081,7 @@ void main() {
       notifier.dispose();
     });
 
-    test('after a restart the server still names this device host and playing: it picks up where it was', () async {
+    test('after a restart the server still names this device host and playing: it waits there, paused', () async {
       UserActivity.debugSet(null);
       final container = createContainer();
       final ref = container.read(Provider((ref) => ref));
@@ -1089,7 +1099,8 @@ void main() {
       ));
       await Future.delayed(const Duration(milliseconds: 80));
       expect(notifier.state.syncMode, SyncMode.activeHere);
-      expect(audioHandler.player.playing, isTrue);
+      expect(audioHandler.player.playing, isFalse); // nothing starts by itself
+      expect(audioHandler.player.position.inSeconds, 10);
       notifier.dispose();
     });
 

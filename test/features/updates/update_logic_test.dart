@@ -241,5 +241,31 @@ void main() {
         throwsA(isA<UpdateException>().having((e) => e.needsWifi, 'needsWifi', isTrue)),
       );
     });
+
+    test('the Windows update leaves the session between starting Setup and closing, whatever that does', () async {
+      final f = fileFor(payload);
+      final m = UpdateManifest.fromJson({
+        'version': '9.9.9',
+        'build': 999,
+        'windows': {
+          'setup': {'name': 'Setup.exe', 'size': f.size, 'sha256': f.sha256},
+        },
+      });
+      final src = UpdateSource.parse('http://127.0.0.1:${server.port}/latest.json')!;
+      for (final fails in [false, true]) {
+        final did = <String>[];
+        await svc().installWindows(
+          m,
+          src,
+          startSetup: (exe) async => did.add('setup'),
+          beforeExit: () async {
+            did.add('leave');
+            if (fails) throw StateError('no network');
+          },
+          quit: (code) => did.add('exit $code'),
+        );
+        expect(did, ['setup', 'leave', 'exit 0']);
+      }
+    });
   });
 }

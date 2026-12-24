@@ -84,6 +84,27 @@ Newest entries go at the top. Keep each entry short and factual.
   Highlights and lyric-match rows show no mark (they do not on phones either). In
   `downloadPicked` the separate retry of failed songs is now redundant but harmless.
 - Release: not committed, not pushed.
+### 2026-12-24 · Claude · claude/universal-now-playing-b5de13
+- Did (not committed): Now Playing belongs to the account. Close one device and any other shows the same song, paused
+  at the same second with the same queue; Play continues there. New server package `tool/server/session-resume-v1`
+  (state on disk, right second after a crash, 27 s silence limit, protocol 5: queue only when it changes). App:
+  `session_sync_service.dart` (merge while offline, claims first, `checkNow`, `leave`, token in the header),
+  `player_provider.dart` (adopt / keep / report the last session, fill the queue around the song, idle devices report
+  nothing), `lib/player/shared_session.dart`, goodbye on tray Quit, Linux close and the Windows updater. Also ports
+  the uncommitted less-data diff for these files (`lib/core/net/`, `findSongs`, `lib/utils/shuffle_payload.dart`):
+  merging that branch later will meet the same lines. Details: `docs/SESSION_SYNC.md`.
+- Verified: `flutter analyze --no-pub lib test` no issues. `flutter test --no-pub --exclude-tags golden` (NO_PROXY set, run in
+  four parts) 2875 passed, 0 skipped, 1 teardown error: `feedback_test.dart` could not delete its temp folder (locked by
+  Windows); alone it passes, 3 of 3. In an earlier run one part's test runner hung and was stopped; it passed when repeated.
+  Server on local copies: 86 existing + 26 new passed. `tool/live/session_resume_live_test.dart`: 13 passed on local
+  relays. `tool/live/session_live_test.dart`: 11 passed, soak skipped, for new app + new relay, new + old, and old + new.
+  Goldens not run (no layout change).
+- Changed on purpose in existing tests: `proto` 4 → 5; "after a restart the server still names this device host and
+  playing" now expects paused at that second (it used to start by itself); two server expectations (see the package README).
+- Open: **the server package is not installed** (owner: `--check`, install, restart `navivibe-session`). Not verified on
+  the real phone, Windows or Linux app. A paused Android host is not released when the app goes to the background.
+  A crash of the relay itself can lose the last 5 s of changes.
+- Release: not pushed.
 
 ### 2026-12-23 · Claude · claude/multi-select-download (rebased on main 74e23ae)
 - Did, `[skip release]`: pick several songs and download them on Windows and Linux (the

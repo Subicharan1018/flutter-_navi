@@ -199,6 +199,23 @@ void main() {
       if (player.advance()) expectHeardIsShown();
     });
 
+    test('a queue filled in around the playing song (after a handover) never moves the song', () async {
+      final all = _songs(200);
+      await handler.setQueue(all.sublist(50, 58), 0);
+      for (var i = 58; i < 200; i += 40) {
+        await handler.addAllToQueue(all.sublist(i, i + 40 > 200 ? 200 : i + 40));
+      }
+      for (var i = 50; i > 0; i -= 40) {
+        await handler.insertAllNext(all.sublist(i - 40 < 0 ? 0 : i - 40, i), atIndex: 0);
+        await landed();
+        expectHeardIsShown('s50');
+        expectSourcesMatchQueue();
+      }
+      expect([for (final s in handler.currentQueue) s.id], [for (final s in all) s.id]);
+      expect(handler.currentIndex, 50);
+      if (player.advance()) expectHeardIsShown('s51');
+    });
+
     test('edits beyond the loaded window leave the loaded sources alone', () async {
       await handler.setQueue(_songs(150), 0);
       await handler.removeFromQueue(120);

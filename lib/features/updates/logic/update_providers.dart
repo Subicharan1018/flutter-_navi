@@ -7,6 +7,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../../core/hive_boxes.dart';
+import '../../../providers/player_provider.dart';
 import 'update_service.dart';
 import 'update_source.dart';
 import '../../../utils/platform_utils.dart';
@@ -147,7 +148,8 @@ class UpdateRunNotifier extends Notifier<UpdateRun> {
     try {
       void progress(double f, String s) => state = UpdateRun(busy: true, fraction: f, stage: s);
       if (PlatformUtils.isWindows) {
-        await service.installWindows(check.manifest, source, progress: progress, cancel: _cancel);
+        await service.installWindows(check.manifest, source, progress: progress, cancel: _cancel,
+            beforeExit: () => ref.read(playerProvider.notifier).leaveSession());
         return;
       }
       _apk = await service.prepareApk(

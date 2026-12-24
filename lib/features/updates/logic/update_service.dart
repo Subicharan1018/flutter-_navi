@@ -3,6 +3,7 @@ import 'dart:typed_data' show BytesBuilder;
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:flutter/services.dart';
 
 import '../data/update_manifest.dart';
@@ -313,6 +314,9 @@ class UpdateService {
     UpdateSource source, {
     Progress? progress,
     CancelToken? cancel,
+    Future<void> Function()? beforeExit,
+    @visibleForTesting Future<void> Function(String exe)? startSetup,
+    @visibleForTesting void Function(int code)? quit,
   }) async {
     final setup = m.windowsSetup;
     if (setup == null) throw const UpdateException('This release has no Windows installer.');
@@ -325,7 +329,16 @@ class UpdateService {
       cancel: cancel,
       onProgress: (r, t) => progress?.call(r / t, 'Downloading update'),
     );
-    await Process.start(exe.path, const [], mode: ProcessStartMode.detached);
-    exit(0);
+    if (startSetup != null) {
+      await startSetup(exe.path);
+    } else {
+      await Process.start(exe.path, const [], mode: ProcessStartMode.detached);
+    }
+    try {
+      await beforeExit?.call().timeout(const Duration(milliseconds: 1200));
+    } catch (e) {
+      debugPrint('[Updates] closing anyway: $e');
+    }
+    (quit ?? exit)(0);
   }
 }

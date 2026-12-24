@@ -12,6 +12,8 @@
 
 import 'dart:convert';
 
+import 'package:connectivity_plus/connectivity_plus.dart' show ConnectivityResult;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -20,6 +22,7 @@ import '../core/web_session.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import '../services/session_sync_service.dart';
 import '../utils/platform_utils.dart';
+import 'library_provider.dart' show connectivityStreamProvider;
 import 'settings_provider.dart';
 
 /// A readable name for this device in the "Playing on" list, unless the person
@@ -116,9 +119,20 @@ final sessionSyncServiceProvider = Provider<SessionSyncService>((ref) {
     if (next.$1.isNotEmpty && next.$2.isNotEmpty) service.connect().ignore();
   });
 
-  final lifecycle = AppLifecycleListener(onResume: () {
-    if (hasCredentials() && service.connection != SyncConnection.online) service.connect().ignore();
-  });
+  // A socket that died while the device slept, or with the network it was opened
+  // on, still counts as connected here until a ping goes unanswered: ask now.
+  void check() {
+    if (hasCredentials()) service.checkNow();
+  }
+
+  final lifecycle = AppLifecycleListener(onResume: check);
+  ref.listen(connectivityStreamProvider, (prev, next) {
+    final had = prev?.value;
+    final has = next.value;
+    // The first report is only what the network is, not a change.
+    if (had == null || has == null || listEquals(had, has)) return;
+    if (!has.contains(ConnectivityResult.none)) check();
+  }, onError: (_, _) {});
 
   ref.onDispose(lifecycle.dispose);
   ref.onDispose(service.dispose);

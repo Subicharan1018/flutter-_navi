@@ -266,6 +266,7 @@ Future<void> main(List<String> args) async {
       () async {
         await windowManager.hide(); // gone from the screen while the rest finishes
       },
+      () => container.read(playerProvider.notifier).leaveSession(), // the other devices: where it stopped
       globalAudioHandler.player.dispose,
       // Saves started by hiding the window or stopping the player are not
       // awaited: let them finish, or one hits a closed box ("HiveError: Box
@@ -292,6 +293,8 @@ Future<void> main(List<String> args) async {
         player.playPrev();
       },
       isPlaying: () => container.read(playerProvider).isPlaying,
+      onHidden: player.releaseIfPaused,
+      onQuit: player.leaveSession,
     ))
         .then((_) async {
       // Started hidden but the tray icon failed: nothing could bring the window back.

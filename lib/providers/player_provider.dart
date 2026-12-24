@@ -4,6 +4,7 @@ import 'dart:math';
 import '../player/handover_window.dart';
 import '../player/resume_position.dart';
 import '../player/queue_snapshot.dart';
+import '../player/shared_session.dart';
 import '../offline_service.dart';
 import '../player/offline_notice.dart' show needsNetworkToLoad;
 import 'package:flutter/foundation.dart';
@@ -372,7 +373,13 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       _claimedAt = null;
       _claimIsOwn = false;
       final server = _ref.read(sessionSyncServiceProvider).currentState;
-      if (server.activeDevice != null && server.activeDevice != _myDeviceId) _onSyncStateChanged(server);
+      if (server.activeDevice != null && server.activeDevice != _myDeviceId) {
+        _onSyncStateChanged(server);
+      } else if (state.isPlaying) {
+        // Nobody else plays and the music goes on here: not worth a notice.
+        _lookAgain(const Duration(seconds: 2));
+        return;
+      }
     }
     if (r.ok || r.action.startsWith('queue_')) return;
     _ref.read(playNoticeProvider.notifier).say(r.message);
@@ -470,7 +477,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         }
       });
       _ref.read(sessionSyncServiceProvider).sendReady(p.transferId);
-      if (loaded && w.rest.isNotEmpty) unawaited(_fillUpcomingAfterHandover(w.rest));
+      if (loaded) unawaited(_fillQueue(after: w.rest));
     } catch (e) {
       debugPrint('[PlayerNotifier] ⚠️ Could not prepare for a handover: $e');
     }
@@ -488,19 +495,81 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     return [for (final id in ids) ?byId[id]];
   }
 
-  /// After a handover: the upcoming songs that were left out of the first
-  /// window, added in small batches. Stops if the queue was replaced meanwhile.
-  Future<void> _fillUpcomingAfterHandover(List<String> ids) async {
-    final epoch = _queueEpoch;
-    try {
-      for (var i = 0; i < ids.length; i += 40) {
-        final songs = await _resolveSongs(ids.sublist(i, i + 40 > ids.length ? ids.length : i + 40));
-        if (epoch != _queueEpoch || !mounted) return;
-        if (songs.isNotEmpty) await addAllToQueue(songs, track: false);
+  // ── The rest of a queue whose first songs are already loaded ─────────────
+
+  /// Ids still to be added in front of and behind [PlayerState.queue].
+  List<String> _fillBefore = const [];
+  List<String> _fillAfter = const [];
+  int _fillRun = 0;
+
+  /// The queue as other devices should know it: also the part that is still on
+  /// its way, so taking over right after opening never shortens it.
+  List<String> _queueIds() => [..._fillBefore, for (final s in state.queue) s.id, ..._fillAfter];
+  int get _queueIndex => state.currentIndex + _fillBefore.length;
+
+  /// The queue was replaced or cut: what was still to come belongs to the old one.
+  void _stopFilling() {
+    _fillRun++;
+    _fillBefore = const [];
+    _fillAfter = const [];
+  }
+
+  /// Adds the songs that were left out of the first window, in small batches:
+  /// [after] behind the queue first (they are next), then [before] in front.
+  Future<void> _fillQueue({List<String> before = const [], List<String> after = const []}) async {
+    _stopFilling();
+    if (before.isEmpty && after.isEmpty) return;
+    final run = _fillRun;
+    _fillBefore = before;
+    _fillAfter = after;
+    var failures = 0;
+    while (_fillAfter.isNotEmpty || _fillBefore.isNotEmpty) {
+      final behind = _fillAfter.isNotEmpty;
+      final left = behind ? _fillAfter : _fillBefore;
+      final n = min(40, left.length);
+      final batch = behind ? left.sublist(0, n) : left.sublist(left.length - n);
+      if (state.queue.isEmpty) return _stopFilling();
+      final edge = behind ? state.queue.last.id : state.queue.first.id;
+      try {
+        final songs = await _resolveSongs(batch);
+        if (!mounted || run != _fillRun) return;
+        await _queueLock.run(() async {
+          if (!mounted || run != _fillRun) return;
+          final q = state.queue;
+          if (q.isEmpty || (behind ? q.last.id : q.first.id) != edge) {
+            _stopFilling(); // reordered or cut by hand meanwhile: it no longer fits
+            return;
+          }
+          _queueEpoch++;
+          _suppressDepth++;
+          try {
+            if (behind) {
+              _fillAfter = left.sublist(n);
+              if (songs.isEmpty) return;
+              state = state.copyWith(queue: [...q, ...songs]);
+              await _audioHandler.addAllToQueue(songs);
+            } else {
+              _fillBefore = left.sublist(0, left.length - n);
+              if (songs.isEmpty) return;
+              state = state.copyWith(queue: [...songs, ...q], currentIndex: state.currentIndex + songs.length);
+              if (_trackedIndexForCompletion >= 0) _trackedIndexForCompletion += songs.length;
+              final st = _staged;
+              if (st != null) _staged = (st.$1 + songs.length, st.$2);
+              await _audioHandler.insertAllNext(songs, atIndex: 0);
+            }
+          } finally {
+            _suppressDepth--;
+          }
+        });
+      } catch (e) {
+        debugPrint('[PlayerNotifier] ℹ️ Could not add the rest of the queue yet: $e');
+        if (!mounted || run != _fillRun) return;
+        if (++failures > 3) return _stopFilling();
+        await Future<void>.delayed(Duration(seconds: 3 * failures));
       }
-    } catch (e) {
-      debugPrint('[PlayerNotifier] ℹ️ Could not add the rest of the queue after a handover: $e');
+      if (!mounted || run != _fillRun) return;
     }
+    _persistState(); // whole now: worth keeping
   }
 
   /// Another of this account's devices is controlling this one. Only the
@@ -608,11 +677,11 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   /// changes in one turn of the event loop are sent once.
   void _onOwnStateForQueueMirror(PlayerState s) {
     if (s.syncMode != SyncMode.activeHere || _queuePushScheduled) return;
-    final ids = s.queue;
-    if (ids.length == _lastPushedQueue.length) {
+    final before = _fillBefore.length;
+    if (before + s.queue.length + _fillAfter.length == _lastPushedQueue.length) {
       var same = true;
-      for (var i = 0; i < ids.length; i++) {
-        if (ids[i].id != _lastPushedQueue[i]) {
+      for (var i = 0; i < s.queue.length; i++) {
+        if (s.queue[i].id != _lastPushedQueue[before + i]) {
           same = false;
           break;
         }
@@ -628,7 +697,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
   void _pushQueueNow() {
     if (state.syncMode != SyncMode.activeHere) return;
-    _lastPushedQueue = [for (final s in state.queue) s.id];
+    _lastPushedQueue = _queueIds();
     // The queue and its index only: the song itself is reported where it changes.
     _pushUpdate(queue: _lastPushedQueue);
   }
@@ -670,12 +739,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     }
     if (state.syncMode == SyncMode.activeHere) {
       // Tell the server exactly where we are before it hands the playhead over.
-      _pushUpdate(
-        trackId: state.currentSong?.id,
-        positionMs: player.position.inMilliseconds,
-        isPlaying: state.isPlaying,
-        queue: state.queue.map((s) => s.id).toList(),
-      );
+      _pushSession();
     }
     sync.transferPlayback(deviceId, force: true);
   }
@@ -711,32 +775,58 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       // Outage / reconnecting: degrade to standalone mode.
       // Local playback continues uninterrupted, no active-device enforcement.
       if (state.syncMode == SyncMode.activeHere) _hostBeforeOutage = true;
+      _freshLink = true;
       state = state.copyWith(syncMode: SyncMode.standalone);
       return;
     }
 
-    // A broadcast for another device that predates our own claim is stale:
-    // keep playing until the server confirms (or the grace runs out).
-    if (!isMineNow && syncState.activeDevice != null && _claimPending) return;
+    final fromServer = syncState.epoch != null || syncState.activeDevice != null || syncState.trackId != null;
+    // The first state on a link tells what was so before it: nothing in it was
+    // just asked for, so it never starts the music.
+    final leftOver = _freshLink && fromServer;
+    if (fromServer) _freshLink = false;
+    if (leftOver && _claimIsOwn && state.isPlaying && _claimedAt != null &&
+        DateTime.now().difference(_claimedAt!) < const Duration(seconds: 15)) {
+      _claimedAt = DateTime.now(); // it left with this link: its answer is still to come
+    }
+
+    // A broadcast that predates our own claim is stale: keep playing until the
+    // server confirms (or the grace runs out).
+    if (!isMineNow && _claimPending && (syncState.activeDevice != null || _claimIsOwn)) {
+      _lookAgain(_claimGrace);
+      return;
+    }
+
+    if (isMineNow && leftOver && !_claimPending) {
+      if (_hostBeforeOutage || state.isPlaying) {
+        // The link dropped for a moment and the seat was kept. What happened
+        // here meanwhile (paused, another song) is what counts.
+        _hostBeforeOutage = false;
+        state = state.copyWith(syncMode: SyncMode.activeHere);
+        _pushSession();
+        if (state.isPlaying) _startPositionTick();
+      } else {
+        // This app was closed or crashed as the host and is back before the server
+        // noticed: the song waits, paused, at the last second it reported.
+        state = state.copyWith(syncMode: SyncMode.activeHere);
+        unawaited(_comeBackPaused(syncState));
+      }
+      return;
+    }
 
     if (isMineNow) {
       _claimedAt = null;
+      _hostBeforeOutage = false;
       if (_claimIsOwn) {
         // Our own claim came through. The server's picture is still the old
         // host's song: report what really plays here instead of loading that.
         _claimIsOwn = false;
         state = state.copyWith(syncMode: SyncMode.activeHere);
-        _pushUpdate(
-          trackId: state.currentSong?.id,
-          positionMs: player.position.inMilliseconds,
-          isPlaying: state.isPlaying,
-          queue: state.queue.map((s) => s.id).toList(),
-        );
+        _pushSession();
         if (state.isPlaying) _startPositionTick();
         return;
       }
-      // Host according to the server while this device is not playing: resume where it is
-      // (after a restart inside the grace period, or a reconnect that found us still host).
+      // Just made the host of music that plays: it was moved here.
       final reconcile = state.syncMode != SyncMode.activeHere &&
           !state.isPlaying &&
           syncState.isPlaying &&
@@ -755,6 +845,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       }
       _stopPositionTick();
       _claimIsOwn = false;
+      _hostBeforeOutage = false;
       state = state.copyWith(
         syncMode: SyncMode.passive,
         remoteTrackId: syncState.trackId,
@@ -766,21 +857,304 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         remoteActiveDeviceName: syncState.activeDeviceName,
       );
     } else {
-      // activeDevice == null, nobody active — fresh/idle session
+      // activeDevice == null, nobody active
+      final wasHost = _hostBeforeOutage || (fromServer && state.isPlaying);
+      _hostBeforeOutage = false;
+      _claimIsOwn = false;
       state = state.copyWith(syncMode: SyncMode.idle);
-      if (_hostBeforeOutage) {
-        _hostBeforeOutage = false;
-        // This device was the host when the link dropped and is still playing: the server
-        // gave up on it after its grace period (paused, no host). Take the seat back so
-        // the other devices see the music that is really playing. Nobody else holds it, so
-        // this is not a takeover and needs no force.
-        if (state.isPlaying) unawaited(_reassertHost());
+      if (state.isPlaying) {
+        // Music plays here and the server has no host: it gave up on this device
+        // during an outage, or this device started while offline. Take the seat so
+        // the other devices see the music that is really playing. Nobody else holds
+        // it, so this is not a takeover and needs no force.
+        if (wasHost) unawaited(_reassertHost());
+      } else if (fromServer) {
+        _considerSession(syncState);
       }
     }
   }
 
   /// True from the moment the link dropped while this device was the host.
   bool _hostBeforeOutage = false;
+
+  /// True until the first state on a new link has been read.
+  bool _freshLink = true;
+
+  /// Reads the server's state again after [wait], for when an answer to a claim
+  /// never came or was no.
+  void _lookAgain(Duration wait) {
+    _lookAgainTimer?.cancel();
+    _lookAgainTimer = Timer(wait, () {
+      if (!mounted || state.syncMode == SyncMode.standalone) return;
+      final s = _ref.read(sessionSyncServiceProvider).currentState;
+      if (s.activeDevice != _myDeviceId && !s.syncUnknown) _onSyncStateChanged(s);
+    });
+  }
+
+  Timer? _lookAgainTimer;
+  Timer? _unclaimedPlayTimer;
+
+  // ── The session nobody is playing (see player/shared_session.dart) ───────
+
+  /// When what is loaded here last played, by the server's clock. Null: unknown.
+  int? _localAtMs;
+
+  /// Whose session that is: it is never told to, or measured against, another account's.
+  String? _localAccount;
+  int? _reportedAtMs;
+  bool _considerAfterRestore = false;
+  Future<void>? _adopting;
+  (String?, DateTime?)? _adoptingWhat;
+
+  String? _accountNow() {
+    try {
+      final s = _ref.read(settingsProvider);
+      return SavedQueue.accountKey(s.serverUrl, s.username);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// This device's session is happening now.
+  void _touchSession() {
+    try {
+      _localAtMs = _ref.read(sessionSyncServiceProvider).serverNowMs();
+      _localAccount = _accountNow();
+    } catch (_) {}
+  }
+
+  bool get _mayAdopt =>
+      mounted &&
+      !state.isPlaying &&
+      state.syncMode == SyncMode.idle &&
+      !_queueFollowsJam &&
+      !(_claimIsOwn && _claimPending);
+
+  /// Nobody plays, and the server holds [s]: what played last, wherever that was.
+  /// Shows it here, paused, unless this device played something later; then the
+  /// server is told. Never starts anything.
+  void _considerSession(PlaybackState s) {
+    if (!_mayAdopt) return;
+    final foreign = _localAccount != null && _localAccount != _accountNow();
+    final local = state.currentSong?.id ?? (_restoreSettled ? null : _pendingSeekTrackId);
+    final choice = chooseSession(
+      serverTrack: s.trackId,
+      serverAtMs: s.updatedAt?.millisecondsSinceEpoch,
+      localTrack: foreign ? null : local,
+      localAtMs: foreign ? null : _localAtMs,
+    );
+    if (choice == SessionChoice.adopt) {
+      final what = (s.trackId, s.updatedAt);
+      if (_adoptingWhat == what) return; // already on it
+      _adoptingWhat = what;
+      late final Future<void> run;
+      run = _adoptSession(s).catchError((Object e) {
+        debugPrint('[PlayerNotifier] ℹ️ Could not show the last session: $e');
+      }).whenComplete(() {
+        if (identical(_adopting, run)) _adopting = null;
+        if (_adoptingWhat == what) _adoptingWhat = null;
+      });
+      _adopting = run;
+    } else if (!_restoreSettled) {
+      _considerAfterRestore = true; // this device's own queue is not back yet
+    } else if (choice == SessionChoice.report &&
+        s.queueRev != null && // an older server would take it for news, however old
+        _reportedAtMs != _localAtMs &&
+        !isLocalSongId(state.currentSong!.id)) {
+      _reportedAtMs = _localAtMs;
+      _pushSession(asOfMs: _localAtMs);
+    }
+  }
+
+  /// The server still names this device as the host, but nothing plays here.
+  Future<void> _comeBackPaused(PlaybackState s) async {
+    if (!s.isPlaying) return; // it was paused: its own saved queue is the same story
+    final at = s.updatedAt?.millisecondsSinceEpoch;
+    _ref.read(sessionSyncServiceProvider).pushStateUpdate(positionMs: s.positionMs, isPlaying: false, asOfMs: at);
+    if (s.queue.isEmpty) return; // no more than this device's own saved queue knows
+    try {
+      final loaded = await _loadSession(
+        s,
+        s.positionMs,
+        wanted: () => mounted && !state.isPlaying && state.syncMode == SyncMode.activeHere,
+        history: true,
+        onLoaded: () {
+          _localAtMs = at;
+          _localAccount = _accountNow();
+        },
+      );
+      if (loaded) _persistState();
+    } catch (e) {
+      debugPrint('[PlayerNotifier] ℹ️ Could not put the song back: $e');
+    }
+  }
+
+  Future<void> _adoptSession(PlaybackState s) async {
+    final at = s.updatedAt?.millisecondsSinceEpoch;
+    void stamp() {
+      _localAtMs = at;
+      _localAccount = _accountNow();
+    }
+
+    final loaded = await _loadSession(s, s.positionMs, wanted: () => _mayAdopt, history: true, onLoaded: stamp);
+    if (loaded) _persistState();
+  }
+
+  /// Loads [s] around its current song, paused at [positionMs]: that song and the
+  /// next few from this device's library first, the rest of the queue afterwards.
+  /// Keeps what is loaded when it is the same queue already. [wanted] is asked
+  /// again right before anything changes. False: nothing was changed.
+  Future<bool> _loadSession(
+    PlaybackState s,
+    int positionMs, {
+    required bool Function() wanted,
+    required bool history,
+    void Function()? onLoaded,
+  }) async {
+    final id = s.trackId;
+    if (id == null) return false;
+    final at = sessionIndex(queue: s.queue, trackId: id, queueIndex: s.queueIndex);
+
+    ({List<String> before, List<String> after})? missing() => state.currentSong?.id != id || s.queue.isEmpty
+        ? null
+        : missingAround(local: _queueIds(), localIndex: _queueIndex, server: s.queue, serverIndex: at);
+
+    if (missing() != null) {
+      final kept = await _queueLock.run(() async {
+        final rest = missing();
+        if (rest == null || !wanted()) return false;
+        final song = state.currentSong!;
+        final ms = _startMs(song, positionMs);
+        final staged = _staged;
+        if (staged != null) {
+          _staged = (staged.$1, ms);
+        } else if ((player.position.inMilliseconds - ms).abs() > 1500) {
+          await _audioHandler.seek(Duration(milliseconds: ms));
+        }
+        onLoaded?.call();
+        final before = [if (history) ...rest.before, ..._fillBefore];
+        final after = [..._fillAfter, ...rest.after];
+        if (before.length != _fillBefore.length || after.length != _fillAfter.length) {
+          unawaited(_fillQueue(before: before, after: after));
+        }
+        return true;
+      });
+      if (kept) return true;
+      if (!wanted()) return false;
+    }
+
+    final w = handoverWindow(queue: s.queue, trackId: id, queueIndex: s.queueIndex);
+    final listed = w.first.first == id;
+    var songs = const <Song>[];
+    try {
+      songs = await _resolveSongs(listed ? w.first : [id, ...w.first]);
+    } catch (e) {
+      debugPrint('[PlayerNotifier] ℹ️ Song details not found, using what the other device said: $e');
+    }
+    final whole = songs.isNotEmpty;
+    if (songs.isEmpty || songs.first.id != id) songs = [_songOfState(s), ...songs];
+
+    final loaded = await _queueLock.run(() async {
+      if (!wanted()) return false;
+      _queueEpoch++;
+      _stopFilling();
+      _suppressDepth++; // loading is not listening
+      try {
+        final ms = _startMs(songs.first, positionMs);
+        _playlistPool = [];
+        _currentPlaylistName = null;
+        _pendingSeekMs = 0;
+        _pendingSeekTrackId = null;
+        state = state.copyWith(queue: songs, currentIndex: 0);
+        if (needsNetworkToLoad(offline: _isOffline, songId: id, hasLocalCopy: _hasLocalCopy)) {
+          _audioHandler.stageQueue(songs, songs);
+          _staged = (0, ms);
+        } else {
+          _staged = null;
+          await _audioHandler.setQueue(songs, 0, unshuffledSongs: songs);
+          await _audioHandler.pause();
+          await _audioHandler.seek(Duration(milliseconds: ms));
+        }
+        _trackedIndexForCompletion = 0;
+        _positionAtCompletion = Duration(milliseconds: ms);
+        onLoaded?.call();
+        // Before anything else can ask for the queue: the rest is already known.
+        unawaited(_fillQueue(
+          before: history && s.queue.isNotEmpty ? s.queue.sublist(0, at) : const [],
+          after: whole ? w.rest : [...w.first.where((x) => x != id), ...w.rest],
+        ));
+        return true;
+      } finally {
+        _suppressDepth--;
+      }
+    });
+    return loaded;
+  }
+
+  /// A second worth starting [song] at: inside it, and not at its very end.
+  int _startMs(Song song, int positionMs) => resumeSeekMs(
+        savedTrackId: song.id,
+        savedMs: positionMs,
+        startingTrackId: song.id,
+        durationMs: song.duration * 1000,
+      );
+
+  /// The song of [s] from what the other device said about it, for when neither
+  /// the library nor the server can say more.
+  Song _songOfState(PlaybackState s) => Song(
+        id: s.trackId!,
+        title: s.trackTitle ?? 'Unknown Title',
+        artist: s.artist ?? 'Unknown Artist',
+        album: s.album ?? '',
+        genre: '',
+        composer: '',
+        coverArt: s.coverArtId ?? '',
+        duration: s.durationS > 0 ? s.durationS.round() : (s.positionMs / 1000).ceil() + 60,
+        track: 1,
+        year: 0,
+      );
+
+  /// Where the song of [s] is now, if it kept playing since that was said.
+  int _positionNow(PlaybackState s) {
+    final since = s.updatedAt;
+    if (!s.isPlaying || since == null) return s.positionMs;
+    final elapsed = _ref.read(sessionSyncServiceProvider).serverNowMs() - since.millisecondsSinceEpoch;
+    return s.positionMs + max(0, elapsed);
+  }
+
+  // ── This device closes ───────────────────────────────────────────────────
+
+  /// The app is about to end: stops, saves, and if this device is the host tells
+  /// the others where it stopped and lets go. About a second at most.
+  Future<void> leaveSession() async {
+    try {
+      final playing = state.isPlaying;
+      if (playing) {
+        _touchSession();
+        _stopPositionTick();
+        final at = player.position;
+        await _audioHandler.pause().timeout(const Duration(milliseconds: 100), onTimeout: () {});
+        if (!mounted) return;
+        state = state.copyWith(isPlaying: false);
+        if (state.syncMode == SyncMode.activeHere) _pushSession(positionMs: at.inMilliseconds);
+      } else if (state.syncMode == SyncMode.activeHere) {
+        _pushSession();
+      }
+      flushPersist();
+      await _ref.read(sessionSyncServiceProvider).leave();
+    } catch (e) {
+      debugPrint('[PlayerNotifier] ℹ️ Could not say goodbye to the session: $e');
+    }
+  }
+
+  /// The window was hidden. Paused, this device lets go of the session, so Play
+  /// on the phone plays there instead of waking a player nobody can see.
+  void releaseIfPaused() {
+    if (state.syncMode != SyncMode.activeHere || state.isPlaying) return;
+    flushPersist();
+    _pushSession();
+    _ref.read(sessionSyncServiceProvider).releasePlayback();
+  }
 
   Future<void> _reassertHost() async {
     _myDeviceId ??= await _deviceIdProvider();
@@ -790,84 +1164,24 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     _claimIsOwn = true;
     final sync = _ref.read(sessionSyncServiceProvider);
     sync.transferPlayback(id, deviceName: sync.deviceName);
-    _pushUpdate(
-      trackId: state.currentSong?.id,
-      positionMs: player.position.inMilliseconds,
-      isPlaying: true,
-      queue: state.queue.map((s) => s.id).toList(),
-    );
+    _pushSession();
     _startPositionTick();
+    _lookAgain(_claimGrace);
   }
 
   Future<void> _resumeFromRemoteState(PlaybackState syncState) async {
-    if (syncState.trackId == null) return;
-
-    // Interpolate position the same way passive-mode UI would have shown it,
-    // so resume lands close to where the other device actually was.
-    final elapsed = syncState.updatedAt != null && syncState.isPlaying
-        ? DateTime.now().difference(syncState.updatedAt!).inMilliseconds
-        : 0;
-    final resumePositionMs = syncState.positionMs + elapsed;
-
-    // The whole queue travels with the handoff, so "next" keeps working here.
-    final at = syncState.queue.indexOf(syncState.trackId!);
-    if (syncState.queue.length > 1 && at >= 0 && state.queue.map((s) => s.id).join(',') != syncState.queue.join(',')) {
-      try {
-        final songs = await _resolveSongs(syncState.queue);
-        final i = songs.indexWhere((s) => s.id == syncState.trackId);
-        if (songs.length > 1 && i >= 0) {
-          await setQueue(songs, i);
-          await _audioHandler.seek(Duration(milliseconds: resumePositionMs));
-          if (!syncState.isPlaying) await _audioHandler.pause();
-          _startPositionTick();
-          return;
-        }
-      } catch (e) {
-        debugPrint('[PlayerNotifier] ℹ️ Could not restore the queue, resuming the song only: $e');
-      }
-    }
-
-    await _loadAndSeekTrack(
-      syncState.trackId!,
-      resumePositionMs,
-      title: syncState.trackTitle,
-      artist: syncState.artist,
-      album: syncState.album,
+    // Where the song is now, the way the screen showed it. What the handover
+    // already loaded is kept; otherwise the song and the next few come first.
+    final loaded = await _loadSession(
+      syncState,
+      _positionNow(syncState),
+      wanted: () => mounted && state.syncMode == SyncMode.activeHere,
+      history: true,
     );
+    if (!loaded) return;
     if (syncState.isPlaying) _startPlayback();
+    _pushSession(isPlaying: syncState.isPlaying);
     _startPositionTick();
-  }
-
-  Future<void> _loadAndSeekTrack(
-    String trackId,
-    int positionMs, {
-    String? title,
-    String? artist,
-    String? album,
-  }) async {
-    final existingIndex = state.queue.indexWhere((s) => s.id == trackId);
-    if (existingIndex != -1) {
-      if (state.currentIndex != existingIndex) {
-        await _audioHandler.jumpToIndex(existingIndex);
-        state = state.copyWith(currentIndex: existingIndex);
-      }
-      await _audioHandler.seek(Duration(milliseconds: positionMs));
-    } else {
-      final song = Song(
-        id: trackId,
-        title: title ?? 'Unknown Title',
-        artist: artist ?? 'Unknown Artist',
-        album: album ?? '',
-        genre: '',
-        composer: '',
-        coverArt: '',
-        duration: (positionMs / 1000).ceil() + 60,
-        track: 1,
-        year: 0,
-      );
-      await setQueue([song], 0);
-      await _audioHandler.seek(Duration(milliseconds: positionMs));
-    }
   }
 
   Future<void> _stopLocalPlaybackOnly() async {
@@ -875,13 +1189,44 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     await _audioHandler.pause();
   }
 
+  /// Whether what happens here is the shared session: this device is the host, is
+  /// becoming it, or was it when the link dropped. An idle or passive device that
+  /// moves its own song must not move everyone's.
+  bool get _speaksForSession => switch (state.syncMode) {
+        SyncMode.activeHere => true,
+        SyncMode.passive => false,
+        SyncMode.idle => _claimIsOwn && _claimPending,
+        SyncMode.standalone => _hostBeforeOutage || state.isPlaying || (_claimIsOwn && _claimPending),
+      };
+
+  /// Everything at once: song, second, queue. [asOfMs] reports a session this
+  /// device played on its own, and is the only push an idle device may make.
+  void _pushSession({int? positionMs, bool? isPlaying, int? asOfMs}) {
+    final song = state.currentSong;
+    final playing = isPlaying ?? state.isPlaying;
+    if (song == null && !playing) return; // nothing here: what the server knows is better
+    _pushUpdate(
+      trackId: song?.id,
+      positionMs: positionMs ?? _positionMs,
+      isPlaying: playing,
+      queue: song == null ? null : _queueIds(),
+      asOfMs: asOfMs ?? (playing ? null : _localAtMs),
+      report: asOfMs != null,
+    );
+  }
+
+  /// Where this device is in its song, also when that song is not loaded yet.
+  int get _positionMs => _staged?.$2 ?? player.position.inMilliseconds;
+
   void _pushUpdate({
     String? trackId,
     int? positionMs,
     bool? isPlaying,
     List<String>? queue,
+    int? asOfMs,
+    bool report = false,
   }) {
-    if (state.syncMode == SyncMode.passive) return; // never push from a passive device
+    if (!report && !_speaksForSession) return;
     try {
       // Every update carries what the other devices need to show this one:
       // the song's name, artist and cover, its length, and where it sits in the queue.
@@ -897,8 +1242,9 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         album: describes ? song.album : null,
         coverArtId: describes && song.coverArt.isNotEmpty ? song.coverArt : null,
         durationS: describes ? song.duration.toDouble() : null,
-        queueIndex: state.currentIndex,
+        queueIndex: _queueIndex,
         queueLocked: _queueFollowsJam,
+        asOfMs: asOfMs,
       );
     } catch (e) {
       debugPrint('[PlayerNotifier] ⚠️ Failed to push sync update: $e');
@@ -951,8 +1297,9 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       _claimedAt = DateTime.now();
       _claimIsOwn = true;
       try {
-        // Taking it from a playing device is a person's decision: say so.
-        _ref.read(sessionSyncServiceProvider).transferPlayback(_myDeviceId!, force: stealing);
+        // Taking it from a playing device is a person's decision: say so. (Also when
+        // nobody plays: right after the other device let go, only a person's claim counts.)
+        _ref.read(sessionSyncServiceProvider).transferPlayback(_myDeviceId!, force: stealing || UserActivity.recent());
       } catch (e) {
         debugPrint('[PlayerNotifier] ⚠️ Failed to transfer playback: $e');
       }
@@ -978,40 +1325,28 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   /// no queue (the handover had not finished): load the song the other device
   /// is on, where it is, so Play has something to play.
   Future<void> _loadRemoteSongIfEmpty() async {
-    final id = state.remoteTrackId;
-    if (state.queue.isNotEmpty || id == null) return;
+    if (state.queue.isNotEmpty) return;
+    final s = _ref.read(sessionSyncServiceProvider).currentState;
+    if (s.trackId == null) return;
     try {
-      final songs = await _resolveSongs([id]);
-      if (songs.isEmpty) return;
-      final elapsed = state.remoteIsPlaying && state.remoteUpdatedAt != null
-          ? DateTime.now().difference(state.remoteUpdatedAt!).inMilliseconds
-          : 0;
-      _suppressDepth++;
-      try {
-        await _audioHandler.setQueue(songs, 0, unshuffledSongs: songs);
-        await _audioHandler.seek(Duration(milliseconds: state.remotePositionMs + elapsed));
-        state = state.copyWith(queue: songs, currentIndex: 0);
-      } finally {
-        _suppressDepth--;
-      }
+      await _loadSession(s, _positionNow(s), wanted: () => mounted && state.queue.isEmpty, history: true);
     } catch (e) {
       debugPrint('[PlayerNotifier] ℹ️ Could not load the other device\'s song here: $e');
     }
   }
 
   Future<void> play() async {
+    // The last session is just being put on this screen: that is what Play means.
+    final coming = state.syncMode == SyncMode.idle ? _adopting : null;
+    if (coming != null) await coming.timeout(const Duration(seconds: 4), onTimeout: () {});
     if (!await _ensureActiveDevice()) return;
     await _loadRemoteSongIfEmpty();
     if (_staged != null && !await loadStagedRestore()) return; // still offline: stay paused
     // State first: the player's own events correct it if audio is refused.
     state = state.copyWith(isPlaying: true, syncMode: SyncMode.activeHere);
     _startPlayback();
-    _pushUpdate(
-      trackId: state.currentSong?.id,
-      positionMs: player.position.inMilliseconds,
-      isPlaying: true,
-      queue: state.queue.map((s) => s.id).toList(),
-    );
+    _touchSession();
+    _pushSession();
     _startPositionTick();
   }
 
@@ -1025,6 +1360,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   }
 
   Future<void> pause() async {
+    if (state.isPlaying) _touchSession();
     await _audioHandler.pause();
     state = state.copyWith(isPlaying: false);
     _pushUpdate(
@@ -1064,6 +1400,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       _pendingSeekMs =
           s.get(HiveBoxes.kLastPositionMs, defaultValue: 0) as int;
       _pendingSeekTrackId = s.get(HiveBoxes.kCurrentTrackId) as String?;
+      final playedAt = s.get(HiveBoxes.kLastPlayedAtMs);
+      if (playedAt is int && playedAt > 0) _localAtMs = playedAt;
       final shuffle =
           p.get(HiveBoxes.kShufflePreference, defaultValue: false) as bool;
       final repeatIdx = p.get('repeatMode', defaultValue: 0) as int;
@@ -1122,6 +1460,10 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       // player still reports the old one's time: save zero then.
       final settled = _audioHandler.currentIndex == state.currentIndex;
       s.put(HiveBoxes.kLastPositionMs, settled ? player.position.inMilliseconds : 0);
+      if (state.isPlaying) _touchSession();
+      // Half a queue (the rest still loading) must not pass for the newest one.
+      final whole = _fillBefore.isEmpty && _fillAfter.isEmpty;
+      s.put(HiveBoxes.kLastPlayedAtMs, whole ? _localAtMs ?? 0 : 0);
       p.put(HiveBoxes.kShufflePreference, state.shuffleMode);
       p.put('repeatMode', state.repeatMode.index);
     } catch (_) {}
@@ -1180,6 +1522,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       final settings = _ref.read(settingsProvider);
       final account = SavedQueue.accountKey(settings.serverUrl, settings.username);
       if (account != snap.account) return;
+      _localAccount = account;
 
       final gone = await _goneFromLibrary(snap.songs.map((s) => s.id).toList());
       final restored = snap.resolve(
@@ -1233,6 +1576,12 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       debugPrint('[PlayerNotifier] ℹ️ Could not restore the queue: $e');
     } finally {
       _restoreSettled = true;
+      if (_considerAfterRestore && mounted) {
+        // The server's session came first and had to wait for this one.
+        _considerAfterRestore = false;
+        final s = _ref.read(sessionSyncServiceProvider).currentState;
+        if (s.activeDevice == null && !s.syncUnknown) _considerSession(s);
+      }
     }
   }
 
@@ -1800,6 +2149,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         // 1. Handle playing state changes
         final playing = ps.playing;
         if (playing != lastPlaying) {
+          if (playing || lastPlaying == true) _touchSession();
           lastPlaying = playing;
           if (playing && _scrobblePlayStart == null) {
             _scrobblePlayStart = scrobbleNow();
@@ -1818,6 +2168,15 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
                 isPlaying: true,
                 positionMs: player.position.inMilliseconds,
               );
+            } else if (state.syncMode == SyncMode.idle && _suppressDepth == 0 && !(_claimIsOwn && _claimPending)) {
+              // Started from the lock screen, a headset or the car, not from this
+              // app's own Play: the others should see it all the same. A moment later,
+              // so another device's news that is already on its way comes first.
+              _unclaimedPlayTimer?.cancel();
+              _unclaimedPlayTimer = Timer(const Duration(milliseconds: 250), () {
+                if (!mounted || state.syncMode != SyncMode.idle || (_claimIsOwn && _claimPending)) return;
+                unawaited(_reassertHost());
+              });
             }
           } else {
             _stopPositionTick();
@@ -2214,6 +2573,9 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     _prepareSub?.cancel();
     _resultSub?.cancel();
     _positionTickTimer?.cancel();
+    _lookAgainTimer?.cancel();
+    _unclaimedPlayTimer?.cancel();
+    _stopFilling();
     _shuffleGuardTimer?.cancel();
     _persistTimer?.cancel();
     _trackChangeTimer?.cancel();
@@ -2247,6 +2609,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     await _queueLock.run(() async {
       _queueEpoch++;
       if (!await _ensureActiveDevice()) return;
+      _stopFilling();
+      _staged = null;
       if (!_reelStarting) _endReel();
       _rememberOutgoingQueue();
       _clearHistory(); // also calls shuffleNotifier.clearQueue() → _sessionId = null
@@ -2336,6 +2700,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     await _queueLock.run(() async {
       _queueEpoch++;
       if (!await _ensureActiveDevice()) return;
+      _stopFilling();
+      _staged = null;
       _endReel();
       _rememberOutgoingQueue();
       _clearHistory();
@@ -2778,6 +3144,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   /// stay). Removed from the end so the playing song is never disturbed.
   Future<void> clearUpcoming() async {
     await _queueLock.run(() async {
+      _fillAfter = const []; // what was still coming is upcoming too
       final keep = state.currentIndex + 1;
       if (keep >= state.queue.length) return;
       _queueEpoch++;

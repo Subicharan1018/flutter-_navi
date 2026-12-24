@@ -20,6 +20,7 @@ import '../core/net/shared_http.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../core/hive_boxes.dart';
+import '../core/net/ws_connect_stub.dart' if (dart.library.io) '../core/net/ws_connect_io.dart';
 import '../utils/device_utils.dart';
 import '../core/endpoints.dart';
 
@@ -59,6 +60,11 @@ class PlaybackState {
   /// device that sent it drop its optimistic copy exactly here. Protocol 4.
   final String? causedByCmdId;
 
+  /// Which revision of the queue this is (protocol 5). A server that sends one
+  /// also keeps the session once every device is closed, and takes a session
+  /// played offline with the time it was played; null from an older server.
+  final int? queueRev;
+
   /// True when connection is offline / disconnected and passive devices
   /// should cease enforcing active device restrictions.
   final bool syncUnknown;
@@ -83,6 +89,7 @@ class PlaybackState {
     this.positionAtServerMs,
     this.queueLocked,
     this.causedByCmdId,
+    this.queueRev,
   });
 
   /// Default initial state before any server synchronization has occurred.
@@ -105,7 +112,8 @@ class PlaybackState {
         version = null,
         positionAtServerMs = null,
         queueLocked = null,
-        causedByCmdId = null;
+        causedByCmdId = null,
+        queueRev = null;
 
   factory PlaybackState.fromJson(Map<String, dynamic> json) {
     DateTime? parseDate(dynamic val) {
@@ -151,6 +159,7 @@ class PlaybackState {
       positionAtServerMs: (json['position_at_server_ms'] as num?)?.toInt(),
       queueLocked: switch (json['queue_locked']) { null || false => null, final v => v.toString() },
       causedByCmdId: json['caused_by'] is Map ? (json['caused_by'] as Map)['cmdId']?.toString() : null,
+      queueRev: (json['queue_rev'] as num?)?.toInt(),
       syncUnknown: json['sync_unknown'] as bool? ??
           json['syncUnknown'] as bool? ??
           false,
@@ -213,6 +222,7 @@ class PlaybackState {
       positionAtServerMs: positionAtServerMs ?? this.positionAtServerMs,
       queueLocked: queueLocked,
       causedByCmdId: causedByCmdId,
+      queueRev: queueRev,
     );
   }
 
@@ -239,6 +249,7 @@ class PlaybackState {
           positionAtServerMs == other.positionAtServerMs &&
           queueLocked == other.queueLocked &&
           causedByCmdId == other.causedByCmdId &&
+          queueRev == other.queueRev &&
           syncUnknown == other.syncUnknown;
 
   @override
@@ -262,6 +273,7 @@ class PlaybackState {
         positionAtServerMs,
         queueLocked,
         causedByCmdId,
+        queueRev,
       );
 
   @override
@@ -528,17 +540,26 @@ class SessionSyncService {
   Stream<int> get reconnectAttemptStream => _reconnectAttemptController.stream;
 
   final http.Client _httpClient;
-  final WebSocketChannelFactory _channelFactory;
+
+  /// Null: the platform's own socket, with the sign-in in a header where it can
+  /// carry one. A factory given from outside gets it in the address.
+  final WebSocketChannelFactory? _channelFactory;
   final JwtSupplier? _jwtSupplier;
   final String _wsBaseUrl;
   final String _httpBaseUrl;
   final Future<String> Function() _deviceIdProvider;
   final Random _random;
+  final DateTime Function() _now;
   String? _deviceName;
   final Future<String> Function()? _deviceNameProvider;
   final SyncDeviceType _deviceType;
 
   WebSocketChannel? _channel;
+
+  /// The socket is through: what is sent now is sent. Until then frames wait in
+  /// [_pending], so a claim can still go out before the updates that need it.
+  bool _open = false;
+  DateTime? _openingSince;
   String? _deviceId;
   String? _jwt;
   int _reconnectAttempt = 0;
@@ -547,6 +568,13 @@ class SessionSyncService {
   Timer? _pongWatch;
   Timer? _stableTimer;
   Timer? _quickPings;
+  Timer? _snapshotWait;
+
+  /// Protocol 5 sends the queue only when it changed: the last one received on
+  /// this socket, and the revision it carried.
+  int? _queueRev;
+  List<String> _queue = const [];
+  bool _askedForQueue = false;
 
   /// Offset between this device's clock and the server's.
   final ClockEstimator clock = ClockEstimator();
@@ -600,13 +628,15 @@ class SessionSyncService {
     String? deviceName,
     Future<String> Function()? deviceNameProvider,
     SyncDeviceType deviceType = SyncDeviceType.unknown,
-  })  : _deviceName = deviceName,
+    DateTime Function() now = DateTime.now,
+  })  : _now = now,
+        _deviceName = deviceName,
         _deviceNameProvider = deviceNameProvider,
         _deviceType = deviceType,
         _jwt = jwt,
         _jwtSupplier = jwtSupplier,
         _httpClient = httpClient ?? sharedHttpClient(),
-        _channelFactory = channelFactory ?? WebSocketChannel.connect,
+        _channelFactory = channelFactory,
         _wsBaseUrl = wsBaseUrl ?? defaultWsBaseUrl,
         _httpBaseUrl = httpBaseUrl ?? defaultHttpBaseUrl,
         _deviceIdProvider = deviceIdProvider ?? getOrCreateDeviceId,
@@ -637,6 +667,8 @@ class SessionSyncService {
     _isConnecting = true;
     final connectEpoch = _connectEpoch;
     _manuallyDisconnected = false;
+    _openingSince = _now();
+    WebSocketChannel? opening;
 
     try {
       _deviceId ??= await _deviceIdProvider();
@@ -654,17 +686,22 @@ class SessionSyncService {
       }
 
       _setConnection(SyncConnection.connecting);
-      final uri = Uri.parse(_wsBaseUrl).replace(queryParameters: {
-        'token': _jwt!,
+      Uri address({required bool withToken}) => Uri.parse(_wsBaseUrl).replace(queryParameters: {
+        if (withToken) 'token': _jwt!,
         'device_id': _deviceId!,
         if (_deviceName != null && _deviceName!.isNotEmpty) 'device_name': _deviceName!,
         if (_deviceType != SyncDeviceType.unknown) 'device_type': _deviceType.name,
-        // 4: also takes queue edits from the other devices (an older server clamps it to 3).
-        'proto': '4',
+        // 4: also takes queue edits from the other devices. 5: the queue comes only
+        // when it changed. (An older server clamps it to what it speaks.)
+        'proto': '5',
       });
 
       final generation = _generation;
-      final channel = _channelFactory(uri);
+      final factory = _channelFactory;
+      final channel = opening = factory != null
+          ? factory(address(withToken: true))
+          : connectWithToken(address(withToken: false), _jwt!) ?? WebSocketChannel.connect(address(withToken: true));
+      _open = false;
       _channel = channel;
       await channel.ready.timeout(const Duration(seconds: 15));
       if (generation != _generation) {
@@ -684,11 +721,14 @@ class SessionSyncService {
       });
       _seenEpoch = null;
       _seenVersion = null;
+      _queueRev = null;
+      _queue = const [];
+      _askedForQueue = false;
       _failedConnects = 0;
+      _open = true;
       _setConnection(SyncConnection.online);
       debugPrint('[SessionSync] ✅ connected as ${_deviceName ?? 'device'} (${_deviceType.name}) id=${(_deviceId ?? '').length > 6 ? _deviceId!.substring(0, 6) : _deviceId}');
-      _flushPending();
-      _resendUnacked();
+      _sendWaiting();
       _startPingTimer();
 
       // Each socket reports only for itself: a socket we already replaced must not
@@ -706,28 +746,31 @@ class SessionSyncService {
         },
       );
 
-      // 5. Initial REST resync on (re)connect
-      try {
-        final restState = await fetchCurrentState();
-        // The socket already delivered a snapshot with an epoch and version: the REST copy can
-        // only be older or equal, and replacing the newer one with it would lose the epoch.
-        if (_seenVersion == null) _emitState(restState);
-      } catch (e) {
-        debugPrint('[SessionSync] ℹ️ REST initial sync note: $e');
-        // WS initial push is the fallback if REST fails; don't block connect on it
-      }
+      // The server sends its state on every new socket. Only if that doesn't come is
+      // it asked for over REST.
+      _snapshotWait?.cancel();
+      _snapshotWait = Timer(const Duration(seconds: 2), () async {
+        try {
+          final restState = await fetchCurrentState();
+          if (identical(_channel, channel)) _emitState(restState);
+        } catch (e) {
+          debugPrint('[SessionSync] ℹ️ REST state fallback: $e');
+        }
+      });
     } catch (e) {
-      debugPrint('[SessionSync] ❌ Connection failed (${e.runtimeType}): $e');
-      final is4001 =
-          e.toString().contains('4001') || _channel?.closeCode == 4001;
+      debugPrint('[SessionSync] ❌ Connection failed (${e.runtimeType})');
       // A socket that never opened must not count as connected: connect()
       // refuses to start while a channel exists, so leaving it here would stop
       // every later retry.
-      final broken = _channel;
-      _channel = null;
+      final broken = opening;
       try {
         unawaited(Future.sync(() => broken?.sink.close()).catchError((_) {}));
       } catch (_) {}
+      // Given up in the meantime (another account, another network): what replaced
+      // it is none of this one's business.
+      if (connectEpoch != _connectEpoch) return;
+      final is4001 = e.toString().contains('4001') || broken?.closeCode == 4001;
+      _channel = null;
       _pingTimer?.cancel();
       _setConnection(SyncConnection.offline);
       // A server that keeps refusing the upgrade usually means the credentials changed; ask the
@@ -801,6 +844,20 @@ class SessionSyncService {
       final body = json['payload'] is Map ? Map<String, dynamic>.from(json['payload'] as Map) : json;
       // caused_by rides at the top level only.
       if (json['caused_by'] != null) body['caused_by'] ??= json['caused_by'];
+      final rev = (body['queue_rev'] as num?)?.toInt();
+      if (rev != null) {
+        if (body['queue'] is List) {
+          _askedForQueue = false;
+        } else if (rev == _queueRev) {
+          body['queue'] = _queue;
+        } else {
+          // A queue this device never got: a state without it would show the wrong
+          // songs, so ask for the whole of it and wait for that.
+          if (!_askedForQueue) _send({'type': 'get_state'});
+          _askedForQueue = true;
+          return;
+        }
+      }
       final incoming = PlaybackState.fromJson(body);
       if (incoming.epoch != null) {
         _server3 = true;
@@ -812,6 +869,11 @@ class SessionSyncService {
         _seenEpoch = e;
         _seenVersion = v;
       }
+      if (rev != null) {
+        _queueRev = rev;
+        _queue = incoming.queue;
+      }
+      _snapshotWait?.cancel();
       _emitState(incoming);
     } catch (e) {
       debugPrint('[SessionSync] ❌ Error parsing message: $e (raw: $raw)');
@@ -843,21 +905,52 @@ class SessionSyncService {
     _pingTimer = Timer.periodic(const Duration(seconds: 25), (_) => _ping());
   }
 
-  void _ping() {
-    if (_channel == null) return;
+  void _ping({bool now = false}) {
+    if (!_open) return;
     _send({'type': 'ping', 't0': DateTime.now().millisecondsSinceEpoch});
     // The server answers every ping. No answer in 10 s means the socket is half-open
     // (the phone slept, the Wi-Fi changed): start over rather than wait for a close
-    // that never comes.
+    // that never comes. A routine ping doesn't stretch the short wait after a wake.
+    if (!now && _waking && (_pongWatch?.isActive ?? false)) return;
+    _waking = now;
     _pongWatch?.cancel();
-    _pongWatch = Timer(const Duration(seconds: 10), () {
-      debugPrint('[SessionSync] ⚠️ no pong within 10 s, reconnecting');
+    _pongWatch = Timer(now ? _wakePatience : const Duration(seconds: 10), () {
+      debugPrint('[SessionSync] ⚠️ no pong, reconnecting');
       final dead = _channel;
       try {
         unawaited(Future.sync(() => dead?.sink.close()).catchError((_) {}));
       } catch (_) {}
       _onDisconnected();
+      if (now) checkNow(); // someone is looking at the screen: no back-off
     });
+  }
+
+  /// How long a socket gets to prove it is alive once the device is back.
+  static const _wakePatience = Duration(seconds: 3);
+  bool _waking = false;
+
+  /// The device woke up, or its network changed: the socket may have died without
+  /// a word. Asks it at once, and replaces it if no answer comes within 3 s;
+  /// with no socket, connects now instead of waiting out the back-off.
+  void checkNow() {
+    if (_manuallyDisconnected) return;
+    if (_open) return _ping(now: true);
+    if (_isConnecting) {
+      final since = _openingSince;
+      if (since == null || _now().difference(since) < _wakePatience) return;
+      // Still knocking on the network it had before.
+      final stuck = _channel;
+      _channel = null;
+      _generation++;
+      _connectEpoch++;
+      _isConnecting = false;
+      try {
+        unawaited(Future.sync(() => stuck?.sink.close()).catchError((_) {}));
+      } catch (_) {}
+    }
+    _reconnectTimer?.cancel();
+    _reconnectAttempt = 0;
+    unawaited(connect());
   }
 
   // ---------------------------------------------------------------------------
@@ -870,6 +963,8 @@ class SessionSyncService {
     _pongWatch?.cancel();
     _quickPings?.cancel();
     _stableTimer?.cancel();
+    _snapshotWait?.cancel();
+    _open = false;
     _channel = null;
     _devices = const [];
     if (!_devicesController.isClosed) _devicesController.add(_devices);
@@ -992,7 +1087,11 @@ class SessionSyncService {
   // ---------------------------------------------------------------------------
 
   /// Pushes a playback state delta / update frame to the session server.
+  ///
+  /// [asOfMs] (server clock) is for a session this device played on its own and
+  /// reports afterwards: the server takes it only if nothing newer happened.
   void pushStateUpdate({
+    int? asOfMs,
     String? trackId,
     int? positionMs,
     bool? isPlaying,
@@ -1019,6 +1118,7 @@ class SessionSyncService {
       'cover_art_id': ?coverArtId,
       'duration_s': ?durationS,
       'queue_index': ?queueIndex,
+      'as_of_ms': ?asOfMs,
     });
   }
 
@@ -1045,6 +1145,22 @@ class SessionSyncService {
 
   /// Stops being the active device (the server keeps the position).
   void releasePlayback() => _send({'type': 'release_playback'});
+
+  /// This device is closing for good. If it is the host it lets go, so the others
+  /// see the song paused where it stopped instead of waiting out a lost
+  /// connection. Push the final state first. Never takes longer than [atMost].
+  Future<void> leave({Duration atMost = const Duration(milliseconds: 900)}) async {
+    if (_open && _deviceId != null && _lastState.activeDevice == _deviceId) {
+      final gone = stateStream.firstWhere((s) => s.activeDevice != _deviceId);
+      releasePlayback();
+      try {
+        await gone.timeout(atMost);
+      } catch (_) {
+        // No answer: the frames are on their way, and the exit doesn't wait.
+      }
+    }
+    disconnect();
+  }
 
   /// Remote control: asks the active device (or [target]) to do [action].
   /// Answered on [resultStream].
@@ -1130,7 +1246,7 @@ class SessionSyncService {
   String _cmd(String type, Map<String, dynamic> args, {required String action}) {
     final id = generateUuid();
     final frame = {'type': 'cmd', 'cmdId': id, 'cmdType': type, 'args': args, if (_seenVersion != null) 'baseVersion': _seenVersion};
-    _unacked[id] = (frame: frame, at: DateTime.now(), action: action);
+    _unacked[id] = (frame: frame, at: _now(), action: action);
     if (_channel == null && action != 'transfer') {
       _unacked.remove(id); // "now" commands are not "later" commands
       return id;
@@ -1139,13 +1255,6 @@ class SessionSyncService {
     return id;
   }
 
-  void _resendUnacked() {
-    final now = DateTime.now();
-    _unacked.removeWhere((_, e) => now.difference(e.at) > _retryWindow);
-    for (final e in _unacked.values) {
-      _send(e.frame);
-    }
-  }
 
   /// The prepared device says it has loaded the song; the server may hand it playback.
   void sendReady(String transferId) => _send({'type': 'ready', 'transfer_id': transferId});
@@ -1153,20 +1262,44 @@ class SessionSyncService {
   /// Asks for the device list (it is also pushed whenever it changes).
   void requestDevices() => _send({'type': 'get_devices'});
 
-  /// Frames asked for while the socket was still opening (the first play after
-  /// launch claims playback before the link is up). Kept briefly, newest wins
-  /// per kind, and sent the moment the socket opens.
-  final Map<String, Map<String, dynamic>> _pending = {};
+  /// Frames asked for while there was no open socket (the first play after launch
+  /// claims playback before the link is up), one per kind: updates are merged,
+  /// of the rest the newest wins. Sent the moment the socket opens.
+  final Map<String, ({Map<String, dynamic> frame, DateTime at})> _pending = {};
+
+  /// What an update says about one song only: it goes when the song changes.
+  static const _songKeys = {'position_ms', 'track_title', 'artist', 'album', 'cover_art_id', 'duration_s'};
+
+  void _keepForLater(Map<String, dynamic> msg) {
+    final type = msg['type']?.toString() ?? '';
+    // Heartbeats, answers to a socket that is gone, and `cmd` frames (kept, with
+    // their id, in [_unacked]) are not for later.
+    if (_manuallyDisconnected || type == 'ping' || type == 'ready' || type == 'cmd' || type == 'get_state') return;
+    // A command is for right now; if the link is down it is not "later".
+    if (type == 'command' && _channel == null) return;
+    var frame = msg;
+    if (type == 'state_update') {
+      final before = _pending[type]?.frame ?? const <String, dynamic>{};
+      final sameSong = msg['track_id'] == null || msg['track_id'] == before['track_id'];
+      frame = {
+        for (final e in before.entries)
+          if (sameSong || !_songKeys.contains(e.key)) e.key: e.value,
+        ...msg,
+      };
+    } else if (type == 'release_playback') {
+      _dropWaitingClaim();
+    }
+    _pending[type] = (frame: frame, at: _now());
+  }
+
+  void _dropWaitingClaim() {
+    _pending.remove('transfer_playback');
+    _unacked.removeWhere((_, e) => e.action == 'transfer');
+  }
 
   void _send(Map<String, dynamic> msg) {
-    if (_channel == null) {
-      final type = msg['type']?.toString() ?? '';
-      if (type == 'ping' || _manuallyDisconnected) return;
-      if (type == 'command') {
-        // A command is for right now; if the link is down it is not "later".
-        return;
-      }
-      _pending[type] = msg;
+    if (!_open || _channel == null) {
+      _keepForLater(msg);
       return;
     }
     try {
@@ -1176,18 +1309,34 @@ class SessionSyncService {
     }
   }
 
-  void _flushPending() {
-    if (_pending.isEmpty) return;
-    // A transfer goes first so the updates that follow come from the active device.
-    final order = [
-      if (_pending.containsKey('transfer_playback')) 'transfer_playback',
-      ..._pending.keys.where((k) => k != 'transfer_playback'),
+  /// The socket just opened: what was asked for meanwhile, and the commands whose
+  /// answer never came. A claim goes first, so the updates that follow come from
+  /// the active device.
+  void _sendWaiting() {
+    final now = _now();
+    bool recent(DateTime at) => now.difference(at) <= _retryWindow;
+    final update = _pending.remove('state_update');
+    final claim = _pending.remove('transfer_playback');
+    // Old news must not overwrite, or an old claim interrupt, what the other devices
+    // did since. (A device still playing claims again if it finds nobody playing.)
+    _unacked.removeWhere((_, e) => !recent(e.at));
+    final frames = [
+      if (claim != null && recent(claim.at)) claim.frame,
+      for (final e in _unacked.values) if (e.action == 'transfer') _withoutStaleEpoch(e.frame),
+      if (update != null && recent(update.at)) update.frame,
+      for (final e in _unacked.values) if (e.action != 'transfer') e.frame,
+      for (final e in _pending.values) if (recent(e.at)) e.frame,
     ];
-    final frames = [for (final k in order) _pending[k]!];
     _pending.clear();
-    for (final m in frames) {
-      _send(m);
-    }
+    frames.forEach(_send);
+  }
+
+  /// A claim a person asked for holds whatever happened during the outage; the
+  /// epoch it was made against may be gone, and would only get it refused.
+  static Map<String, dynamic> _withoutStaleEpoch(Map<String, dynamic> frame) {
+    final args = frame['args'];
+    if (args is! Map || args['force'] != true) return frame;
+    return {...frame, 'args': {...args}..remove('baseEpoch')};
   }
 
   // ---------------------------------------------------------------------------
@@ -1199,6 +1348,8 @@ class SessionSyncService {
     _pongWatch?.cancel();
     _quickPings?.cancel();
     _stableTimer?.cancel();
+    _snapshotWait?.cancel();
+    _open = false;
     _generation++;
     _manuallyDisconnected = true;
     _reconnectTimer?.cancel();
