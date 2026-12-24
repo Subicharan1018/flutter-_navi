@@ -21,7 +21,7 @@ import '../../social/data/social_models.dart' show SocialSettings;
 import '../../social/logic/social_providers.dart';
 import '../../../services/cache_settings_service.dart';
 import '../../../services/play_cache.dart';
-import '../../../utils/format.dart' show formatBytes;
+import '../../../utils/format.dart' show formatBytes, shortVersion;
 import 'download_speed.dart';
 import 'latency_history.dart';
 import 'status_model.dart';
@@ -58,7 +58,7 @@ typedef Probe = Future<ProbeResult> Function();
 /// "1.4.0 (23)": version and build.
 final statusAppVersionProvider = FutureProvider.autoDispose<String>((ref) async {
   final info = await PackageInfo.fromPlatform();
-  return '${info.version} (${info.buildNumber})';
+  return '${shortVersion(info.version)} (${info.buildNumber})';
 });
 
 final statusClockProvider = Provider<DateTime Function()>((ref) => DateTime.now);

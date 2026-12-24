@@ -51,6 +51,7 @@ import '../widgets/ui/controls.dart' show NaviSearchField;
 import '../widgets/ui/grouped_list.dart';
 import '../widgets/ui/large_title_page.dart';
 import 'settings_folders.dart';
+import '../utils/format.dart' show shortVersion;
 
 /// The folders that have something to show here, in order, each with its
 /// sections as built by the screen. A section the platform doesn't offer is
@@ -118,7 +119,7 @@ List<SettingsFolder> searchFolders(String query) {
 
 final _appVersionProvider =FutureProvider<String>((ref) async {
   final info = await PackageInfo.fromPlatform();
-  return '${info.version} (${info.buildNumber})';
+  return '${shortVersion(info.version)} (${info.buildNumber})';
 });
 
 /// iOS Settings layout: inset groups, coloured icon squares, choices in

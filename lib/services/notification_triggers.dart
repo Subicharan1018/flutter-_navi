@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
 
 import '../core/hive_boxes.dart';
+import '../utils/format.dart' show shortVersion;
 import '../features/social/data/social_models.dart' show Reaction;
 import '../features/social/logic/people_providers.dart';
 import '../features/social/logic/reaction_rules.dart' show reactionText;
@@ -143,7 +144,7 @@ void wireNotificationTriggers(ProviderContainer container) {
         NotifyChannel.updates,
         id: 2,
         title: 'Update available',
-        body: 'NaviVibe ${check.manifest.version} is ready to install.',
+        body: 'NaviVibe ${shortVersion(check.manifest.version)} is ready to install.',
       );
       // Remember only a notification that was really posted, so one skipped
       // because the app was open is still sent the next time it is in the background.

@@ -8,6 +8,12 @@ String formatLongDuration(int totalSeconds) {
   return '$m min';
 }
 
+/// "3.1" for release 3.1.0: builds need three parts, people see two.
+String shortVersion(String v) {
+  final parts = v.split('.');
+  return parts.length == 3 && parts[2] == '0' ? '${parts[0]}.${parts[1]}' : v;
+}
+
 /// "3:07" for one track.
 String formatTrackDuration(int seconds) {
   final m = seconds ~/ 60;

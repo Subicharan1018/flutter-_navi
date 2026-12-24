@@ -18,6 +18,28 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2026-12-24 · Claude · main (catch-up at dc59d7e)
+- Since 8fd6ef6: desktop multi-select download and sort options (entries below). Also merged
+  without their own entries: a live sonar pop-up on Now Playing (real sound on Android via a
+  new `VisualizerChannel.kt`, beat-synced elsewhere, permission explainer); Identify draws
+  the mic's real loudness; new Blend page overlap rings; the Smart Shuffle brain is removed
+  (its song shape now sits in "Why These Songs"); the earlier crossfade drawing is back, with
+  fixes to import match, Flow, equalizer, Stats and instrument textures.
+- Release: `v2.0.0+335` was published on 2026-12-23 by a manual workflow run on dc59d7e.
+- Verified: `flutter analyze --no-pub lib` no issues (Windows); CI on dc59d7e passed.
+  `flutter test` not run in this pass.
+- Correction to 2026-12-22: the `lib/offline_service.dart` imports do **not** break analyze
+  on this main.
+- Later the same day: the events cache fix **is installed** on the server (checked read-only:
+  marker in `discover.py`, service restarted 2026-12-22).
+- Later: versions now go 3.0, 3.1, 3.2 (`release.yml` takes the next minor; pubspec
+  `3.0.0`; the app hides the trailing `.0`). Not committed; the workflow step was only tried
+  on sample tags, so the first real release should be watched.
+- Open: Uncommitted branches now behind main: `claude/elegant-babbage-45c9c6`
+  overlaps `models/playlist.dart`, `library_provider.dart`, `playlist_details_screen.dart`;
+  `claude/laughing-elion-17b7a5` overlaps `MainActivity.kt` and this file.
+  `claude/kind-hodgkin-14c018` now also defers Home sections at launch (not timed yet).
+
 ### 2026-12-23 · Claude · claude/multi-select-download (rebased on main 74e23ae)
 - Did, `[skip release]`: pick several songs and download them on Windows and Linux (the
   desktop song table, `lib/widgets/table/song_table.dart`, so Songs, playlists, albums,

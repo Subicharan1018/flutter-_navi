@@ -50,12 +50,18 @@ jobs:
       - id: v
         env:
           PERSONAL: ${{ inputs.personal_build }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           full=$(grep -m1 '^version:' pubspec.yaml | awk '{print $2}')
-          name=${full%%+*}
           build=$(( ${GITHUB_RUN_NUMBER} + ${BUILD_OFFSET} ))
-          major=${name%%.*}; rest=${name#*.}; minor=${rest%%.*}
+          # 3.0, 3.1, 3.2 …: pubspec gives the major (and where to start); each
+          # release takes the next minor after the newest normal release.
+          IFS=. read -r major minor _ <<< "${full%%+*}"
+          released=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-pre-releases --limit 100 --json tagName -q '.[].tagName')
+          last=$(printf '%s\n' "$released" | sed -n "s/^v$major\.\([0-9]*\)\..*/\1/p" | sort -n | tail -1)
+          if [ -n "$last" ] && [ "$last" -ge "$minor" ]; then minor=$(( last + 1 )); fi
+          name="$major.$minor.0"
           {
             echo "name=$name"
             echo "build=$build"

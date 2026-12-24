@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme.dart';
+import '../../../utils/format.dart' show shortVersion;
 import '../../../widgets/ui/action_sheet.dart' show showToast;
 import '../../../widgets/ui/grouped_list.dart';
 import '../../../widgets/art/navi_icons.dart';
@@ -129,7 +130,7 @@ class _UpdatesScreenState extends ConsumerState<UpdatesScreen> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('You’re up to date', style: t.title3),
           const SizedBox(height: Space.xs),
-          Text('Newest build is ${m.version} (${m.build}).', style: t.subheadline),
+          Text('Newest build is ${shortVersion(m.version)} (${m.build}).', style: t.subheadline),
           const SizedBox(height: Space.md),
           CupertinoButton(
             padding: EdgeInsets.zero,
@@ -145,7 +146,7 @@ class _UpdatesScreenState extends ConsumerState<UpdatesScreen> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(Space.gutter, Space.md, Space.gutter, Space.md),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('NaviVibe ${m.version} is ready', style: t.title3),
+        Text('NaviVibe ${shortVersion(m.version)} is ready', style: t.title3),
         const SizedBox(height: Space.xs),
         Text(
           [

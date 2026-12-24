@@ -16,6 +16,7 @@ import '../../../features/updates/ui/updates_screen.dart';
 import '../../../providers/search_provider.dart';
 import '../../../providers/settings_provider.dart';
 import '../../../screens/settings_screen.dart';
+import '../../../utils/format.dart' show shortVersion;
 import '../../../utils/platform_utils.dart';
 import '../../art/navi_icons.dart';
 import '../../desktop_dialogs.dart';
@@ -313,7 +314,7 @@ class _Bell extends ConsumerWidget {
           if (update)
             SheetAction(
               label: 'Update available',
-              detail: 'NaviVibe ${check.manifest.version}',
+              detail: 'NaviVibe ${shortVersion(check.manifest.version)}',
               icon: NaviGlyph.download,
               onTap: () => navigateInApp(context, const UpdatesScreen()),
             ),

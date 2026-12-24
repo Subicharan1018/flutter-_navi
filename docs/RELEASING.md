@@ -8,7 +8,7 @@ day-to-day steps see [Pushing and deploying](reference/pushing-and-deploying.md)
 ```
 git push origin <any branch>
    └─ GitHub Actions: release.yml
-        ├─ version   name from pubspec (2.0.0) + build number = run number + 100  → tag v2.0.0+<n>
+        ├─ version   name = next minor (3.0, 3.1 …) + build number = run number + 100  → tag v3.1.0+<n>
         ├─ android   signed APKs per ABI (arm64-v8a, armeabi-v7a, x86_64) + one universal APK
         ├─ windows   zip of the Release folder + Velopack installer (Setup.exe, full + delta nupkg)
         ├─ linux     .deb + .tar.gz (linux.yml), installed and run in a clean container
@@ -50,8 +50,9 @@ git push origin <any branch>
   a small patch; a phone further behind gets the full APK. (Simplest rule that stays
   correct: the app only uses a patch whose source file matches the installed APK by
   SHA-256, so a patch can never be applied to the wrong base.)
-* To bump the user-visible version (1.0.0 → 1.1.0), edit `version:` in `pubspec.yaml`
-  (the part after `+` is ignored by CI).
+* The user-visible version moves by itself: each release takes the next minor after the
+  newest normal release (3.0 → 3.1 → 3.2; the app hides the trailing `.0`). For a new
+  major, edit `version:` in `pubspec.yaml` (e.g. `4.0.0`; the part after `+` is ignored).
 * **Roll back:** delete the bad release (and its tag) on GitHub. The app reads
   "latest release", so it falls back to the previous one. Phones that already
   installed the bad build will not go backwards (Android refuses a lower

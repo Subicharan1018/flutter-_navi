@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme.dart';
+import '../../../utils/format.dart' show shortVersion;
 import '../../../widgets/app_scaffold.dart' show navigateInApp;
 import '../../../widgets/art/navi_icons.dart';
 import '../logic/update_providers.dart';
@@ -41,7 +42,7 @@ class UpdateBanner extends ConsumerWidget {
                     style: t.headline,
                   ),
                   Text(
-                    notes.isEmpty ? 'NaviVibe ${check.manifest.version}' : notes.replaceFirst(RegExp(r'^[-*]\s*'), ''),
+                    notes.isEmpty ? 'NaviVibe ${shortVersion(check.manifest.version)}' : notes.replaceFirst(RegExp(r'^[-*]\s*'), ''),
                     style: t.footnote,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
