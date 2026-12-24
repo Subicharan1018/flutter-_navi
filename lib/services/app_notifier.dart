@@ -55,6 +55,14 @@ class AppNotifier {
     return s == null || s == AppLifecycleState.resumed;
   };
 
+  /// Whether nothing of the app can be seen (minimised, locked, in the
+  /// background). Unlike [inForeground], a visible window without focus is not
+  /// hidden: screens that refresh themselves skip their turns only then.
+  static bool Function() isHidden = () {
+    final s = WidgetsBinding.instance.lifecycleState;
+    return s == AppLifecycleState.hidden || s == AppLifecycleState.paused || s == AppLifecycleState.detached;
+  };
+
   @visibleForTesting
   static bool shouldShow({required bool foreground, required bool enabled}) => enabled && !foreground;
 

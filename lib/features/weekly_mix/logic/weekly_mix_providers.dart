@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/keep_fresh.dart';
+
 import '../../../providers/player_provider.dart';
 import '../../online_fetch/logic/fetch_playlists.dart' show fetchPlaylistStoreProvider, upsertFetchPlaylist;
 import '../../listen/data/listen_models.dart';
@@ -10,7 +12,9 @@ import '../../listen/logic/listen_providers.dart';
 final weeklyMixProvider = FutureProvider.autoDispose<WeeklyMix>(
   (ref) async {
     if (!watchSignedIn(ref)) return const WeeklyMix(items: []);
-    return ref.read(listenApiProvider).weeklyMix();
+    final mix = await ref.read(listenApiProvider).weeklyMix();
+    ref.keepFresh();
+    return mix;
   },
   retry: (_, _) => null,
 );

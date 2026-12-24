@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
+import '../core/net/shared_http.dart';
 import '../core/constants.dart';
 import '../core/app_exception.dart';
 import '../core/hive_boxes.dart';
@@ -67,7 +68,7 @@ class SubsonicService {
     http.Client? client,
   }) : serverUrl = _normalizeServerUrl(serverUrl),
        _cache = cache,
-       _client = client ?? http.Client() {
+       _client = client ?? sharedHttpClient() {
     // BUG-8: Restore or generate a stable salt for cover-art URLs.
     // We compute the token dynamically so it updates if the password changes.
     // Changed key to coverArtSalt_v2 to permanently bust the corrupted CachedNetworkImage cache.
@@ -388,6 +389,17 @@ class SubsonicService {
     return page('*');
   }
 
+  /// How many songs the server's last scan holds, and whether it is scanning
+  /// now. A cheap way to tell whether the library changed.
+  Future<({int count, bool scanning})> getScanStatus() async {
+    final res = await _get('getScanStatus.view');
+    final status = _getMap(res, 'scanStatus');
+    return (
+      count: int.tryParse(status['count']?.toString() ?? '') ?? 0,
+      scanning: status['scanning']?.toString() == 'true',
+    );
+  }
+
   Future<List<Song>> getRandomSongs({int size = 50}) async {
     final res = await _get('getRandomSongs.view', {'size': size.toString()});
     final randomSongs = _getList(_getMap(res, 'randomSongs'), 'song');
@@ -586,7 +598,27 @@ class SubsonicService {
   // Playlists
   // ---------------------------------------------------------------------------
 
-  Future<List<Playlist>> getPlaylists() async {
+  /// What the last playlist list said about each playlist (its signature), and
+  /// when it was asked. Revalidating a kept playlist reads this instead of
+  /// asking again while it is fresh.
+  final Map<String, String> _knownSignatures = {};
+  DateTime? _listCheckedAt;
+  Future<List<Playlist>>? _listInFlight;
+  static const Duration _listFreshFor = Duration(seconds: 60);
+
+  final dart_async.StreamController<String> _playlistUpdates = dart_async.StreamController<String>.broadcast();
+
+  /// The id of a playlist whose kept songs were just replaced because the
+  /// server's copy had changed; an open playlist page reloads from the kept copy.
+  dart_async.Stream<String> get playlistUpdates => _playlistUpdates.stream;
+
+  /// One request at a time: callers that arrive while the list is being
+  /// fetched share its answer.
+  Future<List<Playlist>> getPlaylists() {
+    return _listInFlight ??= _fetchPlaylists().whenComplete(() => _listInFlight = null);
+  }
+
+  Future<List<Playlist>> _fetchPlaylists() async {
     // BUG-31: _playlistsCache removed — playlistsProvider.keepAlive() owns it.
     final res = await _get('getPlaylists.view');
     final playlists = _getList(_getMap(res, 'playlists'), 'playlist');
@@ -595,38 +627,58 @@ class SubsonicService {
         .map((e) => Playlist.fromJson(Map<String, dynamic>.from(e)))
         .toList();
     playlistAccess.learn(parsed);
+    _knownSignatures
+      ..clear()
+      ..addEntries([for (final p in parsed) MapEntry(p.id, p.signature)]);
+    _listCheckedAt = DateTime.now();
     return parsed;
   }
 
   // ---------------------------------------------------------------------------
-  // Playlist songs — stale-while-revalidate + SQLite cache
+  // Playlist songs — kept copy first, asks the server only whether it changed
   // ---------------------------------------------------------------------------
 
   /// Returns songs for [playlistId].
   ///
-  /// • If the SQLite cache has data (even stale) it is returned immediately
-  ///   so the UI can render without waiting for the network.
-  /// • A background refresh is fired whenever the cache is stale or
-  ///   [forceRefresh] is true.
-  /// • Pass [forceRefresh: true] only when you explicitly need fresh data
-  ///   (e.g. after a mutation) and are willing to wait for the result.
+  /// • A kept copy (SQLite) is returned at once, however old. The server is then
+  ///   asked only whether the playlist changed (its entry in the playlist list:
+  ///   change time, song count, length — one small request, shared and at most
+  ///   once a minute); the full song list is fetched again only when that
+  ///   differs from what the kept copy was stamped with, and open pages hear
+  ///   about it on [playlistUpdates].
+  /// • Without a kept copy, or with [forceRefresh], the songs come from the
+  ///   server (use [forceRefresh] only where fresh data must win, e.g. the
+  ///   "already added?" check).
   Future<List<Song>> getPlaylistSongs(
     String id, {
     bool forceRefresh = false,
   }) async {
-    // ── 1. Check the persistent cache ──────────────────────────────────────
     if (!forceRefresh) {
       final cached = await _cache.getSongs(id);
       if (cached != null) {
-        if (cached.isStale) {
-          // Return cached data now; refresh silently in the background.
-          _backgroundRefreshPlaylist(id);
-        }
+        dart_async.unawaited(_revalidatePlaylist(id, cached.songs));
         return cached.songs;
       }
     }
+    return _fetchAndCachePlaylist(id);
+  }
 
-    // ── 2. Cache miss or forced refresh — fetch from network ────────────────
+  /// The songs as the server has them now, without downloading them when the
+  /// kept copy is still current: the playlist list is asked (shared, at most
+  /// once a minute) and the songs are fetched only when its stamp differs from
+  /// the kept copy's, or nothing is kept. Unlike [getPlaylistSongs] this waits
+  /// for that answer, so it suits the "already added?" check.
+  Future<List<Song>> getPlaylistSongsIfChanged(String id) async {
+    final cached = await _cache.getSongs(id);
+    if (cached == null) return _fetchAndCachePlaylist(id);
+    try {
+      final fresh = _listCheckedAt != null && DateTime.now().difference(_listCheckedAt!) < _listFreshFor;
+      if (!fresh) await getPlaylists();
+    } catch (_) {
+      return cached.songs; // can't ask (offline): the kept copy
+    }
+    final current = _knownSignatures[id];
+    if (current == null || current == await _cache.signatureOf(id)) return cached.songs;
     return _fetchAndCachePlaylist(id);
   }
 
@@ -634,7 +686,8 @@ class SubsonicService {
   /// thread, writes the result to SQLite, and returns the list.
   Future<List<Song>> _fetchAndCachePlaylist(String id) async {
     final res = await _get('getPlaylist.view', {'id': id});
-    final rawEntries = _getList(_getMap(res, 'playlist'), 'entry');
+    final playlist = _getMap(res, 'playlist');
+    final rawEntries = _getList(playlist, 'entry');
 
     // Parse Song objects on a background isolate to keep the UI thread free.
     final songs = await compute(
@@ -642,24 +695,47 @@ class SubsonicService {
       rawEntries,
     );
 
+    // Stamped with what the playlist list says (conservative: if the playlist
+    // moved on since, the next check sees a newer stamp and fetches again);
+    // the response's own figures when the list wasn't asked yet.
+    final signature = _knownSignatures[id] ?? (playlist.isEmpty ? null : Playlist.fromJson(playlist).signature);
+
     // Persist to SQLite (fire-and-forget — don't block the caller).
-    _cache.putSongs(id, songs);
+    _cache.putSongs(id, songs, signature: signature);
 
     return songs;
   }
 
-  /// Fires a silent background refresh for [playlistId].
-  /// Errors are swallowed — the stale cached data remains usable.
-  void _backgroundRefreshPlaylist(String id) {
-    _fetchAndCachePlaylist(id).catchError((e) {
-      debugPrint('[SubsonicService] background refresh failed for $id: $e');
-      return <Song>[];
-    });
+  final Set<String> _revalidating = {};
+
+  /// Compares the kept copy's stamp with the server's playlist list and fetches
+  /// the songs again only when they differ. Errors are swallowed — the kept
+  /// copy stays usable (offline included).
+  Future<void> _revalidatePlaylist(String id, List<Song> shown) async {
+    if (!_revalidating.add(id)) return;
+    try {
+      final fresh = _listCheckedAt != null && DateTime.now().difference(_listCheckedAt!) < _listFreshFor;
+      if (!fresh) await getPlaylists();
+      final current = _knownSignatures[id];
+      if (current == null) return; // not in the list: not listed for this user, or deleted
+      if (current == await _cache.signatureOf(id)) return;
+      final songs = await _fetchAndCachePlaylist(id);
+      final before = [for (final s in shown) s.id];
+      final after = [for (final s in songs) s.id];
+      if (!listEquals(before, after) && !_playlistUpdates.isClosed) _playlistUpdates.add(id);
+    } catch (e) {
+      debugPrint('[SubsonicService] revalidating playlist $id failed: $e');
+    } finally {
+      _revalidating.remove(id);
+    }
   }
 
   /// Removes the SQLite cache for [playlistId].
   /// Call this after adding or removing songs so the next open re-fetches.
-  Future<void> invalidatePlaylist(String id) => _cache.invalidate(id);
+  Future<void> invalidatePlaylist(String id) {
+    _knownSignatures.remove(id); // out of date now: stamp the refetch from its own answer
+    return _cache.invalidate(id);
+  }
 
   /// Creates a playlist and returns it when the server echoes it back
   /// (Subsonic API 1.14+, Navidrome); null on older servers.

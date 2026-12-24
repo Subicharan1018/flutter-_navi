@@ -26,6 +26,8 @@ class _OneDownloaded extends DownloadStateNotifier {
 
 class _Svc extends Fake implements SubsonicService {
   @override
+  Stream<String> get playlistUpdates => const Stream.empty();
+  @override
   Future<List<Song>> getPlaylistSongs(String id, {bool forceRefresh = false}) async =>
       [makeSong(id: 'a', title: 'Not here'), makeSong(id: 'b', title: 'On the phone'), makeSong(id: 'c', title: 'Also not here')];
   @override

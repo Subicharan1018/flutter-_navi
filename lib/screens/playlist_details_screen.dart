@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -142,10 +144,18 @@ class _PlaylistDetailsScreenState extends ConsumerState<PlaylistDetailsScreen> {
     super.initState();
     _search.addListener(() => setState(() {}));
     _load();
+    // The kept songs are shown at once; if the server's copy turns out to have
+    // changed, they are replaced and this page picks the new ones up.
+    _updates = ref.read(subsonicServiceProvider).playlistUpdates.listen((id) {
+      if (id == _playlist.id && mounted) _load();
+    });
   }
+
+  StreamSubscription<String>? _updates;
 
   @override
   void dispose() {
+    _updates?.cancel();
     _search.dispose();
     super.dispose();
   }

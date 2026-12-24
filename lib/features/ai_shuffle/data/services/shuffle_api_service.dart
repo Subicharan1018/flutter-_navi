@@ -39,6 +39,7 @@ import '../models/predict_response.dart';
 import '../models/replay_response.dart';
 import '../repositories/shuffle_exception.dart';
 import '../../../../core/endpoints.dart';
+import '../../../../core/net/shared_http.dart';
 import '../../../../core/web_session.dart';
 
 /// The canonical base URL for the Smart Shuffle hosted service.
@@ -61,11 +62,15 @@ Dio createShuffleDio((String, String) Function() credentialsSupplier, {String lo
       headers: {'Accept': 'application/json'},
     ),
   );
+  usePooledConnections(dio);
   dio.interceptors.add(_BasicAuthInterceptor(credentialsSupplier));
   dio.interceptors.add(_RetryInterceptor(dio));
   if (kDebugMode) {
     dio.interceptors.add(
       LogInterceptor(
+        // Headers carry the password (Basic auth), so they stay out of the log.
+        requestHeader: false,
+        responseHeader: false,
         requestBody: false,
         responseBody: false,
         logPrint: (obj) => debugPrint('[$logTag] $obj'),

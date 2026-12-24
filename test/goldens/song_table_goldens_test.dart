@@ -172,6 +172,8 @@ enum _Server { ok, empty, fails }
 class _NoSuggestions extends Fake implements ShuffleRepository {}
 
 class _FakeSubsonic extends Fake implements SubsonicService {
+  @override
+  Stream<String> get playlistUpdates => const Stream.empty();
   final _Server mode;
   _FakeSubsonic([this.mode = _Server.ok]);
   @override

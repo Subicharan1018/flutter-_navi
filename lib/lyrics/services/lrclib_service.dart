@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import '../../core/net/shared_http.dart';
 import '../../models/song.dart';
 import '../models/lyrics_result.dart';
 import 'lrc_parser.dart';
@@ -23,7 +24,7 @@ class LrcLibService {
 
   final http.Client _client;
 
-  LrcLibService({http.Client? client}) : _client = client ?? http.Client();
+  LrcLibService({http.Client? client}) : _client = client ?? sharedHttpClient();
 
   Future<LyricsResult> fetch(Song song) async {
     try {

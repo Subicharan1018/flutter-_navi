@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/keep_fresh.dart';
+
 import '../../listen/data/listen_models.dart';
 import '../../listen/logic/listen_providers.dart';
 
@@ -17,7 +19,9 @@ final selectedMonthProvider = NotifierProvider<SelectedMonth, MonthKey?>(Selecte
 final monthStatsProvider = FutureProvider.autoDispose.family<MonthStats?, MonthKey?>(
   (ref, month) async {
     if (!watchSignedIn(ref)) return null;
-    return ref.read(listenApiProvider).month(month);
+    final stats = await ref.read(listenApiProvider).month(month);
+    ref.keepFresh();
+    return stats;
   },
   retry: (_, _) => null,
 );

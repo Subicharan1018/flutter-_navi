@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/keep_fresh.dart';
 
 import '../../core/hive_boxes.dart';
 import '../../models/song.dart';
@@ -42,11 +43,17 @@ const albumsForYouLookups = 14;
 /// already care about); each is opened once to see which songs you never
 /// played. Fails soft: any error is an empty shelf, not an error on Home.
 final albumsForYouProvider = FutureProvider.autoDispose<List<AlbumPick>>((ref) async {
-  final settings = ref.watch(settingsProvider);
-  if (settings.serverUrl.isEmpty || settings.password.isEmpty) return const [];
+  // Only the account matters here: watching all settings asked for every
+  // album again after any settings change.
+  final signedIn = ref.watch(settingsProvider.select((s) => s.serverUrl.isNotEmpty && s.password.isNotEmpty));
+  if (!signedIn) return const [];
   try {
     final service = ref.watch(subsonicServiceProvider);
-    final favs = await ref.watch(favoritesProvider.future);
+    // Read, not watched: a star tapped later must not look 14 albums up again.
+    // Listened while waiting, so the autoDispose provider isn't torn down.
+    final held = ref.listen(favoritesProvider.future, (_, _) {});
+    final favs = await held.read();
+    held.close();
     final byAlbum = <String, int>{};
     for (final s in favs.songs) {
       if (s.albumId.isNotEmpty) byAlbum[s.albumId] = (byAlbum[s.albumId] ?? 0) + 1;
@@ -58,19 +65,28 @@ final albumsForYouProvider = FutureProvider.autoDispose<List<AlbumPick>>((ref) a
         .map((e) => e.key)
         .toList();
     ids.shuffle(Random(DateTime.now().day)); // varies by day, steady within one
-    final looked = <AlbumCandidate>[];
-    for (final id in ids.take(albumsForYouLookups)) {
+    final starredIds = {for (final s in favs.songs) s.id};
+    Future<AlbumCandidate?> look(String id) async {
       try {
         final d = await service.getAlbumDetails(id);
         // getAlbumDetails does not echo star state on songs of other albums;
         // mark the favourites we already know.
-        final starredIds = {for (final s in favs.songs) s.id};
-        looked.add(AlbumCandidate(
+        return AlbumCandidate(
           d.album,
           [for (final s in d.songs) starredIds.contains(s.id) && !s.starred ? s.copyWith(starred: true) : s],
-        ));
-      } catch (_) {}
+        );
+      } catch (_) {
+        return null;
+      }
     }
+
+    // A few at a time: one by one took a round trip per album.
+    final picked = ids.take(albumsForYouLookups).toList();
+    final looked = <AlbumCandidate>[];
+    for (var i = 0; i < picked.length; i += 4) {
+      looked.addAll((await Future.wait(picked.skip(i).take(4).map(look))).nonNulls);
+    }
+    if (looked.length == picked.length) ref.keepFresh();
     return albumsForYou(looked, hidden: hidden);
   } catch (_) {
     return const [];

@@ -4,6 +4,7 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/keep_fresh.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:uuid/uuid.dart';
 
@@ -71,9 +72,11 @@ final modelStatusProvider = FutureProvider.autoDispose<ModelStatusResponse>((
 
 /// Fetches aggregate listening stats for [period].
 final listeningStatsProvider = FutureProvider.autoDispose
-    .family<ListeningStatsResponse, String>((ref, period) {
+    .family<ListeningStatsResponse, String>((ref, period) async {
       final repo = ref.watch(shuffleRepositoryProvider);
-      return repo.getListeningStats(period: period);
+      final stats = await repo.getListeningStats(period: period);
+      ref.keepFresh();
+      return stats;
     });
 
 // ---------------------------------------------------------------------------
@@ -82,9 +85,11 @@ final listeningStatsProvider = FutureProvider.autoDispose
 
 /// Fetches the 1-year contribution graph.
 final contributionGraphProvider =
-    FutureProvider.autoDispose<ContributionGraphResponse>((ref) {
+    FutureProvider.autoDispose<ContributionGraphResponse>((ref) async {
       final repo = ref.watch(shuffleRepositoryProvider);
-      return repo.getContributionGraph();
+      final graph = await repo.getContributionGraph();
+      ref.keepFresh();
+      return graph;
     });
 
 // ---------------------------------------------------------------------------

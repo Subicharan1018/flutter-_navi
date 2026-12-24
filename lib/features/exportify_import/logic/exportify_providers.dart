@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../services/app_notifier.dart';
 import '../../online_fetch/data/online_fetch_api.dart' show OnlineFetchException;
 import '../../online_fetch/logic/fetch_playlists.dart';
 import '../../online_fetch/logic/online_fetch_providers.dart';
@@ -112,7 +113,9 @@ class ExportifyDetail extends AsyncNotifier<ExportifySummary> {
 
   @override
   Future<ExportifySummary> build() async {
-    final timer = Timer.periodic(pollEvery, (_) => unawaited(_refresh()));
+    final timer = Timer.periodic(pollEvery, (_) {
+      if (!AppNotifier.isHidden()) unawaited(_refresh()); // nobody can see it
+    });
     ref.onDispose(timer.cancel);
     return ref.read(exportifyApiProvider).importById(id);
   }

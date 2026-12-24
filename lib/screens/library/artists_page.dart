@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/keep_fresh.dart' show keepFreshFor;
 import '../../models/artist.dart';
 import '../../models/library_sort.dart';
 import '../../providers/library_provider.dart';
@@ -19,8 +20,14 @@ import 'sort_menu.dart';
 
 /// Every artist on the server, alphabetical (the page sorts it as chosen).
 final libraryArtistsProvider = FutureProvider.autoDispose<List<Artist>>((ref) async {
-  final raw = await ref.watch(subsonicServiceProvider).getArtists();
-  return [for (final m in raw) Artist.fromJson(m)]
+  final index = await ref.watch(artistIndexProvider.future);
+  // An old index shows at once and is fetched again behind it.
+  if (DateTime.now().difference(index.at) >= keepFreshFor) {
+    Future.microtask(() {
+      if (ref.mounted) ref.invalidate(artistIndexProvider);
+    });
+  }
+  return [for (final m in index.artists) Artist.fromJson(m)]
     ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 });
 
@@ -40,7 +47,7 @@ class ArtistsPage extends ConsumerWidget {
         fields: [LibrarySortField.name, LibrarySortField.songCount],
         labels: {LibrarySortField.name: 'Name', LibrarySortField.songCount: 'Number of Albums'},
       ),
-      onRefresh: () async => ref.invalidate(libraryArtistsProvider),
+      onRefresh: () async => ref.invalidate(artistIndexProvider),
       slivers: artists.when(
         loading: () => const [SliverFillRemaining(hasScrollBody: false, child: LoadingState())],
         error: (_, _) => [
@@ -48,7 +55,7 @@ class ArtistsPage extends ConsumerWidget {
             hasScrollBody: false,
             child: MessageState.error(
               title: 'Couldn’t load artists',
-              onRetry: () => ref.invalidate(libraryArtistsProvider),
+              onRetry: () => ref.invalidate(artistIndexProvider),
             ),
           ),
         ],

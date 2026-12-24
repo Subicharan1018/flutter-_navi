@@ -18,6 +18,33 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2026-12-24 · Claude · claude/less-data-faster-25a34b (on main dc59d7e)
+- Did, `[skip release]`, **not committed**: send and download less. Shared connection pool
+  (`lib/core/net/`); Home sections load near the screen; playlists open from the device and
+  are refetched only when changed (Add to Playlist too); Smart Reshuffle sends a saved
+  playlist's id instead of every title (falls back to titles); library sync asks only
+  whether anything is new (full run when the count fell or doesn't add up, at least every
+  7 days, and on pull-to-refresh); songs are looked up in the device's library before the
+  server; kept answers for 15 min (`lib/core/keep_fresh.dart`); one artist-index fetch;
+  no People/queue/import polling while nobody can see it; debug `[net]` line shows bytes
+  and encoding; the debug shuffle log prints no headers.
+- Verified: `flutter analyze --no-pub lib test` no issues; `flutter test --no-pub
+  --exclude-tags golden` 2871 passed, 0 failed (Windows). `flutter test --no-pub
+  test/goldens`: 256 passed, 42 skipped, 46 failed; the same 46 names fail on an untouched
+  `dc59d7e`. Not verified: any phone timing, real server (including reshuffle by playlist
+  id and what `getScanStatus` count reports), web build.
+- Open: play counts, stars and ratings in the on-device library can now be up to 7 days
+  old (was 6 h): Most Played sort, smart playlist rules, shuffle weighting, play counts on
+  songs, duplicate ranking, liked auto-download.
+  Audio double downloads, read from code, not measured, not changed: (1) Android: the
+  1.5 MB head saved for each of the next two songs is downloaded again by the full
+  preload; (2) Android: a short song or a slow link can have the player and the preload
+  fetch the next song at once (the preload checks the finished file, not the player's
+  `.part`); (3) desktop: a song that was not preloaded (first of a queue, a skip) is
+  streamed and also preloaded, so twice. Fast Start (off by default) adds its 192 kbps
+  copy, up to about 3 MB a song, by design.
+- Release: `[skip release]`.
+
 ### 2026-12-23 · Claude · claude/multi-select-download (rebased on main 74e23ae)
 - Did, `[skip release]`: pick several songs and download them on Windows and Linux (the
   desktop song table, `lib/widgets/table/song_table.dart`, so Songs, playlists, albums,

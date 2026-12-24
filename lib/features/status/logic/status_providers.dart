@@ -245,6 +245,7 @@ class StatusController extends Notifier<List<HealthRow>> {
     _put(id, (r) => r.checking());
     if (repair && id == StatusIds.library && !ref.read(librarySyncProvider).syncing) {
       try {
+        requestFullLibrarySync();
         ref.invalidate(allSongsProvider);
         await ref.read(allSongsProvider.future).timeout(const Duration(seconds: 60));
       } catch (_) {}

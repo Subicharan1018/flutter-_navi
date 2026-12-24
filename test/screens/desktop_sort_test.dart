@@ -42,6 +42,8 @@ class _Settings extends StateNotifier<SettingsState> implements SettingsNotifier
 
 class _Svc extends Fake implements SubsonicService {
   @override
+  Stream<String> get playlistUpdates => const Stream.empty();
+  @override
   String getCoverArtUrl(String? id, {int? size}) => '';
   @override
   Future<List<Song>> getPlaylistSongs(String id, {bool forceRefresh = false}) async => [

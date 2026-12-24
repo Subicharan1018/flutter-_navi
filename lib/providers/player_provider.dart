@@ -19,6 +19,7 @@ import 'settings_provider.dart';
 import '../services/navi_audio_handler.dart';
 import '../services/player_volume.dart';
 import '../services/shuffle_bag.dart';
+import '../utils/shuffle_payload.dart';
 import '../features/rotation/logic/rotation_providers.dart' show backBiasProvider;
 import '../core/hive_boxes.dart';
 import '../core/app_constants.dart';
@@ -28,6 +29,8 @@ import '../main.dart';
 import '../features/ai_shuffle/logic/shuffle_providers.dart';
 import '../features/ai_shuffle/data/models/feedback_request.dart';
 import '../features/ai_shuffle/data/models/recommended_song.dart';
+import '../features/ai_shuffle/data/repositories/shuffle_exception.dart';
+import '../features/offline/logic/offline_providers.dart' show offlineAccountProvider, savedPlaylistsStoreProvider;
 import '../features/play_outbox/logic/play_event.dart';
 import 'library_provider.dart';
 import '../features/everyday/dont_count.dart';
@@ -448,7 +451,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       // then the server), say ready, and add the rest of the queue afterwards.
       final w = handoverWindow(queue: p.queue, trackId: p.trackId, queueIndex: p.queueIndex);
       if (w.first.isEmpty) return;
-      final songs = await _resolveForHandover(w.first);
+      final songs = await _resolveSongs(w.first);
       if (songs.isEmpty) return;
       // In the queue lock: a song tapped here while this loaded would otherwise
       // be overwritten in the player while staying on screen.
@@ -473,28 +476,15 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     }
   }
 
-  /// [ids] as songs, in that order: this device's library copy first (no
-  /// network), a few server lookups at a time for the rest.
-  Future<List<Song>> _resolveForHandover(List<String> ids) async {
-    final byId = {for (final s in state.queue) s.id: s};
-    final missing = [for (final id in ids) if (!byId.containsKey(id)) id];
-    if (missing.isNotEmpty) {
-      try {
-        final db = _ref.read(appDatabaseProvider);
-        final rows = await (db.select(db.songMetadata)..where((t) => t.songId.isIn(missing))).get();
-        for (final r in rows) {
-          byId[r.songId] = songFromMetadata(r);
-        }
-      } catch (_) {
-        // No library copy on this device: the server answers below.
-      }
-      final stillMissing = [for (final id in missing) if (!byId.containsKey(id)) id];
-      if (stillMissing.isNotEmpty) {
-        for (final s in await _subsonicService.getSongs(stillMissing)) {
-          byId[s.id] = s;
-        }
-      }
-    }
+  /// [ids] as songs, in that order: the ones already in this queue, then this
+  /// device's library copy (no network), the server only for the rest.
+  Future<List<Song>> _resolveSongs(List<String> ids) async {
+    final byId = await findSongs(
+      ids,
+      db: () => _ref.read(appDatabaseProvider),
+      service: () => _subsonicService,
+      known: state.queue,
+    );
     return [for (final id in ids) ?byId[id]];
   }
 
@@ -504,7 +494,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     final epoch = _queueEpoch;
     try {
       for (var i = 0; i < ids.length; i += 40) {
-        final songs = await _resolveForHandover(ids.sublist(i, i + 40 > ids.length ? ids.length : i + 40));
+        final songs = await _resolveSongs(ids.sublist(i, i + 40 > ids.length ? ids.length : i + 40));
         if (epoch != _queueEpoch || !mounted) return;
         if (songs.isNotEmpty) await addAllToQueue(songs, track: false);
       }
@@ -539,7 +529,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
           if (i >= 0 && i < state.queue.length) await jumpTo(i);
         case 'set_queue':
           if (c.queue.isEmpty) return;
-          final songs = await _subsonicService.getSongs(c.queue);
+          final songs = await _resolveSongs(c.queue);
           if (songs.isNotEmpty) await setQueue(songs, (c.index ?? 0).clamp(0, songs.length - 1));
         case 'queue_insert' || 'queue_remove' || 'queue_move' || 'queue_clear_upcoming':
           await _applyRemoteQueueEdit(c);
@@ -595,19 +585,6 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         applied = true;
     }
     if (!applied) _pushQueueNow();
-  }
-
-  /// Songs for [ids], in order: the ones already in this queue first (no
-  /// network), the rest from the server.
-  Future<List<Song>> _resolveSongs(List<String> ids) async {
-    final known = {for (final s in state.queue) s.id: s};
-    final missing = [for (final id in ids) if (!known.containsKey(id)) id];
-    if (missing.isNotEmpty) {
-      for (final s in await _subsonicService.getSongs(missing)) {
-        known[s.id] = s;
-      }
-    }
-    return [for (final id in ids) ?known[id]];
   }
 
   // ── Queue mirror: the other devices see this queue (protocol 4) ──────────
@@ -836,7 +813,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     final at = syncState.queue.indexOf(syncState.trackId!);
     if (syncState.queue.length > 1 && at >= 0 && state.queue.map((s) => s.id).join(',') != syncState.queue.join(',')) {
       try {
-        final songs = await _subsonicService.getSongs(syncState.queue);
+        final songs = await _resolveSongs(syncState.queue);
         final i = songs.indexWhere((s) => s.id == syncState.trackId);
         if (songs.length > 1 && i >= 0) {
           await setQueue(songs, i);
@@ -1004,7 +981,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     final id = state.remoteTrackId;
     if (state.queue.isNotEmpty || id == null) return;
     try {
-      final songs = await _resolveForHandover([id]);
+      final songs = await _resolveSongs([id]);
       if (songs.isEmpty) return;
       final elapsed = state.remoteIsPlaying && state.remoteUpdatedAt != null
           ? DateTime.now().difference(state.remoteUpdatedAt!).inMilliseconds
@@ -2871,6 +2848,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
               .toList(),
         );
       }
+      _ref.invalidate(favoritesProvider); // a kept list must show this at once
     } finally {
       _starTogglingIds.remove(songId);
     }
@@ -3159,15 +3137,38 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
     List<Song>? picks;
     try {
-      final recs = await _ref.read(shuffleQueueProvider.notifier).reshuffle(
-            source: 'smart',
-            playlistName: _currentPlaylistName,
-            // A library-wide reshuffle needs no list: the server's catalog
-            // is this library. A playlist/album is sent so picks stay in it.
-            candidates: fromLibrary ? const [] : [for (final s in candidates.values) s.title],
-            excludedTitlesOverride: excluded,
-          );
-      picks = _resolveRecommendations(recs, candidates);
+      Future<List<Song>> ask({String? playlistId}) async {
+        final recs = await _ref.read(shuffleQueueProvider.notifier).reshuffle(
+              source: playlistId == null ? 'smart' : 'playlist',
+              playlistId: playlistId,
+              playlistName: _currentPlaylistName,
+              // A library-wide reshuffle needs no list: the server's catalog
+              // is this library. A saved playlist is named by its id (the
+              // server reads it); anything else sends its titles.
+              candidates: fromLibrary || playlistId != null
+                  ? const []
+                  : reshuffleCandidateTitles(candidates.values, excluded: excluded),
+              excludedTitlesOverride: excluded,
+            );
+        return _resolveRecommendations(recs, candidates);
+      }
+
+      final playlistId = fromLibrary ? null : _reshufflePlaylistId(candidates.length);
+      if (playlistId == null) {
+        picks = await ask();
+      } else {
+        // The server answers from the whole library when it can't read the
+        // playlist: too few picks from the playing list means ask by title.
+        List<Song> byId = const [];
+        try {
+          byId = await ask(playlistId: playlistId);
+        } on ShuffleServerError catch (e) {
+          debugPrint('[SmartReshuffle] playlist request refused: $e');
+        } on ShuffleEmptyResponse catch (e) {
+          debugPrint('[SmartReshuffle] playlist request refused: $e');
+        }
+        picks = byId.length * 2 >= min(batch, candidates.length) ? byId : await ask();
+      }
       if (picks.isEmpty) {
         picks = null;
       } else {
@@ -3229,6 +3230,18 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       _persistState();
       return ReshuffleOutcome.smart;
     });
+  }
+
+  /// The id of the saved playlist being played, when it is certain: exactly one
+  /// playlist in the kept list has the playing name, and it is big enough to
+  /// hold every candidate. Read from the device, never fetched.
+  String? _reshufflePlaylistId(int candidateCount) {
+    final name = _currentPlaylistName;
+    if (name == null || name.isEmpty) return null;
+    final kept = _ref.read(savedPlaylistsStoreProvider).read(_ref.read(offlineAccountProvider));
+    final named = [for (final p in kept ?? const []) if (p.name == name) p];
+    if (named.length != 1 || named.single.songCount < candidateCount) return null;
+    return named.single.id;
   }
 
   /// Server picks → local songs: by Navidrome id first (exact), then by

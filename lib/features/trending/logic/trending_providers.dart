@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/keep_fresh.dart';
+
 import '../../../models/song.dart';
-import '../../../providers/library_provider.dart' show songFromMetadata;
+import '../../../providers/library_provider.dart' show findSongs;
 import '../../../providers/player_provider.dart';
 import '../../../providers/settings_provider.dart';
 import '../../ai_shuffle/data/services/shuffle_api_service.dart';
@@ -23,7 +25,9 @@ final trendingChartsProvider = FutureProvider.autoDispose<TrendingCharts>(
   (ref) async {
     final (user, pass) = ref.watch(settingsProvider.select((s) => (s.username, s.password)));
     if (user.isEmpty || pass.isEmpty) return const TrendingCharts([]);
-    return ref.read(trendingApiProvider).charts();
+    final charts = await ref.read(trendingApiProvider).charts();
+    ref.keepFresh();
+    return charts;
   },
   retry: (_, _) => null,
 );
@@ -55,24 +59,11 @@ List<Song> chartQueue(TrendingChart chart, Map<String, Song> byId) => [
 
 /// Library songs for [ids]: the local mirror first, the server for any the
 /// mirror hasn't caught up with yet (a song downloaded this morning).
-Future<Map<String, Song>> loadChartSongs(Ref ref, List<String> ids) async {
-  final db = ref.read(appDatabaseProvider);
-  final found = <String, Song>{};
-  for (var i = 0; i < ids.length; i += 500) {
-    final chunk = ids.sublist(i, i + 500 > ids.length ? ids.length : i + 500);
-    final rows = await (db.select(db.songMetadata)..where((t) => t.songId.isIn(chunk))).get();
-    for (final r in rows) {
-      found[r.songId] = songFromMetadata(r);
-    }
-  }
-  final missing = [for (final id in ids) if (!found.containsKey(id)) id];
-  if (missing.isNotEmpty) {
-    for (final s in await ref.read(subsonicServiceProvider).getSongs(missing)) {
-      found[s.id] = s;
-    }
-  }
-  return found;
-}
+Future<Map<String, Song>> loadChartSongs(Ref ref, List<String> ids) => findSongs(
+      ids,
+      db: () => ref.read(appDatabaseProvider),
+      service: () => ref.read(subsonicServiceProvider),
+    );
 
 /// What [ChartPlayer.play] did.
 enum ChartPlayResult {

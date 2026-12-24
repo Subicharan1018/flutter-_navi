@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../services/app_notifier.dart';
 import '../data/fetch_models.dart';
 import '../data/fetch_queue_models.dart';
 import '../data/online_fetch_api.dart';
@@ -17,7 +18,9 @@ class FetchQueueController extends AsyncNotifier<FetchQueue> {
 
   @override
   Future<FetchQueue> build() async {
-    final timer = Timer.periodic(pollEvery, (_) => unawaited(_refresh()));
+    final timer = Timer.periodic(pollEvery, (_) {
+      if (!AppNotifier.isHidden()) unawaited(_refresh()); // nobody can see it
+    });
     ref.onDispose(timer.cancel);
     return ref.read(onlineFetchApiProvider).queue();
   }

@@ -58,6 +58,12 @@ class Playlist {
         if (changed != null) 'changed': changed!.toIso8601String(),
       };
 
+  /// What tells a kept copy of the songs apart from a changed playlist: the
+  /// server's change time, the song count and the length. Two playlists with
+  /// the same signature have the same songs, so the song list is fetched
+  /// again only when this differs.
+  String get signature => '${changed?.toIso8601String() ?? ''}|$songCount|$duration';
+
   /// Returns the best available cover-art ID for this playlist.
   ///
   /// Prefers the playlist's own [coverArt] field (populated by the server
