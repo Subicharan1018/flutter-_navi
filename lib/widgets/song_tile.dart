@@ -19,6 +19,7 @@ import '../utils/platform_utils.dart';
 import '../features/local_library/logic/local_library_providers.dart' show localIndexRevisionProvider;
 import 'art/navi_icons.dart';
 import 'cover_art.dart';
+import 'download_badge.dart';
 import 'now_playing_bars.dart';
 import 'options_menu.dart';
 
@@ -265,7 +266,7 @@ class _SongTileState extends ConsumerState<SongTile> {
                               style: t.footnote,
                             ),
                           ),
-                        _DownloadBadge(songId: song.id),
+                        DownloadBadge(songId: song.id, padding: const EdgeInsets.only(left: Space.sm)),
                         if (widget.showDuration)
                           Padding(
                             padding: const EdgeInsets.only(left: Space.sm),
@@ -304,50 +305,5 @@ class _SongTileState extends ConsumerState<SongTile> {
         ),
       ),
     );
-  }
-}
-
-/// Small download-state glyph shown before the `…` button.
-class _DownloadBadge extends ConsumerWidget {
-  final String songId;
-  const _DownloadBadge({required this.songId});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final t = ThemeTokens.of(context);
-    final state = ref.watch(downloadStateProvider.select((m) => m[songId]));
-    final status = state?.status ?? SongDownloadStatus.notDownloaded;
-    return switch (status) {
-      SongDownloadStatus.notDownloaded => const SizedBox.shrink(),
-      SongDownloadStatus.queued || SongDownloadStatus.downloading => Padding(
-        padding: const EdgeInsets.only(left: Space.sm),
-        child: SizedBox(
-          width: 14,
-          height: 14,
-          child: CircularProgressIndicator(
-            value:
-                status == SongDownloadStatus.downloading &&
-                    (state?.progress ?? 0) > 0
-                ? state!.progress
-                : null,
-            strokeWidth: 1.6,
-            color: t.textSecondary,
-          ),
-        ),
-      ),
-      SongDownloadStatus.downloaded => Padding(
-        padding: const EdgeInsets.only(left: Space.sm),
-        child: NaviIcon(
-          NaviGlyph.downloadCircle,
-          size: 15,
-          color: t.textSecondary,
-          filled: true,
-        ),
-      ),
-      SongDownloadStatus.failed => Padding(
-        padding: const EdgeInsets.only(left: Space.sm),
-        child: NaviIcon(NaviGlyph.alert, size: 15, color: t.danger),
-      ),
-    };
   }
 }

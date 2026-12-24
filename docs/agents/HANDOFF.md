@@ -65,6 +65,25 @@ Newest entries go at the top. Keep each entry short and factual.
   streamed and also preloaded, so twice. Fast Start (off by default) adds its 192 kbps
   copy, up to about 3 MB a song, by design.
 - Release: `[skip release]`.
+### 2026-12-24 · Claude · claude/desktop-download-icon-7068d5 (not committed)
+- Did: the desktop song table shows each song's download state (downloaded, waiting,
+  downloading, failed) at the left of the Time column, with a tooltip and a screen-reader
+  label; nothing moves when it comes or goes. The phone row's mark is now
+  `lib/widgets/download_badge.dart` (`DownloadBadge`), used by both. On desktop a waiting
+  song has a still ring; on phones it spins as before.
+  `downloadPlaylist` (the playlist, album and Favorites download button) now tries failed
+  songs again. The selection bar follows the songs picked now, not an earlier pick of the
+  same size (`_HeaderDelegate.shouldRebuild`).
+- Verified on Windows: `flutter analyze --no-pub lib test` no issues; `flutter test --no-pub
+  --exclude-tags golden` 2831 passed, 0 failed (run as two halves by file); `flutter test
+  --no-pub test/goldens` 256 passed, 42 skipped, 46 failed, the same 46 as before the
+  change (stale references). No golden changed because of the mark (their songs are not
+  downloaded), so none was re-recorded. Playlist and Songs pages with mixed states were
+  rendered at 1366 and 560 px and looked at.
+- Open: not checked in the real Windows app or with a screen reader. The Up Next queue,
+  Highlights and lyric-match rows show no mark (they do not on phones either). In
+  `downloadPicked` the separate retry of failed songs is now redundant but harmless.
+- Release: not committed, not pushed.
 
 ### 2026-12-23 · Claude · claude/multi-select-download (rebased on main 74e23ae)
 - Did, `[skip release]`: pick several songs and download them on Windows and Linux (the

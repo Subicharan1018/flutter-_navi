@@ -43,6 +43,19 @@ class _Offline extends Mock implements OfflineService {
   }
 }
 
+/// Every attempt at a song in [failing] fails; [tried] lists the attempts.
+class _FailsFirst extends _Offline {
+  _FailsFirst(this.failing, {super.have});
+  final Set<String> failing;
+  final List<String> tried = [];
+
+  @override
+  Future<bool> downloadSong(Song song, SubsonicService s, {void Function(double progress)? onProgress}) async {
+    tried.add(song.id);
+    return !failing.contains(song.id);
+  }
+}
+
 class _Store implements PendingDownloadStore {
   List<Song> saved;
   _Store(this.saved);
@@ -123,7 +136,24 @@ void main() {
     expect(offline.cancelled, containsAll(['a', 'b']));
   });
 
-  test('nothing is announced while the app is on screen, and something is once it is not', () async {
+  test('the header button tries failed songs again, and leaves finished ones alone', () async {
+    final offline = _FailsFirst({'b', 'c'}, have: {'a'});
+    final c = container(offline, _Store([]));
+    final n = c.read(downloadStateProvider.notifier);
+    final songs = [for (final id in ['a', 'b', 'c']) makeSong(id: id)];
+    await n.downloadPlaylist(songs);
+    expect(n.statusOf('b'), SongDownloadStatus.failed);
+    expect(n.statusOf('c'), SongDownloadStatus.failed);
+
+    offline.failing.clear(); // the server is back
+    offline.tried.clear();
+    await n.downloadPlaylist(songs);
+    expect(offline.tried, unorderedEquals(['b', 'c']));
+    expect(n.statusOf('b'), SongDownloadStatus.downloaded);
+    expect(n.statusOf('c'), SongDownloadStatus.downloaded);
+  });
+
+  test('nothing is announced while the app is on screen,and something is once it is not', () async {
     final saved = AppNotifier.inForeground;
     addTearDown(() => AppNotifier.inForeground = saved);
     AppNotifier.inForeground = () => true;

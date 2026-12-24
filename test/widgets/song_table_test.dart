@@ -66,6 +66,11 @@ class _FakeDownloads extends DownloadStateNotifier {
         for (final e in start.entries) e.key: SongDownloadState(songId: e.key, status: e.value),
       };
 
+  void put(String id, SongDownloadStatus status, [double progress = 0]) =>
+      state = {...state, id: SongDownloadState(songId: id, status: status, progress: progress)};
+
+  void drop(String id) => state = {...state}..remove(id);
+
   @override
   Future<void> downloadPlaylist(List<Song> songs) async {
     final todo = [for (final s in songs) if (statusOf(s.id) == SongDownloadStatus.notDownloaded) s];
@@ -495,7 +500,100 @@ void main() {
     });
   });
 
+  group('download state on a row', () {
+    Finder inRow(String title, Finder what) =>
+        find.descendant(of: find.ancestor(of: find.text(title), matching: find.byType(Listener)).first, matching: what);
+    _FakeDownloads downloads(WidgetTester tester) =>
+        ProviderScope.containerOf(tester.element(find.byType(SongTableSliver))).read(downloadStateProvider.notifier) as _FakeDownloads;
+
+    testWidgets('each state has its mark; a song not on the device has none', (tester) async {
+      h.onDevice = {
+        's2': SongDownloadStatus.downloaded,
+        's3': SongDownloadStatus.queued,
+        's4': SongDownloadStatus.downloading,
+        's5': SongDownloadStatus.failed,
+      };
+      await _size(tester, 1366, 768);
+      await tester.pumpWidget(_app(h, songs));
+      expect(find.byTooltip('Downloaded'), findsOneWidget);
+      expect(inRow('Song B', find.byTooltip('Downloaded')), findsOneWidget);
+      expect(inRow('Song C', find.byTooltip('Waiting to download')), findsOneWidget);
+      expect(inRow('Song D', find.byTooltip('Downloading')), findsOneWidget);
+      expect(inRow('Song E', find.byTooltip('Download failed')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Song B.*Downloaded', dotAll: true)), findsOneWidget, reason: 'a screen reader hears it with the row');
+    });
+
+    testWidgets('it comes when a download finishes and goes when it is removed, moving nothing', (tester) async {
+      await _size(tester, 1366, 768);
+      await tester.pumpWidget(_app(h, songs));
+      final time = tester.getRect(find.text('3:40')); // Song B
+      final title = tester.getRect(_row('Song B'));
+      expect(find.byTooltip('Downloaded'), findsNothing);
+
+      downloads(tester).put('s2', SongDownloadStatus.downloading, 0.4);
+      await tester.pump();
+      expect(inRow('Song B', find.byTooltip('Downloading')), findsOneWidget);
+      downloads(tester).put('s2', SongDownloadStatus.downloaded);
+      await tester.pump();
+      expect(inRow('Song B', find.byTooltip('Downloaded')), findsOneWidget);
+      expect(tester.getRect(_row('Song B')), title);
+      expect(tester.getRect(find.text('3:40')).right, time.right);
+
+      downloads(tester).drop('s2');
+      await tester.pump();
+      expect(find.byTooltip('Downloaded'), findsNothing);
+    });
+
+    testWidgets('a progress tick rebuilds only that song\'s mark', (tester) async {
+      h.onDevice = {'s1': SongDownloadStatus.downloaded, 's2': SongDownloadStatus.downloading};
+      await _size(tester, 1366, 768);
+      await tester.pumpWidget(_app(h, songs));
+      final rebuilt = <String>[];
+      debugOnRebuildDirtyWidget = (e, _) => rebuilt.add('${e.widget.runtimeType}');
+      addTearDown(() => debugOnRebuildDirtyWidget = null);
+      downloads(tester).put('s2', SongDownloadStatus.downloading, 0.5);
+      await tester.pump();
+      debugOnRebuildDirtyWidget = null;
+      expect(rebuilt.where((w) => w == 'DownloadBadge'), hasLength(1));
+      expect(rebuilt.where((w) => w == '_Row' || w == 'SongTableSliver'), isEmpty);
+    });
+
+    testWidgets('it fits a narrow window, long times and large text', (tester) async {
+      h.onDevice = {for (final s in songs) s.id: SongDownloadStatus.downloaded};
+      final long = [_s(1, dur: 6000), ...songs.skip(1)];
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      for (final w in [1366.0, 600.0, 420.0]) {
+        await _size(tester, w, 700);
+        await tester.pumpWidget(_app(h, long));
+        expect(tester.takeException(), isNull, reason: 'width $w');
+        expect(find.byTooltip('Downloaded'), findsNWidgets(6), reason: 'width $w');
+        final time = tester.getRect(find.text('100:10'));
+        expect(time.height, tester.getRect(find.text('3:40')).height, reason: 'one line at $w');
+        expect(tester.getRect(inRow('Song A', find.byTooltip('Downloaded'))).right, lessThanOrEqualTo(time.left), reason: 'width $w');
+      }
+    });
+  });
+
   group('pick several and download', () {
+    testWidgets('the bar acts on the songs picked now, not an earlier pick of the same size', (tester) async {
+      await _size(tester, 1366, 768);
+      await tester.pumpWidget(_app(h, songs));
+      await _click(tester, _row('Song C'));
+      await _click(tester, _row('Song D'), shift: true); // C, D
+      await _click(tester, _row('Song B'), shift: true); // B, C: still two
+      expect(find.text('2 selected'), findsOneWidget);
+      await tester.tap(find.text('Download 2'));
+      await tester.pump();
+      expect(h.downloads, ['s2', 's3']);
+      await tester.tap(find.text('Play'));
+      await tester.pump();
+      expect(h.playedQueue, ['s2', 's3']);
+      await tester.tap(find.text('Remove'));
+      await tester.pump();
+      expect(h.removed, ['s2', 's3']);
+    });
+
     Finder check(String title) => find.bySemanticsLabel('Select $title');
 
     testWidgets('a row\'s checkbox adds it to the selection without clearing the rest', (tester) async {
