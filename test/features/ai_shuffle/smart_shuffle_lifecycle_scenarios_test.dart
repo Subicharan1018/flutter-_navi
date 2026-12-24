@@ -17,6 +17,8 @@ import 'package:navivibe/features/ai_shuffle/data/models/recommended_song.dart';
 import 'package:navivibe/features/ai_shuffle/data/repositories/shuffle_exception.dart';
 import 'package:navivibe/features/ai_shuffle/data/repositories/shuffle_repository.dart';
 import 'package:navivibe/features/ai_shuffle/logic/shuffle_providers.dart';
+import 'package:navivibe/features/offline/logic/offline_providers.dart';
+import 'package:navivibe/models/playlist.dart';
 import 'package:navivibe/models/song.dart';
 import 'package:navivibe/providers/player_provider.dart' hide PlayerState;
 import 'package:navivibe/providers/settings_provider.dart';
@@ -325,6 +327,18 @@ class MockListeningEventCollector extends Fake implements ListeningEventCollecto
 }
 
 /// A configurable mock repository for Smart Shuffle
+/// The kept playlist list, without a Hive box behind it.
+class _Saved implements SavedPlaylistsStore {
+  const _Saved(this.list);
+  final List<Playlist> list;
+
+  @override
+  List<Playlist>? read(String account) => list;
+
+  @override
+  void write(String account, List<Playlist> playlists) {}
+}
+
 class MockShuffleRepository extends Fake implements ShuffleRepository {
   /// History of calls to getNext
   final List<Map<String, dynamic>> getNextCalls = [];
@@ -340,6 +354,9 @@ class MockShuffleRepository extends Fake implements ShuffleRepository {
 
   /// Custom order callback for candidates
   List<String> Function(List<String> candidates)? customOrderStrategy;
+
+  /// What a request naming a playlist id is answered with.
+  List<String>? playlistAnswer;
 
   @override
   Future<NextResponse> getNext({
@@ -367,6 +384,7 @@ class MockShuffleRepository extends Fake implements ShuffleRepository {
       'playedTitles': List<String>.from(playedTitles),
       'excludedTitles': List<String>.from(excludedTitles),
       'reshuffle': reshuffle,
+      'playlistId': playlistId,
     });
 
     if (artificialDelay != null) {
@@ -378,7 +396,9 @@ class MockShuffleRepository extends Fake implements ShuffleRepository {
     }
 
     final List<String> orderedTitles;
-    if (customOrderStrategy != null) {
+    if (playlistId != null && playlistAnswer != null) {
+      orderedTitles = playlistAnswer!;
+    } else if (customOrderStrategy != null) {
       orderedTitles = customOrderStrategy!(candidates);
     } else if (candidates.isNotEmpty) {
       orderedTitles = candidates.reversed.toList();
@@ -460,7 +480,7 @@ void main() {
   late MockShuffleRepository mockRepo;
   late ProviderContainer container;
 
-  void setupContainer({List<Song>? librarySongs}) {
+  void setupContainer({List<Song>? librarySongs, List<Playlist>? saved}) {
     cache = MockPlaylistCacheService();
     subsonicService = MockSubsonicService(cache);
     player = ControlledAudioPlayer();
@@ -478,6 +498,7 @@ void main() {
         listenerCollectorProvider.overrideWithValue(collector),
         shuffleRepositoryProvider.overrideWithValue(mockRepo),
         scrobbleServiceProvider.overrideWithValue(MockScrobbleService()),
+        if (saved != null) savedPlaylistsStoreProvider.overrideWithValue(_Saved(saved)),
       ],
     );
   }
@@ -826,6 +847,58 @@ void main() {
       expect(queueAfterRemove.any((s) => s.id == songAt3.id), isFalse);
       expect(queueAfterRemove.length, equals(queueBefore.length - 1));
     });
+  });
+
+  group('Smart Reshuffle names a saved playlist instead of sending its titles', () {
+    Playlist saved(String id, String name, int count) =>
+        Playlist(id: id, name: name, comment: '', songCount: count, duration: count * 180);
+
+    Future<List<Map<String, dynamic>>> reshuffle(List<Playlist> kept, {List<String>? answer}) async {
+      final playlist = generatePlaylist(40);
+      setupContainer(librarySongs: playlist, saved: kept);
+      final notifier = container.read(playerProvider.notifier);
+      await notifier.playPlaylist(playlist, shuffle: true, playlistName: 'Road trip');
+      mockRepo.getNextCalls.clear();
+      mockRepo.playlistAnswer = answer;
+      expect(await notifier.smartReshuffle(), ReshuffleOutcome.smart);
+      return mockRepo.getNextCalls;
+    }
+
+    int titleBytes(List<Map<String, dynamic>> calls) =>
+        calls.expand((c) => c['candidates'] as List<String>).fold(0, (n, t) => n + t.length);
+
+    test('one request, the playlist id and no titles', () async {
+      final calls = await reshuffle(
+        [saved('p1', 'Road trip', 40)],
+        answer: [for (var i = 39; i >= 0; i--) 'Song ${i.toString().padLeft(2, '0')}'].take(16).toList(),
+      );
+      expect(calls.length, 1);
+      expect(calls.single['source'], 'playlist');
+      expect(calls.single['playlistId'], 'p1');
+      expect(titleBytes(calls), 0);
+      expect(calls.single['reshuffle'], isTrue);
+    });
+
+    test('a server that could not read the playlist is asked once more with titles', () async {
+      final calls = await reshuffle([saved('p1', 'Road trip', 40)], answer: ['Elsewhere 1', 'Elsewhere 2']);
+      expect(calls.length, 2);
+      expect(calls.last['source'], 'smart');
+      expect(calls.last['playlistId'], isNull);
+      expect(calls.last['candidates'], isNotEmpty);
+    });
+
+    for (final (why, kept) in [
+      ('two playlists share the name', [saved('p1', 'Road trip', 40), saved('p2', 'Road trip', 40)]),
+      ('the playlist is smaller than what is playing', [saved('p1', 'Road trip', 5)]),
+      ('no playlist has the name (an album, a built queue)', [saved('p1', 'Other', 40)]),
+    ]) {
+      test('titles are sent when $why', () async {
+        final calls = await reshuffle(kept);
+        expect(calls.length, 1);
+        expect(calls.single['playlistId'], isNull);
+        expect(calls.single['candidates'], isNotEmpty);
+      });
+    }
   });
 
   group('Shuffle buttons — random vs smart, no races', () {

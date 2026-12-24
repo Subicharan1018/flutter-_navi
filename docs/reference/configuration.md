@@ -33,7 +33,7 @@ Every user-facing toggle, picker, slider, and default is documented in one home:
 
 Non-Settings internal keys live in Hive boxes (`lib/core/hive_boxes.dart`):
 - `auth_v2` (or Linux keyringless `auth_v2_nokeyring`): server URL, username, password (or Web JWT sentinel), update token, active multi-account `profiles_v1`, importer account metadata (`history_listenbrainz_account`, `lastfm_account`, `lastfm_api_key`).
-- `session_v2`: `currentTrackId`, `lastPositionMs`, `queueSnapshot_v1`, `playback_mismatch_log`.
+- `session_v2`: `currentTrackId`, `lastPositionMs`, `lastPlayedAtMs`, `queueSnapshot_v1`, `playback_mismatch_log`.
 - `prefs_v2`: layout state (`desktop_rail_width` `264.0`, `desktop_rail_collapsed` `false`, `desktop_panel_width` `340.0`, `desktop_library_grid` `true`, `desktop_table_hidden_columns` `{}`, `mini_player_hint_seen` `false`, `mini_player_v1`), user library state (`library_pins`, `playlist_folders`, `playlistVersions_v1`, `songTrims_v1`, `peakMarks_v1`, `seekLog_v1`, `shuffleBags`, `albumsForYouHidden_v1`, `library_hidden_duplicate_songs`), transfer/sync queues (`auto_download_ledger_v1`, `pending_downloads_v1`, `announced_imports_v1`), migrations/UI state (`nd_id_map_epoch`, `update_notified_build`, `update_dismissed_build`, `wrapped_v3_*`, `hint_jam_queue_reorder`, `reaction_seen_v1`, `recap_dismissed_week_v1`, `lyrics_show_translation`, `lyrics_show_pronunciation`), and social cache (`shared_inbox_seen_*`, `shared_inbox_dismissed_*`).
 - `audio_v2`: transcode configuration (`transcoding_*`).
 - `shuffle_cache_v2`: ETag/body JSON cache for offline/fast startup (such as `/credits/films`).
@@ -75,6 +75,7 @@ Values live in `/opt/shuffle-server/.env` and `/opt/tg-fetcher/.env` on the serv
 | `V3_SAMPLE_POOL` | `"40"` | `tool/server/reshuffle-v1/patch_reshuffle.py` | Candidate pool multiplier/size |
 | `V3_RESHUFFLE_RANK_SPREAD` | `"0.33"` | `tool/server/reshuffle-v1/patch_reshuffle.py` | Fraction spread for reshuffles |
 | `V3_RESHUFFLE_OPENER` | `"1"` | `tool/server/reshuffle-v2/patch_reshuffle_v2.py` | `0` ranks a reshuffle with the mid-session model again |
+| `NAVIVIBE_SESSION_STATE_DIR` | `<package parent>/session_state` | `tool/server/session-resume-v1/patch_session.py` | Where the session service keeps each user's last session |
 | `NAVIVIBE_REBUILD_TIMEOUT_S` | `"1800"` | `tool/server/play-events-v2/patch.py` | Post-event user model rebuild timeout |
 | `NAVIVIBE_WEATHER_CACHE` | `/opt/shuffle-server/weather_cache.json` | `tool/server/play-events-v2/files/navivibe/play_events.py` | Weather context JSON cache |
 | `NAVIVIBE_PREVIEW_FEED_DB` | `/opt/shuffle-server/preview_feed.db` | `tool/server/preview-feed-v1/files/navivibe/preview_feed.py` | Preview feed SQLite state |

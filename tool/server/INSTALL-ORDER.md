@@ -44,3 +44,8 @@ Needs reshuffle-v1. Shuffle server only, one restart:
 Independent of the others; patches only `navivibe/discover.py`. Shuffle server only, one restart:
 `scp -r tool/server/events-cache-v1 <user>@<server>:~/ && cd ~/events-cache-v1 && bash install.sh --check && bash install.sh && sudo systemctl restart navivibe`
 (`--check` also re-runs every existing server test that reads the events cache.) The first app open right after a restart still loads the events once.
+
+## session-resume-v1 (Now Playing survives every device closing, and a restart)
+Needs session-queue-v1 and cross-device-v1 (both already installed). Independent of the others. Session service only, one restart:
+`scp -r tool/server/session-resume-v1 <user>@<server>:~/ && cd ~/session-resume-v1 && bash install.sh --check && bash install.sh && sudo systemctl restart navivibe-session`
+Install it before or after the app update: old apps work with the new server and the new app works with the old one.

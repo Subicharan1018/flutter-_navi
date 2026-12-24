@@ -74,6 +74,7 @@ Every package (except `power-guard-v1`, which installs a host root service) foll
 | `library-enrich-v1` | Standalone (`/opt/navivibe-libenrich`) | MusicBrainz + Last.fm genre/release-date enrichment into `spotify_details.db` |
 | `cross-device-v1` | `navivibe-session` | Protocol 3 `playOn` idle device handover routing |
 | `session-queue-v1` | `navivibe-session` | Protocol 4 acked remote queue edits (`proto=4`) and `queue_locked` |
+| `session-resume-v1` | `navivibe-session` | Keeps the last session on disk, right second after a crash, protocol 5 (`proto=5`, queue only when it changes); **not installed yet** |
 | `flow-v1` | `navivibe` | 5-day track cooldown & sound-aware mood filtering in Flow |
 | `flow-v2` | `navivibe` | Artist spacing & audio smoothness sequencing (`FLOW_V2=off|shadow|on`) |
 | `hybrid-shadow-v1` | `navivibe` | Nightly LightGBM ranker (`HYBRID_ORDER=off|shadow|on`, `03:54 IST`) + shadow metrics |

@@ -394,7 +394,7 @@ This inventory lists every feature found by walking the current codebase (`2.0.0
 - **Social & Pairing:** `GET|PUT /social/settings`, `GET /social/people`, `GET /social/users`, `GET /social/activity`, `POST /social/react`, `GET /social/recap`, `/social/jam*` (incl. `invites`, `skip-request`, `undo`), `/social/collab*`, `/social/blend*`, `POST|GET /pair*`
 
 ### C. Session Sync Service (`Endpoints.session`, `--dart-define=NAVIVIBE_SESSION_URL`)
-- `GET /health`, `GET /playback/state` (Bearer), `WS /ws/session?token=...&device_id=...&device_name=...&device_type=...&proto=4`
+- `GET /health`, `GET /playback/state` (Bearer), `WS /ws/session?token=...&device_id=...&device_name=...&device_type=...&proto=5` (native: token in the `Authorization` header)
 
 ### D. External Endpoints
 - **LRCLIB** (`Endpoints.lrclibGet`, `--dart-define=NAVIVIBE_LRCLIB_URL`): `GET /api/get`

@@ -126,6 +126,10 @@ class HiveBoxes {
   static const kCurrentTrackId = 'currentTrackId';
   static const kLastPositionMs = 'lastPositionMs';
 
+  /// When that song last played here (server clock, ms); 0: not known. Decides
+  /// whether this device or another one has the newer session.
+  static const kLastPlayedAtMs = 'lastPlayedAtMs';
+
   /// The queue as one json string (see player/queue_snapshot.dart).
   static const kQueueSnapshot = 'queueSnapshot_v1';
 

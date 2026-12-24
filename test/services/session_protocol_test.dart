@@ -123,7 +123,7 @@ void main() {
   test('connecting says who this device is and asks for the new protocol, with a safe query', () async {
     final (service, _, uris) = await _connected(name: 'Pixel 8', type: SyncDeviceType.phone);
     final q = uris.single.queryParameters;
-    expect(q['proto'], '4'); // 4: takes queue edits from the other devices
+    expect(q['proto'], '5'); // 4: takes queue edits from the other devices; 5: the queue only when it changed
     expect(q['device_name'], 'Pixel 8');
     expect(q['device_type'], 'phone');
     expect(q['token'], 'tok en/+=');               // survives encoding

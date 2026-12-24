@@ -19,11 +19,20 @@ class PlaybackTransport {
   final VoidCallback next;
   final VoidCallback previous;
   final bool Function() isPlaying;
+
+  /// The window went into the tray.
+  final VoidCallback? onHidden;
+
+  /// The app is about to end: saves, and tells the other devices where the song
+  /// stopped. [DesktopTray] waits for it about a second, no longer.
+  final Future<void> Function()? onQuit;
   const PlaybackTransport({
     required this.playPause,
     required this.next,
     required this.previous,
     required this.isPlaying,
+    this.onHidden,
+    this.onQuit,
   });
 }
 
@@ -104,7 +113,17 @@ class DesktopTray with TrayListener, WindowListener {
     }
   }
 
+  bool _quitting = false;
+
   Future<void> _quit() async {
+    if (_quitting) return;
+    _quitting = true;
+    try {
+      await windowManager.hide(); // gone at once, whatever the network does
+      await _transport?.onQuit?.call().timeout(const Duration(milliseconds: 1200));
+    } catch (e) {
+      debugPrint('[Tray] quitting anyway: $e');
+    }
     await windowManager.setPreventClose(false);
     await windowManager.close();
   }
@@ -144,6 +163,7 @@ class DesktopTray with TrayListener, WindowListener {
     // Quit in the tray menu is the way out. Off: closing ends the app.
     if (keepInTray) {
       await windowManager.hide();
+      _transport?.onHidden?.call();
     } else {
       await _quit();
     }

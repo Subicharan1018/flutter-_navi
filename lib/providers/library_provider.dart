@@ -10,6 +10,7 @@ import '../models/library_sort.dart';
 import '../models/playlist.dart';
 import '../models/playlist_access.dart';
 import '../models/song.dart';
+import '../services/subsonic_service.dart';
 import '../utils/library_sorting.dart';
 import 'settings_provider.dart';
 import '../features/library_extras/logic/library_extras_providers.dart' show hiddenSongsProvider;
@@ -129,6 +130,40 @@ Future<Song?> resolveLibrarySong(AppDatabase db, String title, String artist) as
         ..limit(1))
       .getSingleOrNull();
   return match == null ? null : songFromMetadata(match);
+}
+
+/// Songs for [ids], by id: the [known] ones first, then this device's library
+/// copy (no network), and only the rest from the server, which takes one
+/// request per song (a few at a time, at most [serverLimit] of them).
+Future<Map<String, Song>> findSongs(
+  Iterable<String> ids, {
+  required AppDatabase Function() db,
+  required SubsonicService Function() service,
+  Iterable<Song> known = const [],
+  int? serverLimit,
+}) async {
+  final found = {for (final s in known) s.id: s};
+  final missing = {for (final id in ids) if (!found.containsKey(id)) id}.toList();
+  if (missing.isEmpty) return found;
+  try {
+    final library = db();
+    for (var i = 0; i < missing.length; i += 500) {
+      final chunk = missing.sublist(i, math.min(i + 500, missing.length));
+      final rows = await (library.select(library.songMetadata)..where((t) => t.songId.isIn(chunk))).get();
+      for (final r in rows) {
+        found[r.songId] = songFromMetadata(r);
+      }
+    }
+  } catch (e) {
+    debugPrint('[Library] local song lookup skipped: $e');
+  }
+  final rest = [for (final id in missing) if (!found.containsKey(id)) id];
+  if (rest.isNotEmpty) {
+    for (final s in await service().getSongs(serverLimit == null ? rest : rest.take(serverLimit).toList())) {
+      found[s.id] = s;
+    }
+  }
+  return found;
 }
 
 /// The one mapping from a cached `song_metadata` row to a [Song].
