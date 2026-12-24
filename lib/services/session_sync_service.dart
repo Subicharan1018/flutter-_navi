@@ -16,6 +16,7 @@ import 'dart:math';
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import '../core/net/shared_http.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../core/hive_boxes.dart';
@@ -604,7 +605,7 @@ class SessionSyncService {
         _deviceType = deviceType,
         _jwt = jwt,
         _jwtSupplier = jwtSupplier,
-        _httpClient = httpClient ?? http.Client(),
+        _httpClient = httpClient ?? sharedHttpClient(),
         _channelFactory = channelFactory ?? WebSocketChannel.connect,
         _wsBaseUrl = wsBaseUrl ?? defaultWsBaseUrl,
         _httpBaseUrl = httpBaseUrl ?? defaultHttpBaseUrl,

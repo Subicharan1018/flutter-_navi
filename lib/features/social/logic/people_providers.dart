@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/hive_boxes.dart';
+import '../../../services/app_notifier.dart';
 import '../data/social_api.dart';
 import '../data/social_models.dart';
 import 'reaction_rules.dart';
@@ -257,7 +258,17 @@ class PeopleNotifier extends Notifier<PeopleState> {
     _timer?.cancel();
     _timer = null;
     if (!on) return;
-    _timer = Timer.periodic(_viewers > 0 ? viewInterval : interval, (_) => refresh());
+    _timer = Timer.periodic(_viewers > 0 ? viewInterval : interval, _onTurn);
+  }
+
+  /// With the app hidden only friend alerts need the list, and only at their
+  /// own pace, however fast the People view was asking.
+  void _onTurn(Timer timer) {
+    if (AppNotifier.isHidden()) {
+      if (!ref.read(friendAlertSettingsProvider).enabled) return;
+      if (_viewers > 0 && timer.tick % (interval.inSeconds ~/ viewInterval.inSeconds) != 0) return;
+    }
+    refresh();
   }
 
   /// Notifies once per new reaction, then moves the mark past everything seen.

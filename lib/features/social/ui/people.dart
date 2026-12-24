@@ -105,14 +105,26 @@ class PeopleSection extends ConsumerStatefulWidget {
   ConsumerState<PeopleSection> createState() => _PeopleSectionState();
 }
 
-class _PeopleSectionState extends ConsumerState<PeopleSection> {
+/// Refreshes the People list quickly only while the view can be seen: a tab
+/// left behind stays built, with its tickers off, and must not keep asking.
+mixin _WatchesPeople<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   VoidCallback? _stop;
+  bool _shown = false;
 
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final shown = TickerMode.valuesOf(context).enabled;
+    if (shown == _shown) return;
+    _shown = shown;
     Future.microtask(() {
-      if (mounted) _stop = ref.read(peopleProvider.notifier).watching();
+      if (!mounted) return;
+      if (_shown) {
+        _stop ??= ref.read(peopleProvider.notifier).watching();
+      } else {
+        _stop?.call();
+        _stop = null;
+      }
     });
   }
 
@@ -121,6 +133,9 @@ class _PeopleSectionState extends ConsumerState<PeopleSection> {
     _stop?.call();
     super.dispose();
   }
+}
+
+class _PeopleSectionState extends ConsumerState<PeopleSection> with _WatchesPeople<PeopleSection> {
 
   @override
   Widget build(BuildContext context) {
@@ -232,22 +247,7 @@ class ListeningNowStrip extends ConsumerStatefulWidget {
   ConsumerState<ListeningNowStrip> createState() => _ListeningNowStripState();
 }
 
-class _ListeningNowStripState extends ConsumerState<ListeningNowStrip> {
-  VoidCallback? _stop;
-
-  @override
-  void initState() {
-    super.initState();
-    Future.microtask(() {
-      if (mounted) _stop = ref.read(peopleProvider.notifier).watching();
-    });
-  }
-
-  @override
-  void dispose() {
-    _stop?.call();
-    super.dispose();
-  }
+class _ListeningNowStripState extends ConsumerState<ListeningNowStrip> with _WatchesPeople<ListeningNowStrip> {
 
   @override
   Widget build(BuildContext context) {

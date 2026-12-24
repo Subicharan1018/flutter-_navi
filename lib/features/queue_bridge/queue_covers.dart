@@ -8,6 +8,7 @@ import 'dart:ui' as ui;
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import '../../core/net/shared_http.dart';
 
 import '../../models/song.dart';
 import 'queue_files.dart';
@@ -21,7 +22,7 @@ typedef CoverUrlFor = String Function(String coverArtId);
 
 class QueueCovers {
   QueueCovers(this.dir, this.urlFor, {required this.onReady, http.Client? client, Future<Uint8List> Function(Uint8List)? shrink})
-      : _client = client ?? http.Client(),
+      : _client = client ?? sharedHttpClient(),
         _shrink = shrink ?? shrinkCover;
 
   /// The `covers` folder.

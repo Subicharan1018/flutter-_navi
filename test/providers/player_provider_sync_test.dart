@@ -7,6 +7,7 @@ import 'package:audio_service/audio_service.dart' as audio_service;
 import 'package:rxdart/rxdart.dart';
 
 import 'package:drift/native.dart';
+import 'package:navivibe/providers/library_provider.dart' show findSongs;
 import 'package:navivibe/database/app_database.dart';
 import 'package:navivibe/models/song.dart';
 import 'package:navivibe/providers/play_route.dart';
@@ -1427,6 +1428,34 @@ void main() {
       await send(const RemoteCommand(action: 'queue_insert', trackIds: ['e'], index: 0));
       expectInSync(n, ['e', 'a', 'b', 'x', 'y', 'c', 'd', 'e'], 2);
       verify(() => mockSubsonicService.getSongs(any())).called(1);
+    });
+
+    test('a set_queue of 200 songs asks the server only for what the library lacks', () async {
+      final asked = <String>[];
+      when(() => mockSubsonicService.getSongs(any())).thenAnswer((i) async {
+        final want = i.positionalArguments.first as List<String>;
+        asked.addAll(want);
+        return [for (final id in want) _createSong(id, 'Server $id')];
+      });
+      final n = await host();
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      final queue = [for (var i = 0; i < 200; i++) 'q$i'];
+      for (final id in queue.take(199)) {
+        await db.customStatement(
+            'INSERT INTO song_metadata (song_id, track_name, artist_name, album_name, duration_sec, updated_at) '
+            "VALUES (?, ?, 'a', 'b', 100, 0)",
+            [id, 'Local $id']);
+      }
+      final found = await findSongs(queue, db: () => db, service: () => mockSubsonicService);
+      expect(asked, ['q199']); // before: 200 requests
+      expect(found.length, 200);
+      // The command itself: with no library copy every song is asked for, once.
+      asked.clear();
+      await send(RemoteCommand(action: 'set_queue', queue: queue, index: 3));
+      expect(asked, queue);
+      expect(n.state.queue.length, 200);
+      expect(n.state.currentSong?.id, 'q3');
     });
 
     test('remove: by index, checked against the song id', () async {

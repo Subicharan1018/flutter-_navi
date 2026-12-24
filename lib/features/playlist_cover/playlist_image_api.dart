@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import '../../core/net/shared_http.dart';
 
 class PlaylistImageException implements Exception {
   final String message;
@@ -16,7 +17,7 @@ class PlaylistImageApi {
   final Future<String> Function() jwt;
   final http.Client _client;
 
-  PlaylistImageApi({required this.base, required this.jwt, http.Client? client}) : _client = client ?? http.Client();
+  PlaylistImageApi({required this.base, required this.jwt, http.Client? client}) : _client = client ?? sharedHttpClient();
 
   /// Whether the playlist has a picture of its own on the server: one someone
   /// uploaded (`uploadedImage`, Navidrome 0.61+) or one set in its playlist

@@ -79,7 +79,15 @@ class _SongsPageState extends ConsumerState<SongsPage> {
           LibrarySortField.duration,
         ],
       ),
-      onRefresh: () async => ref.read(paginatedSongsProvider(_param).notifier).loadNextPage(isRefresh: true),
+      onRefresh: () async {
+        // A pull asks for everything again; the list reloads as songs land.
+        if (!widget.downloadedOnly) {
+          requestFullLibrarySync();
+          ref.invalidate(allSongsProvider);
+          ref.read(allSongsProvider.future).ignore();
+        }
+        ref.read(paginatedSongsProvider(_param).notifier).loadNextPage(isRefresh: true);
+      },
       slivers: [
         if (songs.isEmpty)
           SliverFillRemaining(
@@ -96,7 +104,10 @@ class _SongsPageState extends ConsumerState<SongsPage> {
                 : sync.error != null && !widget.downloadedOnly
                     ? MessageState.error(
                         title: 'Couldn’t load your library',
-                        onRetry: () => ref.invalidate(allSongsProvider),
+                        onRetry: () {
+                          requestFullLibrarySync();
+                          ref.invalidate(allSongsProvider);
+                        },
                       )
                     : MessageState(
                         illustration: widget.downloadedOnly ? null : 'books',

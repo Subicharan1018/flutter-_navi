@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/keep_fresh.dart';
 
 import '../../../models/song.dart';
 import '../../../providers/settings_provider.dart';
@@ -74,7 +75,9 @@ class RotationNotifier extends AsyncNotifier<Rotation> {
 final backInRotationProvider = FutureProvider.autoDispose<List<ListenPick>>(
   (ref) async {
     if (!watchSignedIn(ref)) return const [];
-    return ref.read(rotationApiProvider).back();
+    final back = await ref.read(rotationApiProvider).back();
+    ref.keepFresh();
+    return back;
   },
   retry: (_, _) => null,
 );

@@ -15,7 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/song.dart';
 import '../services/session_sync_service.dart';
-import 'library_provider.dart' show songFromMetadata;
+import 'library_provider.dart' show findSongs;
 import 'player_provider.dart';
 import 'session_sync_provider.dart';
 import 'settings_provider.dart';
@@ -111,29 +111,15 @@ typedef RemoteSongResolver = Future<List<Song>> Function(List<String> ids);
 
 final remoteSongResolverProvider = Provider<RemoteSongResolver>((ref) {
   return (ids) async {
-    final found = <Song>[];
-    final missing = ids.toSet();
-    try {
-      final db = ref.read(appDatabaseProvider);
-      final list = missing.toList();
-      for (var i = 0; i < list.length; i += 500) {
-        final chunk = list.sublist(i, i + 500 > list.length ? list.length : i + 500);
-        final rows = await (db.select(db.songMetadata)..where((t) => t.songId.isIn(chunk))).get();
-        for (final r in rows) {
-          found.add(songFromMetadata(r));
-          missing.remove(r.songId);
-        }
-      }
-    } catch (e) {
-      debugPrint('[RemoteQueue] library lookup skipped: $e');
-    }
-    if (missing.isNotEmpty) {
-      // Not in the mirror (a new song, or no library sync on this device): ask
-      // the server, a bounded number at a time.
-      final rest = missing.take(120).toList();
-      found.addAll(await ref.read(subsonicServiceProvider).getSongs(rest));
-    }
-    return found;
+    // The server is asked only for what the library copy lacks (a new song,
+    // or no library sync on this device), and for 120 songs at most.
+    final found = await findSongs(
+      ids,
+      db: () => ref.read(appDatabaseProvider),
+      service: () => ref.read(subsonicServiceProvider),
+      serverLimit: 120,
+    );
+    return found.values.toList();
   };
 });
 

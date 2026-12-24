@@ -18,6 +18,7 @@ import '../database/app_database.dart';
 import '../widgets/mascot/microduck_mesh.dart' show MicroduckSkin;
 import '../widgets/mascot/microduck_pose.dart' show cleanMicroduckName, cleanMicroduckSkin, defaultMicroduckName;
 import 'library_provider.dart' show resetLibrarySyncClock;
+import '../core/keep_fresh.dart';
 
 // ---------------------------------------------------------------------------
 // Shuffle Algorithm enum
@@ -321,6 +322,7 @@ class SettingsNotifier extends StateNotifier<SettingsState> {
     // to someone else: make the next library load a full sync.
     if (url != state.serverUrl || user != state.username) {
       await resetLibrarySyncClock();
+      clearKeptAnswers();
     }
 
     await auth.put(HiveBoxes.kServerUrl, url);
@@ -336,6 +338,7 @@ class SettingsNotifier extends StateNotifier<SettingsState> {
   /// browser storage; there is no stored password to delete.
   void signOutWeb() {
     WebSession.signOut();
+    clearKeptAnswers();
     state = state.copyWith(password: '');
   }
 

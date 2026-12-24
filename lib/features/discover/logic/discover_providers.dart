@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/keep_fresh.dart';
+
 import '../../../providers/player_provider.dart';
 import '../../../providers/settings_provider.dart';
 import '../../ai_shuffle/data/models/recommended_song.dart';
@@ -96,6 +98,8 @@ final discoverProvider = FutureProvider.autoDispose<List<DiscoverItem>>(
       for (final s in discovery ?? const <RecommendedSong>[])
         if (s.navidromeId?.isNotEmpty ?? false) (id: s.navidromeId!, title: s.title, artist: s.artist ?? ''),
     ];
+    // Half an answer (one source failed) is not kept: the next visit tries again.
+    if (firstError == null) ref.keepFresh();
     return mergeDiscover(arrivals ?? const [], unplayed, newLanguage: {
       for (final s in discovery ?? const <RecommendedSong>[])
         if (s.isExplore && (s.navidromeId?.isNotEmpty ?? false)) s.navidromeId!,

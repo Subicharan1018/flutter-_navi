@@ -76,7 +76,10 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
                 onTap: () => navigateInApp(context, const BestMomentsScreen()),
               ),
             ),
-      onRefresh: () async => ref.invalidate(allSongsProvider),
+      onRefresh: () async {
+        requestFullLibrarySync();
+        ref.invalidate(allSongsProvider);
+      },
       slivers: songs.when(
         loading: () => const [SliverToBoxAdapter(child: LoadingState())],
         error: (_, _) => [
@@ -84,7 +87,10 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
             child: MessageState.error(
               title: 'Highlights aren’t available',
               message: 'Your library didn’t load, so your saved moments can’t be matched to songs. Try again.',
-              onRetry: () => ref.invalidate(allSongsProvider),
+              onRetry: () {
+                requestFullLibrarySync();
+                ref.invalidate(allSongsProvider);
+              },
             ),
           ),
         ],

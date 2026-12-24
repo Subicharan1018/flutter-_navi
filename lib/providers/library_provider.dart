@@ -10,6 +10,9 @@ import '../models/library_sort.dart';
 import '../models/playlist.dart';
 import '../models/playlist_access.dart';
 import '../models/song.dart';
+import '../core/keep_fresh.dart';
+import '../services/subsonic_service.dart';
+import '../utils/bounded_map.dart';
 import '../utils/library_sorting.dart';
 import 'settings_provider.dart';
 import '../features/library_extras/logic/library_extras_providers.dart' show hiddenSongsProvider;
@@ -45,12 +48,19 @@ final songCoverUrlProvider = FutureProvider.autoDispose.family<String?, String>(
 
 String _artistKey(String name) => name.trim().toLowerCase();
 
-/// Artist id by lower-cased name, from the server's artist index. Fetched once
-/// per sign-in; Replay, Stats and recaps only know artists by name.
+/// The server's whole artist index, fetched once per sign-in and shared by the
+/// Artists page and the name lookup below. Invalidate it to fetch again.
+final artistIndexProvider = FutureProvider<({List<Map<String, dynamic>> artists, DateTime at})>((ref) async {
+  final artists = await ref.watch(subsonicServiceProvider).getArtists();
+  return (artists: artists, at: DateTime.now());
+}, retry: (_, _) => null);
+
+/// Artist id by lower-cased name, from the server's artist index. Replay, Stats
+/// and recaps only know artists by name.
 final artistIdsByNameProvider = FutureProvider<Map<String, String>>((ref) async {
-  final raw = await ref.watch(subsonicServiceProvider).getArtists();
+  final index = await ref.watch(artistIndexProvider.future);
   return {
-    for (final m in raw)
+    for (final m in index.artists)
       if (m['id'] != null && m['name'] != null) _artistKey(m['name'].toString()): m['id'].toString(),
   };
   // A failure just means song covers stand in until the next sign-in or refresh.
@@ -129,6 +139,40 @@ Future<Song?> resolveLibrarySong(AppDatabase db, String title, String artist) as
         ..limit(1))
       .getSingleOrNull();
   return match == null ? null : songFromMetadata(match);
+}
+
+/// Songs for [ids], by id: the [known] ones first, then this device's library
+/// copy (no network), and only the rest from the server, which takes one
+/// request per song (a few at a time, at most [serverLimit] of them).
+Future<Map<String, Song>> findSongs(
+  Iterable<String> ids, {
+  required AppDatabase Function() db,
+  required SubsonicService Function() service,
+  Iterable<Song> known = const [],
+  int? serverLimit,
+}) async {
+  final found = {for (final s in known) s.id: s};
+  final missing = {for (final id in ids) if (!found.containsKey(id)) id}.toList();
+  if (missing.isEmpty) return found;
+  try {
+    final library = db();
+    for (var i = 0; i < missing.length; i += 500) {
+      final chunk = missing.sublist(i, math.min(i + 500, missing.length));
+      final rows = await (library.select(library.songMetadata)..where((t) => t.songId.isIn(chunk))).get();
+      for (final r in rows) {
+        found[r.songId] = songFromMetadata(r);
+      }
+    }
+  } catch (e) {
+    debugPrint('[Library] local song lookup skipped: $e');
+  }
+  final rest = [for (final id in missing) if (!found.containsKey(id)) id];
+  if (rest.isNotEmpty) {
+    for (final s in await service().getSongs(serverLimit == null ? rest : rest.take(serverLimit).toList())) {
+      found[s.id] = s;
+    }
+  }
+  return found;
 }
 
 /// The one mapping from a cached `song_metadata` row to a [Song].
@@ -269,17 +313,22 @@ final recentlyPlayedSongsProvider = FutureProvider<List<Song>>((ref) async {
 
 // MEM-OPT: autoDispose — released when the playlists tab is closed.
 //
-// The list is kept on the device each time the server gives it, and shown
-// when the server can't be reached, so playlists holding downloaded songs
-// still open offline. While online, songs of playlists the device has none
-// for are fetched and kept too (only once something is downloaded).
+// Kept-list first: the list the server gave last time is returned at once
+// (also offline), and the server is asked in the background; when its answer
+// differs the kept list is replaced and this provider rebuilds once (the
+// rebuild shows the new list without asking again). Only with nothing kept
+// for this account does the screen wait for the network. Songs of playlists
+// the device has none for are fetched and kept too, while online (only once
+// something is downloaded).
 final playlistsProvider = FutureProvider.autoDispose<List<Playlist>>((ref) async {
   final hasCredentials = ref.watch(_hasCredentialsProvider);
   if (!hasCredentials) return [];
   final service = ref.watch(subsonicServiceProvider);
   final store = ref.read(savedPlaylistsStoreProvider);
   final account = ref.read(offlineAccountProvider);
-  try {
+  final kept = store.read(account);
+
+  Future<List<Playlist>> ask() async {
     final list = await service.getPlaylists();
     store.write(account, list);
     final downloaded = ref.read(offlineServiceProvider).getDownloadedCount();
@@ -292,12 +341,53 @@ final playlistsProvider = FutureProvider.autoDispose<List<Playlist>>((ref) async
       ));
     }
     return list;
-  } catch (_) {
-    final kept = store.read(account);
-    if (kept != null) return kept;
-    rethrow;
   }
+
+  if (kept == null) return ask(); // nothing on the device: the network decides (error included)
+
+  // The answer to the rebuild this provider asked for itself: no second request.
+  final gate = ref.read(_playlistsJustRefreshed);
+  if (gate.set) {
+    gate.set = false;
+    return kept;
+  }
+  unawaited(() async {
+    try {
+      final list = await ask();
+      if (ref.mounted && !samePlaylistLists(kept, list)) {
+        gate.set = true;
+        ref.invalidateSelf();
+      }
+    } catch (e) {
+      debugPrint('[Playlists] checking for changes failed: $e');
+    }
+  }());
+  return kept;
 });
+
+class _Gate {
+  bool set = false;
+}
+
+final _playlistsJustRefreshed = Provider<_Gate>((ref) => _Gate());
+
+/// Whether two playlist lists show the same thing: same playlists, in order,
+/// with the same signatures, names, comments, covers and owners.
+bool samePlaylistLists(List<Playlist> a, List<Playlist> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    final x = a[i], y = b[i];
+    if (x.id != y.id ||
+        x.signature != y.signature ||
+        x.name != y.name ||
+        x.comment != y.comment ||
+        x.coverArt != y.coverArt ||
+        x.owner != y.owner) {
+      return false;
+    }
+  }
+  return true;
+}
 
 // ---------------------------------------------------------------------------
 // FIX (Bug 1 + Bug 3):
@@ -307,20 +397,18 @@ final playlistsProvider = FutureProvider.autoDispose<List<Playlist>>((ref) async
 //     revalidate path and returned the old cached list immediately, so the
 //     checkmark never changed.
 //
-// Now: autoDispose.family + forceRefresh: true
-//   → autoDispose drops the provider when the dialog closes, so reopening
-//     always gets a fresh fetch. forceRefresh: true skips the SQLite cache
-//     entirely so the network result is always authoritative.
-//   → The dialog's Consumer widgets see a real loading → data transition after
-//     each toggle, giving correct checkmarks.
+// Now: autoDispose.family, and the kept songs count only while the server's
+// playlist list says they are unchanged. Every edit made here drops the kept
+// copy (updatePlaylist/setPlaylistSongs), so it is fetched again after a toggle;
+// an edit made elsewhere changes the list's stamp. A full song list per
+// playlist is downloaded only then, not on every opening of the dialog.
 // ---------------------------------------------------------------------------
 final songsInPlaylistProvider = FutureProvider.autoDispose
     .family<List<Song>, String>((ref, playlistId) async {
       final service = ref.watch(subsonicServiceProvider);
-      // Always fetch from network — stale cache must never win here because this
-      // provider is the source of truth for the "is this song already added?"
-      // membership check in AddToPlaylistDialog.
-      return service.getPlaylistSongs(playlistId, forceRefresh: true);
+      // The source of truth for the "is this song already added?" check in
+      // AddToPlaylistDialog: never a kept copy the server has moved past.
+      return service.getPlaylistSongsIfChanged(playlistId);
     });
 
 // MEM-OPT: autoDispose — favorites screen data is only needed when that
@@ -332,7 +420,9 @@ final favoritesProvider =
         return (songs: <Song>[], albums: <Album>[]);
       }
       final service = ref.watch(subsonicServiceProvider);
-      return service.getStarred();
+      final starred = await service.getStarred();
+      ref.keepFresh(); // starring here invalidates this (PlayerNotifier.toggleStar)
+      return starred;
     });
 
 // ---------------------------------------------------------------------------
@@ -383,23 +473,77 @@ final librarySyncProvider =
 /// When the last *complete* sync finished — persisted so a cold start doesn't
 /// re-download every song's metadata.
 const _kLibrarySyncedAtMs = 'library_synced_at_ms';
+
+/// When the server was last asked whether there is anything new, and what it
+/// looked like the last time the mirror agreed with it: its song count, its
+/// newest albums, and how many rows the mirror held then.
+const _kLibraryCheckedAtMs = 'library_checked_at_ms';
+const _kLibraryBaseline = 'library_baseline';
+
+/// How often the server is asked whether there is anything new.
 const _librarySyncInterval = Duration(hours: 6);
 
-DateTime? _lastSyncedAt() {
+/// Edited tags and the server's play counts, ratings and stars only reach the
+/// mirror in a full sync, so one still runs this often.
+const _libraryFullSyncInterval = Duration(days: 7);
+
+/// Newest albums looked at when checking for new songs.
+const _newestProbe = 20;
+
+typedef _Baseline = ({int count, int rows, List<String> newest});
+
+bool _fullSyncRequested = false;
+
+/// The next library load downloads everything again, however recent the last
+/// sync (pull-to-refresh, Retry). Invalidate [allSongsProvider] after this.
+void requestFullLibrarySync() => _fullSyncRequested = true;
+
+DateTime? _timeAt(String key) {
   try {
-    final ms = HiveBoxes.prefs.get(_kLibrarySyncedAtMs);
+    final ms = HiveBoxes.prefs.get(key);
     return ms is int ? DateTime.fromMillisecondsSinceEpoch(ms) : null;
   } catch (_) {
     return null;
   }
 }
 
-/// When the last complete library sync finished (for the status screen).
-DateTime? librarySyncedAt() => _lastSyncedAt();
+DateTime? _lastSyncedAt() => _timeAt(_kLibrarySyncedAtMs);
 
-void _markSynced() {
+/// When the mirror was last brought up to date (a full sync, or a check that
+/// found it current); for the status screen.
+DateTime? librarySyncedAt() {
+  final full = _lastSyncedAt();
+  final checked = _timeAt(_kLibraryCheckedAtMs);
+  if (full == null) return null;
+  return checked != null && checked.isAfter(full) ? checked : full;
+}
+
+_Baseline? _baseline() {
+  try {
+    final m = HiveBoxes.prefs.get(_kLibraryBaseline);
+    if (m is! Map) return null;
+    return (count: m['count'] as int, rows: m['rows'] as int, newest: (m['newest'] as List).cast<String>());
+  } catch (_) {
+    return null;
+  }
+}
+
+void _markChecked(_Baseline b) {
+  try {
+    HiveBoxes.prefs.put(_kLibraryBaseline, {'count': b.count, 'rows': b.rows, 'newest': b.newest});
+    HiveBoxes.prefs.put(_kLibraryCheckedAtMs, DateTime.now().millisecondsSinceEpoch);
+  } catch (_) {}
+}
+
+void _markSynced(_Baseline? b) {
   try {
     HiveBoxes.prefs.put(_kLibrarySyncedAtMs, DateTime.now().millisecondsSinceEpoch);
+    HiveBoxes.prefs.delete(_kLibraryCheckedAtMs);
+    if (b == null) {
+      HiveBoxes.prefs.delete(_kLibraryBaseline); // nothing to compare with next time
+    } else {
+      _markChecked(b);
+    }
   } catch (_) {}
 }
 
@@ -408,19 +552,64 @@ void _markSynced() {
 Future<void> resetLibrarySyncClock() async {
   try {
     await HiveBoxes.prefs.delete(_kLibrarySyncedAtMs);
+    await HiveBoxes.prefs.delete(_kLibraryCheckedAtMs);
+    await HiveBoxes.prefs.delete(_kLibraryBaseline);
   } catch (_) {}
+}
+
+Future<int> _mirrorRows(AppDatabase db) async {
+  final n = db.songMetadata.songId.count();
+  final row = await (db.selectOnly(db.songMetadata)..addColumns([n])).getSingle();
+  return row.read(n) ?? 0;
+}
+
+/// The server's side of [_Baseline]; null when it can't be read, is in the
+/// middle of a scan, or reports no count.
+Future<({int count, List<String> newest})?> _probeLibrary(SubsonicService service) async {
+  try {
+    final status = await service.getScanStatus();
+    if (status.scanning || status.count <= 0) return null;
+    final albums = await service.getAlbumList(type: 'newest', size: _newestProbe);
+    return (count: status.count, newest: [for (final a in albums) a.id]);
+  } catch (e) {
+    debugPrint('[LibrarySync] check failed: $e');
+    return null;
+  }
+}
+
+enum _Check { unchanged, added, needsFullSync, later }
+
+/// Adds only what is new since [base]: the songs of albums that weren't among
+/// the newest then. Anything that doesn't add up (songs gone, songs added to
+/// an old album, more new albums than the probe sees) asks for a full sync.
+Future<_Check> _checkForNewSongs(SubsonicService service, AppDatabase db, _Baseline base) async {
+  final now = await _probeLibrary(service);
+  if (now == null) return _Check.later;
+  if (now.count < base.count) return _Check.needsFullSync;
+  final known = base.newest.toSet();
+  final fresh = [for (final id in now.newest) if (!known.contains(id)) id];
+  if (fresh.length >= _newestProbe) return _Check.needsFullSync;
+  if (fresh.isNotEmpty) {
+    final albums = await mapBounded(fresh, 4, service.getAlbum);
+    await _cacheSongs(db, [for (final songs in albums) ...songs]);
+  }
+  final rows = await _mirrorRows(db);
+  if (now.count - base.count != rows - base.rows) return _Check.needsFullSync;
+  _markChecked((count: now.count, rows: rows, newest: now.newest));
+  return fresh.isEmpty ? _Check.unchanged : _Check.added;
 }
 
 /// Songs (a track, album or playlist) that just arrived on the server (Search
 /// online): load them, add them to the local mirror and refresh the library
-/// lists now, instead of waiting up to [_librarySyncInterval] for the next full
-/// sync. One mirror write and one list refresh for all of them. Returns the
+/// lists now, instead of waiting up to [_librarySyncInterval] for the next
+/// check. One mirror write and one list refresh for all of them. Returns the
 /// songs so the caller can play them or add them to a playlist.
 Future<List<Song>> mirrorNewSongs(Ref ref, List<String> songIds) async {
   final svc = ref.read(subsonicServiceProvider);
-  final songs = [for (final id in songIds) await svc.getSong(id)];
+  final songs = await mapBounded(songIds, 4, svc.getSong);
   await _cacheSongs(ref.read(appDatabaseProvider), songs);
   ref.invalidate(allSongsProvider);
+  ref.invalidate(recentlyAddedAlbumsProvider); // the arrivals belong there
   return songs;
 }
 
@@ -448,6 +637,8 @@ final allSongsProvider = FutureProvider<List<Song>>((ref) async {
     var complete = false;
     progress._start();
     try {
+      // Read before paging: anything added while we page is found next check.
+      final probe = await _probeLibrary(service);
       for (var page = 0, offset = 0; page < maxPages; page++) {
         final chunk = await service.getAllSongs(size: pageSize, offset: offset);
         if (chunk.isEmpty) {
@@ -466,7 +657,7 @@ final allSongsProvider = FutureProvider<List<Song>>((ref) async {
       }
       if (complete) {
         await _pruneMissing(db, seen);
-        _markSynced();
+        _markSynced(probe == null ? null : (count: probe.count, rows: await _mirrorRows(db), newest: probe.newest));
       }
       progress._done();
     } catch (e) {
@@ -476,15 +667,40 @@ final allSongsProvider = FutureProvider<List<Song>>((ref) async {
   }
 
   final cached = await _getCachedSongs(db);
-  final last = _lastSyncedAt();
-  final stale = last == null || DateTime.now().difference(last) > _librarySyncInterval;
+  final forced = _fullSyncRequested;
+  final full = _lastSyncedAt();
+  final stale = forced ||
+      librarySyncedAt() == null ||
+      DateTime.now().difference(librarySyncedAt()!) > _librarySyncInterval;
+
+  /// A stale mirror: ask only for what is new, unless a full sync is due.
+  /// Returns whether the mirror may have changed.
+  Future<bool> refresh() async {
+    final base = _baseline();
+    final fullDue = forced || full == null || DateTime.now().difference(full) > _libraryFullSyncInterval;
+    if (!fullDue && base != null) {
+      switch (await _checkForNewSongs(service, db, base)) {
+        case _Check.unchanged || _Check.later:
+          return false;
+        case _Check.added:
+          return true;
+        case _Check.needsFullSync:
+          break;
+      }
+    }
+    await fetchAndSync();
+    return true;
+  }
 
   if (cached.isNotEmpty) {
     if (stale && !_syncInFlight) {
       _syncInFlight = true;
-      fetchAndSync()
-          .then((_) {
-            if (ref.mounted) ref.invalidateSelf();
+      _fullSyncRequested = false;
+      refresh()
+          .then((changed) {
+            if (!changed || !ref.mounted) return;
+            ref.invalidate(recentlyAddedAlbumsProvider);
+            ref.invalidateSelf();
           })
           .catchError((_) {
             // Background refresh failed — the cached mirror is still valid.
@@ -496,6 +712,7 @@ final allSongsProvider = FutureProvider<List<Song>>((ref) async {
   }
 
   _syncInFlight = true;
+  _fullSyncRequested = false;
   try {
     await fetchAndSync();
   } finally {
@@ -510,7 +727,9 @@ final allSongsProvider = FutureProvider<List<Song>>((ref) async {
 final recentlyAddedAlbumsProvider = FutureProvider.autoDispose<List<Album>>((ref) async {
   final hasCredentials = ref.watch(_hasCredentialsProvider);
   if (!hasCredentials) return [];
-  return ref.watch(subsonicServiceProvider).getAlbumList(type: 'newest', size: 24);
+  final albums = await ref.watch(subsonicServiceProvider).getAlbumList(type: 'newest', size: 24);
+  ref.keepFresh();
+  return albums;
 });
 
 // MEM-OPT: autoDispose — library albums only held while the albums tab is open.

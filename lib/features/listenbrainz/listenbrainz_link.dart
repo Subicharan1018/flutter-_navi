@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import '../../core/net/shared_http.dart';
 
 /// Whether this account's plays are forwarded to a ListenBrainz account.
 class ListenBrainzStatus {
@@ -26,7 +27,7 @@ class ListenBrainzLink {
   final Future<String> Function() jwt;
   final http.Client _client;
 
-  ListenBrainzLink({required this.base, required this.jwt, http.Client? client}) : _client = client ?? http.Client();
+  ListenBrainzLink({required this.base, required this.jwt, http.Client? client}) : _client = client ?? sharedHttpClient();
 
   Uri get _url => Uri.parse('$base/api/listenbrainz/link');
 

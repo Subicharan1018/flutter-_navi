@@ -115,28 +115,54 @@ class HomeScreen extends ConsumerWidget {
         // (Desktop leads with the Continue strip above, which holds the same.)
         if (!PlatformUtils.isDesktop) SliverToBoxAdapter(child: Entrance(group: 'home', index: 0, child: _TopPicks())),
         if (!PlatformUtils.isDesktop) SliverToBoxAdapter(child: Entrance(group: 'home', index: 1, child: _RecentlyPlayed())),
+        // Everything from here on starts below the first screen, so each one is
+        // built (and asks the server) only when scrolling gets near it.
         // Weekly: your week next to your Blend friends (hidden until there is one).
-        const SliverToBoxAdapter(child: HomeRecapSection()),
+        const _WhenNear(child: HomeRecapSection()),
         // What's new leads; the charts it came from right below.
-        SliverToBoxAdapter(child: Entrance(group: 'home', index: 2, child: DiscoverSection())),
-        SliverToBoxAdapter(child: Entrance(group: 'home', index: 3, child: WeeklyMixSection())),
+        _WhenNear(child: Entrance(group: 'home', index: 2, child: DiscoverSection())),
+        _WhenNear(child: Entrance(group: 'home', index: 3, child: WeeklyMixSection())),
         // Songs you loved and stopped playing (hidden until there are some).
-        const SliverToBoxAdapter(child: BackInRotationSection()),
+        const _WhenNear(child: BackInRotationSection()),
         // New songs picked for you this week, heard 30 s first (hidden unless this account can download).
-        const SliverToBoxAdapter(child: WeeklyExplorationSection()),
-        const SliverToBoxAdapter(child: PreviewFeedEntry()),
-        if (!PlatformUtils.isDesktop) SliverToBoxAdapter(child: Entrance(group: 'home', index: 4, child: FlowSection())),
-        SliverToBoxAdapter(child: Entrance(group: 'home', index: 5, child: TrendingSection())),
+        const _WhenNear(child: WeeklyExplorationSection()),
+        const _WhenNear(child: PreviewFeedEntry()),
+        if (!PlatformUtils.isDesktop) _WhenNear(child: Entrance(group: 'home', index: 4, child: FlowSection())),
+        _WhenNear(child: Entrance(group: 'home', index: 5, child: TrendingSection())),
         // The way into Jam, once the music is in reach.
-        if (!PlatformUtils.isDesktop) const SliverToBoxAdapter(child: JamHero(slot: JamHeroSlot.invite)),
-        if (PlatformUtils.isDesktop) SliverToBoxAdapter(child: Entrance(group: 'home', index: 6, child: _RecentlyPlayed())),
-        SliverToBoxAdapter(child: Entrance(group: 'home', index: 7, child: _YourPlaylists())),
-        const SliverToBoxAdapter(child: AlbumsForYouShelf()),
-        SliverToBoxAdapter(child: _RecentlyAdded()),
-        SliverToBoxAdapter(child: _FirstRun()),
+        if (!PlatformUtils.isDesktop) const _WhenNear(child: JamHero(slot: JamHeroSlot.invite)),
+        if (PlatformUtils.isDesktop) _WhenNear(child: Entrance(group: 'home', index: 6, child: _RecentlyPlayed())),
+        _WhenNear(child: Entrance(group: 'home', index: 7, child: _YourPlaylists())),
+        const _WhenNear(child: AlbumsForYouShelf()),
+        _WhenNear(child: _RecentlyAdded()),
+        _WhenNear(child: _FirstRun()),
       ],
     );
   }
+}
+
+/// A Home section that is built only once it is near the screen, then stays.
+/// Sections fetch as they are built, so this keeps launch to what is visible.
+class _WhenNear extends StatefulWidget {
+  const _WhenNear({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_WhenNear> createState() => _WhenNearState();
+}
+
+class _WhenNearState extends State<_WhenNear> {
+  bool _near = false;
+
+  @override
+  Widget build(BuildContext context) => SliverLayoutBuilder(
+        builder: (context, c) {
+          _near = _near || c.remainingCacheExtent > 0;
+          // The stand-in's height keeps the sections after it out of reach.
+          return SliverToBoxAdapter(child: _near ? widget.child : const SizedBox(height: 240));
+        },
+      );
 }
 
 /// Cover size on Home's shelves: a step up from Library grids, as on
