@@ -287,15 +287,17 @@ class DownloadStateNotifier extends Notifier<Map<String, SongDownloadState>> {
   // Bulk playlist download
   // -------------------------------------------------------------------------
 
-  /// Downloads every song in [songs] that is not already downloaded.
+  /// Downloads every song in [songs] that is not already downloaded; ones that
+  /// failed before are tried again.
   ///
   /// All eligible songs are immediately set to [SongDownloadStatus.queued];
   /// the queue then runs a couple at a time, and one notification summarises
   /// the batch when it ends.
   Future<void> downloadPlaylist(List<Song> songs) async {
-    final toDownload = songs
-        .where((s) => statusOf(s.id) == SongDownloadStatus.notDownloaded)
-        .toList();
+    final toDownload = songs.where((s) {
+      final status = statusOf(s.id);
+      return status == SongDownloadStatus.notDownloaded || status == SongDownloadStatus.failed;
+    }).toList();
 
     if (toDownload.isEmpty) return;
 

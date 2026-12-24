@@ -26,6 +26,7 @@ import '../../utils/queue_actions.dart';
 import '../art/navi_icons.dart';
 import '../cover_art.dart';
 import '../desktop_dialogs.dart';
+import '../download_badge.dart';
 import '../now_playing_bars.dart';
 import '../options_menu.dart';
 import '../ui/action_sheet.dart';
@@ -799,6 +800,9 @@ class _HeaderDelegate extends SliverPersistentHeaderDelegate {
       old.selectionCount != selectionCount ||
       old.rowCount != rowCount ||
       old.allState != allState ||
+      // The bar holds the picked songs, and is a new widget whenever the table
+      // builds: the same count can be other songs.
+      !identical(old.selectionBar, selectionBar) ||
       old.showArtwork != showArtwork;
 
   @override
@@ -1174,10 +1178,20 @@ class _RowState extends ConsumerState<_Row> {
             ),
           SizedBox(
             width: _Columns.durW,
-            child: Text(
-              formatTrackDuration(song.duration),
-              textAlign: TextAlign.right,
-              style: t.footnote.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+            // The download mark sits in the time column's free left side, so it
+            // comes and goes without moving anything.
+            child: Row(
+              children: [
+                DownloadBadge(songId: song.id),
+                Expanded(
+                  child: Text(
+                    formatTrackDuration(song.duration),
+                    maxLines: 1,
+                    textAlign: TextAlign.right,
+                    style: t.footnote.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+                  ),
+                ),
+              ],
             ),
           ),
           SizedBox(
