@@ -37,6 +37,7 @@ import 'package:navivibe/models/song.dart';
 import 'package:navivibe/player/artwork.dart';
 import 'package:navivibe/player/artwork_field.dart';
 import 'package:navivibe/player/full_bleed_art.dart' show FullBleedCover;
+import 'package:navivibe/providers/library_provider.dart' show connectivityStreamProvider;
 import 'package:navivibe/providers/player_provider.dart';
 import 'package:navivibe/providers/settings_provider.dart';
 import 'package:navivibe/screens/now_playing_screen.dart';
@@ -248,6 +249,7 @@ Widget _app({
     overrides: [
       playerProvider.overrideWith((ref) => _FakePlayer(state, pos)),
       settingsProvider.overrideWith((ref) => _FakeSettings()),
+      connectivityStreamProvider.overrideWith((ref) => const Stream.empty()), // the session service listens to it
       subsonicServiceProvider.overrideWithValue(_FakeSubsonic()),
       nowPlayingArtworkProvider.overrideWith(() => _FixedArtwork(art)),
       lyricsControllerProvider.overrideWith(_FakeLyrics.new),

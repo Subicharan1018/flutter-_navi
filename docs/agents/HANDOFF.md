@@ -19,7 +19,7 @@ Newest entries go at the top. Keep each entry short and factual.
 ---
 
 ### 2026-12-24 · Claude · claude/universal-now-playing-b5de13
-- Did (not committed): Now Playing belongs to the account. Close one device and any other shows the same song, paused
+- Did, `[skip release]`: Now Playing belongs to the account. Close one device and any other shows the same song, paused
   at the same second with the same queue; Play continues there. New server package `tool/server/session-resume-v1`
   (state on disk, right second after a crash, 27 s silence limit, protocol 5: queue only when it changes). App:
   `session_sync_service.dart` (merge while offline, claims first, `checkNow`, `leave`, token in the header),
@@ -32,7 +32,11 @@ Newest entries go at the top. Keep each entry short and factual.
   Windows); alone it passes, 3 of 3. In an earlier run one part's test runner hung and was stopped; it passed when repeated.
   Server on local copies: 86 existing + 26 new passed. `tool/live/session_resume_live_test.dart`: 13 passed on local
   relays. `tool/live/session_live_test.dart`: 11 passed, soak skipped, for new app + new relay, new + old, and old + new.
-  Goldens not run (no layout change).
+  Goldens were first reported as not run; they then showed 56 new failures in `player_surfaces_test.dart`, because the
+  session service now listens to `connectivityStreamProvider` and that test had no fake for it (test fixed, no golden
+  re-recorded). `flutter test --no-pub test/goldens`: 256 passed, 46 failed, 42 skipped, the same 46 names as main
+  (dc59d7e). `shared_session_test.dart` now waits for results, not for a time, and has 3 more tests that hold the
+  restore or the server halfway: 27 passed.
 - Changed on purpose in existing tests: `proto` 4 → 5; "after a restart the server still names this device host and
   playing" now expects paused at that second (it used to start by itself); two server expectations (see the package README).
 - Open: **the server package is not installed** (owner: `--check`, install, restart `navivibe-session`). Not verified on
