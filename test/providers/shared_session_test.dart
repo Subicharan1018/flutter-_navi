@@ -41,10 +41,12 @@ class _Subsonic extends Mock implements SubsonicService {
 class _Handler extends QueueKeepingHandler {
   var loads = <int>[];
   var plays = 0;
+  Completer<void>? hold;
 
   @override
   Future<void> setQueue(List<Song> songs, int startIndex, {List<Song>? unshuffledSongs}) async {
     loads.add(songs.length);
+    if (hold != null) await hold!.future;
     await super.setQueue(songs, startIndex, unshuffledSongs: unshuffledSongs);
   }
 
@@ -245,7 +247,7 @@ void main() {
       launch();
       await settle();
       sync.emitSyncState(server());
-      await settle(100);
+      await reach(() => n.state.queue.isNotEmpty);
       expect(n.state.currentSong?.id, 'q50');
       expect(n.state.currentSong?.title, 'Tq50');
       expect(n.state.isPlaying, isFalse);
@@ -258,23 +260,25 @@ void main() {
     for (final serverFirst in [true, false]) {
       final order = serverFirst ? 'server state first' : 'restore first';
 
-      Future<void> open(PlaybackState s) async {
+      /// Opens the app with [s] on the server and waits for [ends], not for a time:
+      /// the library lookup alone can take a second on a busy machine.
+      Future<void> open(PlaybackState s, {required bool Function() ends, bool restores = true}) async {
         launch();
         if (serverFirst) {
           await Future<void>.delayed(Duration.zero);
-          sync.emitSyncState(s);
-          await reach(() => n.state.queue.isNotEmpty);
-          await settle(500);
         } else {
-          await settle(1000);
-          sync.emitSyncState(s);
-          await settle(800);
+          await (restores ? reach(() => n.state.queue.isNotEmpty) : settle(300));
         }
+        sync.emitSyncState(s);
+        await reach(ends);
+        await settle(200); // and it stays that way
       }
+
+      bool serverShown() => n.state.queue.length == queue.length;
 
       test('the server is newer ($order)', () async {
         await saved(songs: ['a', 'b', 'c'], index: 1, at: now.subtract(const Duration(days: 3)));
-        await open(server(at: now.subtract(const Duration(days: 2))));
+        await open(server(at: now.subtract(const Duration(days: 2))), ends: serverShown);
         expect(n.state.currentSong?.id, 'q50');
         expect(ids(), queue);
         expect(sync.pushedUpdates, isEmpty);
@@ -282,7 +286,7 @@ void main() {
 
       test('a snapshot from an older version has no time: the server wins ($order)', () async {
         await saved(songs: ['a', 'b', 'c'], index: 1);
-        await open(server());
+        await open(server(), ends: serverShown);
         expect(n.state.currentSong?.id, 'q50');
         expect(ids(), queue);
       });
@@ -290,7 +294,7 @@ void main() {
       test('played here later, offline: kept, and the server is told once ($order)', () async {
         final at = now.subtract(const Duration(days: 1));
         await saved(songs: ['a', 'b', 'c'], index: 1, posMs: 42000, at: at);
-        await open(server(at: now.subtract(const Duration(days: 2))));
+        await open(server(at: now.subtract(const Duration(days: 2))), ends: () => sync.pushedUpdates.isNotEmpty);
         sync.emitSyncState(server(at: now.subtract(const Duration(days: 2))));
         await settle();
         expect(ids(), ['a', 'b', 'c']);
@@ -307,16 +311,58 @@ void main() {
 
       test('an older server is not told, it would take it for news ($order)', () async {
         await saved(songs: ['a', 'b', 'c'], index: 1, at: now.subtract(const Duration(days: 1)));
-        await open(server(at: now.subtract(const Duration(days: 2)), queueRev: null));
+        await open(server(at: now.subtract(const Duration(days: 2)), queueRev: null), ends: () => n.state.queue.isNotEmpty);
         expect(n.state.currentSong?.id, 'b');
         expect(sync.pushedUpdates, isEmpty);
       });
 
       test('the saved queue of another account is not told to this one ($order)', () async {
         await saved(songs: ['a', 'b', 'c'], index: 1, at: now, who: 'https://music.example|other');
-        await open(server());
+        await open(server(), ends: serverShown, restores: false);
         expect(n.state.currentSong?.id, 'q50');
         expect(sync.pushedUpdates, isEmpty);
+      });
+    }
+  });
+
+  // The two orders above decide who comes first; these hold one side halfway.
+  group('the restore and the server cross each other', () {
+    final now = DateTime.now();
+
+    test('server first, its songs come slowly, the restore lands meanwhile: the server still wins', () async {
+      await saved(songs: ['a', 'b', 'c'], index: 1, at: now.subtract(const Duration(days: 3)));
+      subsonic.hold = Completer<void>();
+      launch();
+      await Future<void>.delayed(Duration.zero);
+      sync.emitSyncState(server());
+      await reach(() => n.state.queue.isNotEmpty && subsonic.calls.isNotEmpty);
+      expect(ids(), ['a', 'b', 'c']);
+      subsonic.hold!.complete();
+      await whole();
+      expect(ids(), queue);
+      expect(n.state.currentSong?.id, 'q50');
+      expect([for (final s in handler.currentQueue) s.id], queue);
+      expect(handler.player.position.inMilliseconds, 60000);
+      expect(sync.pushedUpdates, isEmpty);
+    });
+
+    for (final newer in [true, false]) {
+      test('the server speaks while the saved queue is being loaded, and this device is ${newer ? 'newer' : 'older'}', () async {
+        await saved(songs: ['a', 'b', 'c'], index: 1, posMs: 42000, at: now.subtract(Duration(days: newer ? 1 : 3)));
+        handler.hold = Completer<void>();
+        launch();
+        await reach(() => handler.loads.isNotEmpty); // the restore is halfway
+        sync.emitSyncState(server());
+        await settle(100);
+        handler.hold!.complete();
+        await reach(() => newer ? sync.pushedUpdates.isNotEmpty : n.state.queue.length == queue.length);
+        await settle(200);
+        expect(ids(), newer ? ['a', 'b', 'c'] : queue);
+        expect([for (final s in handler.currentQueue) s.id], ids());
+        expect(handler.player.position.inMilliseconds, newer ? 42000 : 60000);
+        expect(sync.pushedUpdates.length, newer ? 1 : 0);
+        if (newer) expect(sync.pushedUpdates.single['position_ms'], 42000);
+        expect(handler.plays, 0);
       });
     }
   });
@@ -326,7 +372,7 @@ void main() {
       launch();
       await settle();
       sync.emitSyncState(server(track: 'x', index: 3, ids: ['p', 'q', 'r', 'x']));
-      await settle(200);
+      await reach(() => n.state.queue.length == 4);
       sync.pushedUpdates.clear();
       await n.seek(const Duration(seconds: 5));
       await settle();
