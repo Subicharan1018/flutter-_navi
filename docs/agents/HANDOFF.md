@@ -18,6 +18,18 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2026-12-25 · Claude · main (ASCII visuals and web sign-in release)
+- Did: merged `claude/web-sign-in-same-server-8432d9` and `claude/ascii-now-playing-367796`. Their
+  own entries are below; where those say "not committed" or "not pushed", that is now done.
+- Verified on the merged code (Windows): `flutter analyze --no-pub lib test` no issues.
+  `flutter test --no-pub --exclude-tags golden`: 2985 passed, 0 failed, 0 skipped.
+  `flutter test --no-pub test/goldens`: 271 passed, 42 skipped, 46 failed, the same 46 names as
+  before these merges.
+- Open: nothing here was tried on a real phone, TV or the real website. The web build is not
+  deployed by the release; the owner runs that step. `tool/server/session-resume-v1` (open in the
+  3.0 entry) has since been installed by the owner. Planned but **not started**: Smart Shuffle speed.
+- Release: normal push.
+
 ### 2026-12-25 · Claude · claude/web-sign-in-same-server-8432d9 (not committed)
 - Did: the hosted web app signs in to its own origin (`siteServerUrl`, `lib/core/web_site_server.dart`)
   and asks only for a username and password. On `localhost`, `127.0.0.1` and `[::1]` the server field
