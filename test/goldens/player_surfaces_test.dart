@@ -27,13 +27,14 @@ import 'package:navivibe/utils/platform_utils.dart';
 import 'package:navivibe/core/album_palette.dart';
 import 'package:navivibe/core/theme.dart';
 import 'package:navivibe/features/flow/logic/flow_controller.dart';
+import 'package:navivibe/features/ascii_visuals/now_playing_visual.dart';
 import 'package:navivibe/features/live_sonar/live_sonar_feed.dart';
 import 'package:navivibe/features/live_sonar/sonar_sources.dart' show beatFrame;
-import 'package:navivibe/features/live_sonar/sonar_toggle.dart';
 import 'package:navivibe/widgets/instruments/live_sonar.dart';
 import 'package:navivibe/lyrics/controllers/lyrics_controller.dart';
 import 'package:navivibe/lyrics/models/lyric_line.dart';
 import 'package:navivibe/models/song.dart';
+import 'package:navivibe/player/art_visuals.dart' show ArtVisualPicker;
 import 'package:navivibe/player/artwork.dart';
 import 'package:navivibe/player/artwork_field.dart';
 import 'package:navivibe/player/full_bleed_art.dart' show FullBleedCover;
@@ -677,14 +678,19 @@ void main() {
       art: art,
       extra: [
         sonarFeedProvider.overrideWithValue(feed),
-        sonarStoreProvider.overrideWithValue(MapSonarStore({HiveSonarStore.key: on})),
+        visualStoreProvider.overrideWithValue(MapVisualStore({VisualStore.legacySonarKey: on})),
       ],
       outerKey: outer,
       home: RepaintBoundary(key: key, child: const NowPlayingScreen()),
     ));
     await _settle(tester);
     if (tapOn) {
-      await tester.tap(find.byType(SonarToggleButton));
+      // The button opens the choice; picking Sonar pops it up.
+      await tester.tap(find.byType(ArtVisualPicker));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Sonar'));
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 120)); // mid pop-up
     }
     if (moment != null) feed.value = moment;
@@ -692,13 +698,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 34));
     }
     if (explainer) {
-      unawaited(showSonarMicExplainer(tester.element(find.byType(SonarToggleButton))));
+      unawaited(showSonarMicExplainer(tester.element(find.byType(ArtVisualPicker))));
       for (var i = 0; i < 4; i++) {
         await tester.pump(const Duration(milliseconds: 120));
       }
       expect(find.text('Let the sonar hear the song?'), findsOneWidget);
     }
-    expect(find.byType(SonarToggleButton), findsOneWidget);
+    expect(find.byType(ArtVisualPicker), findsOneWidget);
     expect(find.byType(LiveSonar), on || tapOn ? findsOneWidget : findsNothing);
     final ui.Image? image;
     if (explainer) {
