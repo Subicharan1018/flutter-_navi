@@ -14,6 +14,7 @@ NaviVibe's web target runs compiled WebAssembly (`--wasm` with JS fallback) insi
 ## Web authentication and browser storage
 
 - **JWT session (`lib/core/web_session.dart`):** Signs in via Navidrome `POST /auth/login` (not raw Subsonic URL password queries across reloads), refreshing the token every `20 min` via `/api/keepalive/keepalive` and signing out cleanly on HTTP `401`.
+- **No server field on the hosted site:** `LoginScreen` signs in to the page's own origin (`siteServerUrl` in `lib/core/web_site_server.dart`). On `localhost`, `127.0.0.1` and `[::1]` the field and its chips stay.
 - **"Stay signed in" toggle:** Stores the session token in `localStorage` when checked, or tab-scoped `sessionStorage` when unchecked (`lib/core/web_storage_web.dart`).
 - **Browser SQLite (`Drift`):** Uses `sqlite3.wasm` + `web/drift_worker.js`. When served with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: credentialless` (`tool/web/server/Caddyfile`), Chromium/Firefox store SQLite in fast `OPFS`; otherwise Drift falls back to `IndexedDB`.
 
@@ -39,4 +40,4 @@ Compared to native platforms (`!kIsWeb`), the Web build intentionally omits feat
 
 ## Files
 
-- `lib/widgets/shell/{web_form_factor_scope.dart,web_update_prompt.dart}`, `lib/utils/web_form_factor.dart`, `lib/core/{web_session.dart,web_storage.dart,web_storage_web.dart}`, `web/{index.html,flutter_bootstrap.js,sw.js,manifest.json,drift_worker.js}`, `tool/web/{drift_worker.dart,make_icons.py}`, `tool/web/server/{Caddyfile,compose.yaml,deploy-web.sh}`
+- `lib/widgets/shell/{web_form_factor_scope.dart,web_update_prompt.dart}`, `lib/utils/web_form_factor.dart`, `lib/core/{web_session.dart,web_site_server.dart,web_storage.dart,web_storage_web.dart}`, `web/{index.html,flutter_bootstrap.js,sw.js,manifest.json,drift_worker.js}`, `tool/web/{drift_worker.dart,make_icons.py}`, `tool/web/server/{Caddyfile,compose.yaml,deploy-web.sh}`
