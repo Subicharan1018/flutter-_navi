@@ -18,6 +18,20 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2026-12-25 · Claude · main (combined 3.0 release)
+- Did: merged `claude/less-data-faster-25a34b`, `claude/desktop-download-icon-7068d5`,
+  `claude/universal-now-playing-b5de13` and the 3.0 version scheme. Their own entries are
+  below; where those say "not committed" or "not pushed", that is now done.
+- Verified on the merged code: `flutter analyze --no-pub lib test` no issues.
+  `flutter test --no-pub --exclude-tags golden` in three parts: 2929 passed, 1 failed on a busy
+  PC (`playlist_editor_cover_test.dart`: the real cover cache asks for a missing plugin; passes
+  alone). `flutter test --no-pub test/goldens`: 256 passed, 42 skipped, 46 failed, the same 46
+  names as dc59d7e. Two-device test on local relays 13 of 13 and patched server copy 112 of 112
+  (both run before the last merge, which changed tests only).
+- Open: `tool/server/session-resume-v1` is **not installed**. Nothing was tried on a real phone
+  or PC. This is the first release from the new version step in `release.yml`.
+- Release: normal push, expected as 3.0.
+
 ### 2026-12-24 · Claude · main (catch-up at dc59d7e)
 - Since 8fd6ef6: desktop multi-select download and sort options (entries below). Also merged
   without their own entries: a live sonar pop-up on Now Playing (real sound on Android via a
