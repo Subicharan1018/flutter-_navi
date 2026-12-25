@@ -6,6 +6,9 @@
 // the last server, offers the suggested one as a chip, takes paste and voice,
 // moves Next / Done through the fields in order, and on a TV points at the
 // phone remote keyboard. (The easy way on a TV is pairing; see TvPairScreen.)
+//
+// The hosted web app is already on its server, so there it asks for a username
+// and password only (see siteServerUrl).
 // =============================================================================
 
 import 'package:flutter/cupertino.dart';
@@ -19,6 +22,7 @@ import '../core/constants.dart';
 import '../core/hive_boxes.dart';
 import '../core/theme.dart';
 import '../core/web_session.dart';
+import '../core/web_site_server.dart';
 import '../providers/settings_provider.dart';
 import '../services/subsonic_service.dart';
 import '../utils/platform_utils.dart';
@@ -28,14 +32,16 @@ import '../widgets/ui/grouped_list.dart';
 
 /// Checks [server] / [user] / [pass] against the server, saves them, and
 /// remembers the server for next time. Throws the app's own exceptions.
+/// Tests pass [web] to take the browser's path.
 Future<void> verifyAndSaveCredentials(
   WidgetRef ref, {
   required String server,
   required String user,
   required String pass,
   bool staySignedIn = false,
+  bool web = kIsWeb,
 }) async {
-  if (kIsWeb) {
+  if (web) {
     // Browser: Navidrome's login gives a session token; the password is used
     // for that one request and never stored (see WebSession).
     final session = await WebSession.signIn(
@@ -66,12 +72,17 @@ Future<void> verifyAndSaveCredentials(
   } catch (_) {} // remembering is a convenience; never fail a sign-in over it
 }
 
-/// What to tell the person for a failed [verifyAndSaveCredentials].
-String signInErrorMessage(Object error) => switch (error) {
+/// What to tell the person for a failed [verifyAndSaveCredentials]. Without a
+/// server field ([canEditServer] false) it never sends them to check an address.
+String signInErrorMessage(Object error, {bool canEditServer = true}) => switch (error) {
       AuthException() => 'That username and password didn’t work. Check them and try again.',
-      NetworkException() => 'Can’t reach the server. Check the address and your connection.',
+      NetworkException() => canEditServer
+          ? 'Can’t reach the server. Check the address and your connection.'
+          : 'Can’t reach the server. Check your connection and try again.',
       TimeoutException() => 'The server took too long to answer. Try again.',
-      _ => 'The server didn’t respond like a Navidrome or Subsonic server. Check the address.',
+      _ => canEditServer
+          ? 'The server didn’t respond like a Navidrome or Subsonic server. Check the address.'
+          : 'The music server isn’t answering properly right now. Try again in a few minutes.',
     };
 
 /// Replaces the sign-in with the app.
@@ -95,14 +106,20 @@ String? _lastServer() {
 }
 
 class LoginScreen extends ConsumerStatefulWidget {
-  const LoginScreen({super.key});
+  /// Whether this is the browser build, and the page it was opened at (null:
+  /// the current one). Tests pass both.
+  final bool web;
+  final Uri? page;
+  const LoginScreen({super.key, this.web = kIsWeb, this.page});
 
   @override
   ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
 
 class _LoginScreenState extends ConsumerState<LoginScreen> {
-  final _server = TextEditingController(text: _lastServer() ?? Constants.suggestedServerUrl);
+  /// The hosted site's own address. Null everywhere else: the person types one.
+  late final String? _siteServer = widget.web ? siteServerUrl(widget.page ?? Uri.base) : null;
+  late final _server = TextEditingController(text: _siteServer ?? _lastServer() ?? Constants.suggestedServerUrl);
   final _user = TextEditingController();
   final _pass = TextEditingController();
   final _serverNode = FocusNode(debugLabel: 'login-server');
@@ -119,10 +136,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   void initState() {
     super.initState();
     for (final c in [_server, _user, _pass]) {
-      c.addListener(() => setState(() => _error = null));
+      c.addListener(_edited);
     }
     // Browser: the saved session ran out (a closed laptop, a long weekend).
-    if (kIsWeb && WebSession.wasExpired) _error = 'Your session expired. Sign in again.';
+    if (widget.web && WebSession.wasExpired) _error = _expired;
+  }
+
+  static const _expired = 'Your session expired. Sign in again.';
+
+  void _edited() {
+    // Focus landing in a field moves its caret, which counts as a change: the
+    // expired notice would be gone before anyone read it. It waits for typing.
+    final untouched = _user.text.isEmpty && _pass.text.isEmpty;
+    setState(() {
+      if (_error != _expired || !untouched) _error = null;
+    });
   }
 
   @override
@@ -155,13 +183,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         user: _user.text.trim(),
         pass: _pass.text,
         staySignedIn: _staySignedIn,
+        web: widget.web,
       );
       _pass.clear(); // nothing keeps the password once it has been used
       if (!mounted) return;
       HapticFeedback.mediumImpact();
       openApp(context);
     } catch (e) {
-      _fail(signInErrorMessage(e));
+      _fail(signInErrorMessage(e, canEditServer: _siteServer == null));
     }
   }
 
@@ -228,20 +257,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         children: [
           GroupedSection(
             children: [
-              FocusTraversalOrder(
-                order: const NumericFocusOrder(1),
-                child: GroupedTextFieldRow(
-                  title: 'Server',
-                  controller: _server,
-                  focusNode: _serverNode,
-                  placeholder: 'https://',
-                  keyboardType: TextInputType.url,
-                  textInputAction: TextInputAction.next,
-                  autofocus: !_serverFilled,
-                  voice: true,
-                  onSubmitted: (_) => _userNode.requestFocus(),
+              if (_siteServer == null)
+                FocusTraversalOrder(
+                  order: const NumericFocusOrder(1),
+                  child: GroupedTextFieldRow(
+                    title: 'Server',
+                    controller: _server,
+                    focusNode: _serverNode,
+                    placeholder: 'https://',
+                    keyboardType: TextInputType.url,
+                    textInputAction: TextInputAction.next,
+                    autofocus: !_serverFilled,
+                    voice: true,
+                    onSubmitted: (_) => _userNode.requestFocus(),
+                  ),
                 ),
-              ),
               FocusTraversalOrder(
                 order: const NumericFocusOrder(3),
                 child: GroupedTextFieldRow(
@@ -270,7 +300,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   onSubmitted: (_) => _signIn(),
                 ),
               ),
-              if (kIsWeb)
+              if (widget.web)
                 GroupedSwitchRow(
                   title: 'Stay signed in',
                   subtitle: 'Keeps a sign-in token in this browser for up to a day after you last used it. '
@@ -280,27 +310,28 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 ),
             ],
           ),
-          FocusTraversalOrder(
-            order: const NumericFocusOrder(2),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.md),
-              child: Wrap(
-                spacing: Space.sm,
-                runSpacing: Space.sm,
-                children: [
-                  if (suggested.isNotEmpty && _server.text.trim() != suggested)
-                    _Chip(
-                      label: 'Use $suggested',
-                      onTap: () {
-                        _server.text = suggested;
-                        _userNode.requestFocus();
-                      },
-                    ),
-                  _Chip(label: 'Paste server', onTap: _pasteServer),
-                ],
+          if (_siteServer == null)
+            FocusTraversalOrder(
+              order: const NumericFocusOrder(2),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.md),
+                child: Wrap(
+                  spacing: Space.sm,
+                  runSpacing: Space.sm,
+                  children: [
+                    if (suggested.isNotEmpty && _server.text.trim() != suggested)
+                      _Chip(
+                        label: 'Use $suggested',
+                        onTap: () {
+                          _server.text = suggested;
+                          _userNode.requestFocus();
+                        },
+                      ),
+                    _Chip(label: 'Paste server', onTap: _pasteServer),
+                  ],
+                ),
               ),
             ),
-          ),
           if (_error != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(Space.xxl, 0, Space.xxl, Space.md),
@@ -345,7 +376,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 PlatformUtils.isTv
                     ? 'Typing is easier from your phone: open the Google TV app, tap Remote, '
                         'then the keyboard icon. Or go back and pair with your phone instead.'
-                    : kIsWeb
+                    : widget.web
                         ? 'Your password is used once to sign in and never stored in this browser.'
                         : 'Your password is stored encrypted on this device.',
                 textAlign: TextAlign.center,

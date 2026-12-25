@@ -26,6 +26,13 @@ owned by root.
 
 ## How the web app signs in (no password stored)
 
+- The sign-in page asks for a username and password only. The server is the site
+  itself: the scheme, host and port of the page (`lib/core/web_site_server.dart`),
+  whatever domain it is on, which works because Caddy passes Navidrome's paths
+  through. Host it at the root of an `https://` origin. On `localhost`,
+  `127.0.0.1` and `[::1]` the server field is shown, since nothing sits behind a
+  development page. An address saved by an older version is not used for a new
+  sign-in; a session that is still valid keeps the address it was made with.
 - Sign-in posts the username and password once to Navidrome's `POST /auth/login`
   and drops the password. Navidrome answers with a JWT plus its own Subsonic
   token and salt.
@@ -164,9 +171,8 @@ What the Caddyfile does:
   `'wasm-unsafe-eval'` is needed for Flutter's wasm and CanvasKit;
   `fonts.gstatic.com` is Flutter's fallback for emoji and scripts Inter lacks.
   Builds use `--no-web-resources-cdn`, so CanvasKit comes from your host. The
-  index.html has no inline script, so `script-src` needs no hashes. A server
-  address other than these hosts typed into the sign-in screen is blocked, by
-  design.
+  index.html has no inline script, so `script-src` needs no hashes. Any
+  other server is blocked, by design.
 - Access logs replace `t`, `s`, `p`, `jwt` and `token` in query strings with
   `REDACTED`.
 - No COOP/COEP: the wasm renderer runs single-threaded without them.

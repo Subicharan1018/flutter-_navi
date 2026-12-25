@@ -18,6 +18,29 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2026-12-25 · Claude · claude/web-sign-in-same-server-8432d9 (not committed)
+- Did: the hosted web app signs in to its own origin (`siteServerUrl`, `lib/core/web_site_server.dart`)
+  and asks only for a username and password. On `localhost`, `127.0.0.1` and `[::1]` the server field
+  stays; native and TV sign-in are unchanged. Errors on the hosted site no longer say to check an
+  address. "Your session expired" now stays until someone types (focus landing in a field cleared it
+  at once). Docs updated: `web-deploy.md`, `features/web.md`, `getting-started.md`, `feature-inventory.md`.
+- Verified on Windows: `flutter analyze --no-pub lib test` no issues. `flutter test --no-pub
+  --exclude-tags golden` in two shards: 2945 passed, 1 failed while the PC was short of memory
+  (`lyrics_tools_test.dart`, translation retry; the file passes alone, 12 of 12). `flutter test
+  --no-pub test/goldens`, in scratch copies: 255 passed, 42 skipped, 47 failed; the same 47 names
+  fail on an untouched 907fd4e there (no golden shows the sign-in). Release wasm build in Edge behind a
+  local https proxy with the Caddyfile's CSP and a stub login: phone and desktop size, sub-path,
+  port 8443, wrong password, server down, expired session, sign-out, and a session made by the old
+  build with the separate Navidrome address staying signed in after the switch.
+- Open: (1) older bug, not fixed: when Navidrome ends a session while the app is open, the token is
+  dropped but the app stays on screen until a reload (nothing at the root in `main.dart` watches it).
+  (2) A site served over plain `http://` can sign in but `SubsonicService` then refuses http, and the
+  web has no Allow HTTP switch. Not verified: the real site, Safari, Firefox, a real phone, a
+  password manager filling the form.
+  When testing the web build, block outside hosts: after sign-in it calls the built-in shuffle and
+  session addresses, not the stub (one local run here reached them with a made-up token).
+- Release: not committed
+
 ### 2026-12-25 · Claude · main (combined 3.0 release)
 - Did: merged `claude/less-data-faster-25a34b`, `claude/desktop-download-icon-7068d5`,
   `claude/universal-now-playing-b5de13` and the 3.0 version scheme. Their own entries are

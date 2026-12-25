@@ -53,7 +53,7 @@ You need:
 
 ### Phones, desktops, and Web (`LoginScreen`)
 1. Launch NaviVibe. When signed out on non-TV devices, **Login** (`lib/screens/login_screen.dart`) opens first.
-2. Enter your **Server** URL (must be `https://...` unless you turn on **Allow HTTP** on native platforms — Web does not offer plain HTTP unless served cleanly behind TLS).
+2. Enter your **Server** URL (not asked on a hosted Web site, which signs in to itself; must be `https://...` unless you turn on **Allow HTTP** on native platforms — Web does not offer plain HTTP unless served cleanly behind TLS).
    - If the build defines `NAVIVIBE_SUGGESTED_URL` and is not a `PUBLIC_BUILD`, a quick suggestion chip fills the address.
    - Use the **Paste server** chip or voice mic button (Android, TV, Windows) if helpful.
 3. Enter your **Username** and **Password**.
