@@ -18,6 +18,27 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2026-12-25 · Claude · claude/ascii-now-playing-367796 (on 907fd4e)
+- Did, **not committed**: animated ASCII visuals (`lib/features/ascii_visuals/`,
+  `lib/player/art_visuals.dart`). The round button on the art now picks Cover, Live Sonar or
+  ASCII (one at a time, remembered; an old sonar "on" is carried over) and opens a full-screen
+  view with three scenes: Cover, Tunnel, Lyrics. `sonar_toggle.dart` is gone. The button and
+  the sonar are now also on the wide layout (Windows, Linux, TV, landscape tablet). The shared
+  sound feed now stops when nothing shows it. No new package or font.
+- Drawing: a glyph atlas with `drawRawAtlas`, not a shader. The shader was cheaper but bent the
+  letters themselves. Profile mode on Windows (Skia, one PC, a separate bench app), average
+  build + raster: art 1.6 + 1.9 ms, Cover 1.9 + 2.1, Tunnel 2.8 + 2.2, Lyrics 0.9 + 1.6;
+  worst p99 4.4 ms. The budget is 33 ms (30 fps).
+- Verified: `flutter analyze --no-pub lib test` no issues. `flutter test --no-pub
+  --exclude-tags golden`: 2969 passed, 0 failed, 0 skipped. `flutter test --no-pub
+  test/goldens`: 271 passed, 42 skipped, 46 failed, the same 46 names as the unchanged branch
+  (15 passes are the new `ascii_visuals_test.dart`). `flutter build web --wasm` succeeds.
+- Open: **not verified** on a phone, tablet, TV, Linux or in a browser, nor in the installed
+  Windows app: live sound, smoothness, remote focus and the back gesture need a real device. The Android status bar
+  stays visible in the full-screen view and the screen is not kept awake. The wide Now Playing
+  goldens in `player_surfaces_test.dart` already failed, so they don't check the new button.
+- Release: not pushed.
+
 ### 2026-12-25 · Claude · main (combined 3.0 release)
 - Did: merged `claude/less-data-faster-25a34b`, `claude/desktop-download-icon-7068d5`,
   `claude/universal-now-playing-b5de13` and the 3.0 version scheme. Their own entries are

@@ -169,21 +169,7 @@ class ArtworkRepository {
   /// No GPU pixel readback anywhere: `Image.toByteData` hangs forever on
   /// some Impeller (Vulkan) devices, which left the field empty.
   Future<ArtworkData> _loadViaServer(String key, String url) async {
-    // A cover saved from a song on this device is already a file.
-    final Uint8List encoded;
-    if (url.startsWith('file:')) {
-      encoded = await File.fromUri(Uri.parse(url)).readAsBytes();
-    } else if (kIsWeb) {
-      // No disk cache in a browser; the HTTP cache keeps the small thumb.
-      final res = await http.get(Uri.parse(_thumbUrl(url))).timeout(_stepTimeout);
-      if (res.statusCode != 200) throw StateError('cover HTTP ${res.statusCode}');
-      encoded = res.bodyBytes;
-    } else {
-      final file = await coverCacheManager
-          .getSingleFile(_thumbUrl(url), key: '${key}_$_texSize')
-          .timeout(_stepTimeout);
-      encoded = await file.readAsBytes();
-    }
+    final encoded = await _smallCover(key, url, _texSize);
     // One background job decodes and reads the palette, so the pixels never
     // make a second trip between isolates after they're handed to the GPU.
     final (rgba, ints) = await compute(_decodeThumb, encoded).timeout(_stepTimeout);
@@ -191,11 +177,48 @@ class ArtworkRepository {
     return ArtworkData(key: key, image: image, palette: albumPaletteFromInts(ints));
   }
 
+  /// The encoded cover, resized by the server to about [size] px and kept on
+  /// disk under its own key.
+  Future<Uint8List> _smallCover(String key, String url, int size) async {
+    // A cover saved from a song on this device is already a file.
+    if (url.startsWith('file:')) return File.fromUri(Uri.parse(url)).readAsBytes();
+    if (kIsWeb) {
+      // No disk cache in a browser; the HTTP cache keeps the small thumb.
+      final res = await http.get(Uri.parse(_thumbUrl(url, size))).timeout(_stepTimeout);
+      if (res.statusCode != 200) throw StateError('cover HTTP ${res.statusCode}');
+      return res.bodyBytes;
+    }
+    final file =
+        await coverCacheManager.getSingleFile(_thumbUrl(url, size), key: '${key}_$size').timeout(_stepTimeout);
+    return file.readAsBytes();
+  }
+
+  /// The cover handed to [read] as a square of RGBA pixels [size] a side,
+  /// both on a background isolate ([read] must be a top-level function). For
+  /// visuals that work from the pixels themselves; like the texture above it
+  /// never reads anything back from the GPU. Null when there is no cover.
+  Future<T?> readPixels<T>(String key, String url, int size, T Function((Uint8List, int, String)) read) async {
+    if (pendingLocalCoverId(url) != null) return null;
+    try {
+      if (debugCoverImageOverride != null) {
+        final image = await _resolve(ResizeImage(debugCoverImageOverride!.call(url, key),
+            width: size, height: size, policy: ResizeImagePolicy.exact));
+        final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba).timeout(_stepTimeout);
+        return read((bytes!.buffer.asUint8List(), size, key));
+      }
+      return await compute(_decodeAndRead<T>, (await _smallCover(key, url, size), size, key, read))
+          .timeout(_stepTimeout);
+    } catch (e) {
+      debugPrint('[Artwork] $key pixels failed: $e');
+      return null;
+    }
+  }
+
   /// Asks Subsonic's getCoverArt for a server-side resize.
-  static String _thumbUrl(String url) {
+  static String _thumbUrl(String url, int size) {
     final uri = Uri.parse(url);
     if (!uri.path.contains('getCoverArt')) return url;
-    return uri.replace(queryParameters: {...uri.queryParameters, 'size': '$_texSize'}).toString();
+    return uri.replace(queryParameters: {...uri.queryParameters, 'size': '$size'}).toString();
   }
 
   static Future<ui.Image> _imageFromPixels(Uint8List rgba) {
@@ -243,12 +266,20 @@ class ArtworkRepository {
 /// Background-isolate decode of the (already small) cover into exactly
 /// 64×64 RGBA, the size the shader samples, plus its palette, in one job.
 (Uint8List, List<int>) _decodeThumb(Uint8List encoded) {
-  const size = ArtworkRepository._texSize;
+  final rgba = _decodeSquare(encoded, ArtworkRepository._texSize);
+  return (rgba, extractAlbumPalette(rgba));
+}
+
+T _decodeAndRead<T>((Uint8List, int, String, T Function((Uint8List, int, String))) job) {
+  final (encoded, size, key, read) = job;
+  return read((_decodeSquare(encoded, size), size, key));
+}
+
+Uint8List _decodeSquare(Uint8List encoded, int size) {
   final decoded = img.decodeImage(encoded);
   if (decoded == null) throw const FormatException('cover is not a decodable image');
   final square = img.copyResize(decoded, width: size, height: size, interpolation: img.Interpolation.average);
-  final rgba = Uint8List.fromList(square.convert(numChannels: 4).getBytes(order: img.ChannelOrder.rgba));
-  return (rgba, extractAlbumPalette(rgba));
+  return Uint8List.fromList(square.convert(numChannels: 4).getBytes(order: img.ChannelOrder.rgba));
 }
 
 /// The artwork of the song that is playing now. Holds on to the previous

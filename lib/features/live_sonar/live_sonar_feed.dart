@@ -12,8 +12,8 @@ import '../../providers/catalog_provider.dart';
 import '../../providers/player_provider.dart';
 import '../../utils/platform_utils.dart';
 import '../../widgets/instruments/live_sonar.dart';
+import '../ascii_visuals/now_playing_visual.dart' show visualNeedsSoundProvider;
 import 'sonar_sources.dart';
-import 'sonar_toggle.dart';
 
 /// Android only: the song's live sound, from a `Visualizer` on the player's
 /// audio session (android/…/VisualizerChannel.kt).
@@ -64,9 +64,9 @@ class SonarMicAccess extends Notifier<bool> {
   }
 
   /// Explains why, then asks Android for the permission. Asked only when the
-  /// listener turns the sonar on, and never again after a no: the sonar then
-  /// follows the song's beat instead.
-  Future<void> askIfNeeded(BuildContext context) async {
+  /// listener turns a visual on, and never again after a no: it then follows
+  /// the song's beat instead. [visual] names it in the explanation.
+  Future<void> askIfNeeded(BuildContext context, {String visual = 'sonar'}) async {
     if (!PlatformUtils.isAndroid) return;
     final status = await Permission.microphone.status;
     if (status.isGranted) {
@@ -75,7 +75,7 @@ class SonarMicAccess extends Notifier<bool> {
     }
     if (status.isPermanentlyDenied || _declined) return;
     if (!context.mounted) return;
-    final go = await showSonarMicExplainer(context);
+    final go = await showSonarMicExplainer(context, visual: visual);
     if (go != true) {
       _declined = true;
       return;
@@ -87,18 +87,18 @@ class SonarMicAccess extends Notifier<bool> {
   bool _declined = false;
 }
 
-/// Why the sonar asks for the microphone, before Android's own prompt.
+/// Why the sonar (or the ASCII [visual]) asks for the microphone, before Android's own prompt.
 /// True when the listener chooses to go on.
-Future<bool> showSonarMicExplainer(BuildContext context) async {
+Future<bool> showSonarMicExplainer(BuildContext context, {String visual = 'sonar'}) async {
   final t = ThemeTokens.of(context);
   final go = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: const Text('Let the sonar hear the song?', textAlign: TextAlign.center),
-      content: const Text(
+      title: Text('Let the $visual hear the song?', textAlign: TextAlign.center),
+      content: Text(
         'To move with the music as it plays, Android asks for microphone access. '
         'NaviVibe reads only the song it is playing, never the microphone. '
-        'Without it, the sonar follows the song\u2019s beat instead.',
+        'Without it, the $visual follows the song\u2019s beat instead.',
         textAlign: TextAlign.center,
       ),
       actionsAlignment: MainAxisAlignment.spaceEvenly,
@@ -126,18 +126,22 @@ final _sessionProvider = StreamProvider<int?>((ref) {
   return player.androidAudioSessionIdStream;
 });
 
-/// Where Now Playing's sonar reads the song from, best first:
+/// Where every visual reads the song from (the sonar and the ASCII ones share
+/// this one feed), best first:
 ///
 /// 1. Android, permission given: the live sound.
 /// 2. Any platform, the song has a tempo: its beat, from the playing position.
 /// 3. Otherwise: a calm resting breath.
 ///
-/// Runs only while the sonar is on and the song is playing.
+/// Runs only while a visual is chosen or the full-screen view is open, the
+/// song is playing, and something is really showing it: [_feedGrace] after the
+/// last reader has gone (closed, covered, or in the background, see
+/// [SoundFeed]) it stops, and it starts again with the next.
 final sonarFeedProvider = Provider<ValueListenable<SonarFrame>>((ref) {
   final feed = ValueNotifier<SonarFrame>(SonarFrame.silent);
   ref.onDispose(feed.dispose);
 
-  final on = ref.watch(nowPlayingSonarProvider);
+  final on = ref.watch(visualNeedsSoundProvider);
   final playing = ref.watch(playerProvider.select((s) => s.isPlaying));
   final songId = ref.watch(playerProvider.select((s) => s.currentSong?.id));
   if (!on || !playing || songId == null) return feed;
@@ -158,18 +162,86 @@ final sonarFeedProvider = Provider<ValueListenable<SonarFrame>>((ref) {
     });
   }
 
-  ref.onDispose(() => beatTimer?.cancel());
-
   final session = ref.watch(_sessionProvider).asData?.value;
   final mic = ref.watch(sonarMicProvider);
-  if (PlatformUtils.isAndroid && mic && session != null && session != 0) {
-    final sub = AndroidSonarSource.frames(session).listen(
-      (f) => feed.value = f,
-      onError: (_) => runBeat(), // effect refused on this device: follow the beat
-    );
-    ref.onDispose(sub.cancel);
-  } else {
-    runBeat();
+  StreamSubscription<SonarFrame>? sound;
+  var running = false;
+  void start() {
+    if (running) return;
+    running = true;
+    if (PlatformUtils.isAndroid && mic && session != null && session != 0) {
+      sound = AndroidSonarSource.frames(session).listen(
+        (f) => feed.value = f,
+        onError: (_) => runBeat(), // effect refused on this device: follow the beat
+      );
+    } else {
+      runBeat();
+    }
   }
+
+  void stop() {
+    running = false;
+    beatTimer?.cancel();
+    beatTimer = null;
+    sound?.cancel();
+    sound = null;
+  }
+
+  Timer? grace;
+  ref.onCancel(() {
+    grace?.cancel();
+    grace = Timer(_feedGrace, stop);
+  });
+  ref.onResume(() {
+    grace?.cancel();
+    start();
+  });
+  ref.onDispose(() {
+    grace?.cancel();
+    stop();
+  });
+  start();
   return feed;
 });
+
+/// How long the feed waits for another reader before it stops: long enough
+/// for one visual to hand over to the next.
+const Duration _feedGrace = Duration(seconds: 2);
+
+/// Gives [builder] the sound feed while the app is on screen, and silence
+/// (which lets the feed stop) while it is hidden.
+class SoundFeed extends ConsumerStatefulWidget {
+  final Widget Function(BuildContext context, ValueListenable<SonarFrame> feed) builder;
+  const SoundFeed({super.key, required this.builder});
+
+  @override
+  ConsumerState<SoundFeed> createState() => _SoundFeedState();
+}
+
+class _SoundFeedState extends ConsumerState<SoundFeed> {
+  static final ValueNotifier<SonarFrame> _silence = ValueNotifier(SonarFrame.silent);
+  late final AppLifecycleListener _lifecycle;
+  bool _showing = _shows(WidgetsBinding.instance.lifecycleState);
+
+  /// An unfocused window (`inactive`) is still on screen.
+  static bool _shows(AppLifecycleState? s) =>
+      s == null || s == AppLifecycleState.resumed || s == AppLifecycleState.inactive;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onStateChange: (s) {
+      if (_shows(s) != _showing) setState(() => _showing = _shows(s));
+    });
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(context, _showing ? ref.watch(sonarFeedProvider) : _silence);
+}
