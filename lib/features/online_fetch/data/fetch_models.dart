@@ -120,6 +120,7 @@ class FetchCandidate {
   /// The artist; for a playlist, who made it.
   final String artist;
   final String album;
+  final String? isrc;
   final double score;
   final FetchKind kind;
   final FetchSearchType type;
@@ -130,12 +131,19 @@ class FetchCandidate {
   /// Already in the Navidrome library under this exact title and artist.
   final bool inLibrary;
 
+  /// The server explicitly checked and found no copy. An old answer that
+  /// omits the verdict can still be picked by hand.
+  final bool missingFromLibrary;
+
   /// The library has a song of this name, but another cut (a commentary clip,
   /// a live take, a different length): this one can still be downloaded.
   final bool otherVersion;
 
   /// The AI check has looked at this result.
   final bool aiChecked;
+
+  /// Explicitly rejected by the result check, even when labelled original.
+  final bool wrongSong;
 
   /// Album art the source shows with this result (a public CDN image).
   final String? coverUrl;
@@ -156,10 +164,13 @@ class FetchCandidate {
     required this.title,
     required this.artist,
     required this.album,
+    this.isrc,
     required this.score,
     required this.kind,
     required this.inLibrary,
+    this.missingFromLibrary = false,
     required this.aiChecked,
+    this.wrongSong = false,
     this.coverUrl,
     this.type = FetchSearchType.song,
     this.trackCount,
@@ -176,11 +187,14 @@ class FetchCandidate {
         title: j['title'] as String? ?? '',
         artist: j['artist'] as String? ?? '',
         album: j['album'] as String? ?? '',
+        isrc: j['isrc'] as String?,
         score: (j['score'] as num?)?.toDouble() ?? 0,
         kind: FetchKind.parse(j['kind']),
         inLibrary: j['library'] == 'in_library',
+        missingFromLibrary: j['library'] == 'not_found',
         otherVersion: j['library'] == 'other_version',
         aiChecked: j['llm'] != null,
+        wrongSong: j['llm'] is Map && j['llm']['is_requested_song'] == false,
         coverUrl: j['cover_url'] as String?,
         type: FetchSearchType.parse(j['type']),
         trackCount: (j['track_count'] as num?)?.toInt(),

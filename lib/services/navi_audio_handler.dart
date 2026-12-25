@@ -2288,11 +2288,11 @@ class NaviAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   Future<void> addAllToQueue(List<Song> songs) =>
       songs.isEmpty ? Future.value() : _edit('append ${songs.length}', () => _addAllToQueueUnlocked(songs));
 
-  Future<void> _addAllToQueueUnlocked(List<Song> songs) async {
+  Future<void> _addAllToQueueUnlocked(List<Song> songs, {bool remember = true}) async {
     final wasEmpty = _currentQueue.isEmpty;
     final end = _currentQueue.length;
     _currentQueue.addAll(songs);
-    _unshuffledQueue.addAll(songs);
+    if (remember) _unshuffledQueue.addAll(songs);
 
     if (wasEmpty) {
       await _rebuildSourceUnlocked(0);
@@ -2589,21 +2589,12 @@ class NaviAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   // ---------------------------------------------------------------------------
   // 7. Smart Local Shuffle
   //
-  // FIX-LAG: count is now capped at _maxServerRequestCount (15).
-  //
-  // computeSmartLocalOrder() — Phase 1: HTTP fetch only, no platform channel.
-  // commitSmartLocalOrder()  — Phase 2: apply order to player.
-  // smartLocalShuffle()      — convenience wrapper (compute + commit).
-  //
-  // The count cap means:
-  //   • Initial load: server receives count=15 instead of count=N.
-  //     Response time drops from proportional-to-N to flat ~200ms.
-  //   • setAudioSource: called with 16 sources (seed + 15) not N sources.
-  //     Platform channel work drops by ~(N-16)/N.
-  //   • Pool-based refill: each batch is also 15 songs max.
-  // ---------------------------------------------------------------------------
+  // Refill songs are already part of the original playlist. Appending
+  // them to the unshuffled order again would duplicate them on shuffle-off.
+  Future<void> appendSmartLocalBatch(List<Song> songs) =>
+      _edit('smart append', () => _addAllToQueueUnlocked(songs, remember: false));
 
-  /// Phase 2: apply pre-computed order to _currentQueue and the player.
+  /// Apply a smart order while keeping the active source.
   Future<void> commitSmartLocalOrder({
     required List<Song> pastAndPresent,
     required List<Song> orderedFuture,
@@ -2622,21 +2613,12 @@ class NaviAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     required int anchorIndex,
     required bool preferMoveBasedReorder,
   }) async {
-    debugPrint('🎵 [NaviAudioHandler] commitSmartLocalOrder: past=${pastAndPresent.length}, future=${orderedFuture.length}');
-    for (int i = 0; i < orderedFuture.length; i++) {
-      debugPrint('   Next ${i + 1}. ${orderedFuture[i].title}');
-    }
-    // Capture the audio engine's active song before replacing the in-memory
-    // queue. A Smart Shuffle refill can finish at the same moment playback
-    // advances, so the caller's numeric anchor may already be stale.
-    String? activeSongId;
-    if (preferMoveBasedReorder && _currentQueue.isNotEmpty) {
-      final liveIndex = currentIndex;
-      if (liveIndex >= 0 && liveIndex < _currentQueue.length) {
-        activeSongId = _currentQueue[liveIndex].id;
-      }
-    }
-
+    // A pending skip or a natural advance while waiting for the source
+    // lock wins. Its new song might not exist in the proposed tail.
+    if (preferMoveBasedReorder && (currentIndex != anchorIndex || _targetIndex != null)) return;
+    final activeSongId = preferMoveBasedReorder ? pastAndPresent.last.id : null;
+    // A different selection can have exactly the same length.
+    _offlinePathsCache = null;
     _currentQueue = [...pastAndPresent, ...orderedFuture];
     await _updateQueueAfterAnchor(
       anchorIndex,

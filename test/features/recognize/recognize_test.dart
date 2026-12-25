@@ -8,6 +8,8 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart' hide PlayerState;
 import 'package:navivibe/core/theme.dart';
+import 'package:navivibe/features/online_fetch/data/fetch_models.dart';
+import 'package:navivibe/features/online_fetch/data/online_fetch_api.dart';
 import 'package:navivibe/features/online_fetch/logic/online_fetch_providers.dart';
 import 'package:navivibe/features/recognize/data/mic_recorder.dart';
 import 'package:navivibe/features/recognize/data/recognize_api.dart';
@@ -100,6 +102,49 @@ class _FakePlayer extends StateNotifier<PlayerState> implements PlayerNotifier {
 class _FakeSubsonic extends Fake implements SubsonicService {
   @override
   String getCoverArtUrl(String? id, {int? size}) => '';
+}
+
+class _Fetch extends Fake implements OnlineFetchApi {
+  final downloads = <int>[];
+
+  @override
+  Future<int> startSearch(
+    String query, {
+    FetchSearchType type = FetchSearchType.song,
+    bool force = false,
+  }) async {
+    expect(query, 'Blue Moon Echo');
+    return 7;
+  }
+
+  @override
+  Future<FetchSearch> search(int id) async => FetchSearch.fromJson({
+    'id': id,
+    'status': 'done',
+    'candidates': [
+      {
+        'id': 43,
+        'title': 'Blue Moon',
+        'artist': 'Echo',
+        'kind': 'original',
+        'library': 'not_found',
+      },
+    ],
+  });
+
+  @override
+  Future<int> startDownload(int candidateId) async {
+    downloads.add(candidateId);
+    return 8;
+  }
+
+  @override
+  Future<FetchJob> job(int id) async => FetchJob(
+    id: id,
+    candidateId: 43,
+    phase: FetchJobPhase.duplicate,
+    songId: 'indexed',
+  );
 }
 
 const _inLibrary = RecognizeResult(
@@ -365,7 +410,7 @@ void main() {
     late _FakePlayer player;
     late _FakeMic mic;
 
-    Widget app(RecognizeResult result, {bool online = false}) {
+    Widget app(RecognizeResult result, {bool online = false, _Fetch? fetch}) {
       mic = _FakeMic();
       player = _FakePlayer(
         PlayerState(
@@ -389,6 +434,7 @@ void main() {
             (ref, id) async => makeSong(id: id, title: 'Kanmani Anbodu'),
           ),
           onlineFetchEnabledProvider.overrideWith((ref) async => online),
+          if (fetch != null) onlineFetchApiProvider.overrideWithValue(fetch),
         ],
         child: Builder(
           builder: (context) {
@@ -464,6 +510,39 @@ void main() {
         expect(find.text('Rowdy Baby'), findsOneWidget);
         expect(find.text('Play Now'), findsNothing);
         expect(find.text('Download'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'a trusted song goes from search to download to library controls',
+      (tester) async {
+        final fetch = _Fetch();
+        await tester.pumpWidget(
+          app(
+            const RecognizeResult(
+              recognized: true,
+              title: 'Blue Moon',
+              artist: 'Echo',
+              score: .94,
+              autoDownloadSafe: true,
+            ),
+            online: true,
+            fetch: fetch,
+          ),
+        );
+        await listen(tester);
+        expect(find.text('Looking for this recording online…'), findsOneWidget);
+        await tester.pump(OnlineSearchController.pollEvery);
+        await tester.pump();
+        expect(fetch.downloads, [43]);
+        expect(find.text('Preparing download…'), findsOneWidget);
+        await tester.pump(FetchJobsController.pollEvery);
+        await tester.pumpAndSettle();
+        expect(find.text('Play Now'), findsOneWidget);
+        await tester.tap(find.text('Play Now'));
+        await tester.pump();
+        expect(player.queued.single.single.id, 'indexed');
+        expect(fetch.downloads, [43]);
       },
     );
 

@@ -205,6 +205,35 @@ void main() {
   });
 
   group('Queue management', () {
+    test('smart order leaves an advanced song and the original order intact', () async {
+      final songs = [_song(id: '1'), _song(id: '2'), _song(id: '3')];
+      await handler.setQueue(songs, 1);
+      await handler.commitSmartLocalOrder(
+        pastAndPresent: [songs.first],
+        orderedFuture: [_song(id: '4'), _song(id: '5')],
+        anchorIndex: 0,
+        preferMoveBasedReorder: true,
+      );
+      expect(handler.currentIndex, 1);
+      expect(handler.currentQueue, songs);
+    });
+
+    test('smart order can substitute new songs without replacing the playing source', () async {
+      final songs = [_song(id: '1'), _song(id: '2'), _song(id: '3')];
+      await handler.setQueue(songs, 0);
+      final source = mockPlayer.audioSource;
+      final active = source!.sequence.first;
+      final replacements = [_song(id: '4'), _song(id: '5')];
+      await handler.commitSmartLocalOrder(
+        pastAndPresent: [songs.first],
+        orderedFuture: replacements,
+        anchorIndex: 0,
+        preferMoveBasedReorder: true,
+      );
+      expect(handler.currentQueue, [songs.first, ...replacements]);
+      expect(mockPlayer.audioSource!.sequence.first, same(active));
+    });
+
     test('setQueue stores songs in correct order', () async {
       final songs = [_song(id: '1'), _song(id: '2'), _song(id: '3')];
       await handler.setQueue(songs, 0);

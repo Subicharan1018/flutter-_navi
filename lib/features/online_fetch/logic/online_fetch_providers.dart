@@ -114,6 +114,10 @@ class OnlineSearchState {
 /// autoDispose: polling stops when the sheet closes. Every poll loop ends on
 /// its own — settled, failed, or [maxWait] reached.
 class OnlineSearchController extends Notifier<OnlineSearchState> {
+  /// Background lookups must yield to a newer, deliberate search.
+  final bool retrySuperseded;
+  OnlineSearchController({this.retrySuperseded = true});
+
   @visibleForTesting
   static Duration pollEvery = const Duration(milliseconds: 1500);
 
@@ -215,7 +219,7 @@ class OnlineSearchController extends Notifier<OnlineSearchState> {
         last = s;
         if (!ref.mounted || gen != _generation) return;
         if (s.status == FetchSearchStatus.superseded) {
-          if (!retried) return await _run(base, create, retried: true);
+          if (retrySuperseded && !retried) return await _run(base, create, retried: true);
           state = base.withResult(search: s);   // the body shows nothing for it
           return;
         }
@@ -373,11 +377,11 @@ class FetchJobsController extends Notifier<FetchDownloads> {
   Duration get _interval => pollEvery * (state.activeCount < 1 ? 1 : state.activeCount);
 
   /// Starts downloading one song unless it's already on its way or done.
-  Future<void> download(int candidateId, {String? coverUrl}) async {
+  Future<void> download(int candidateId, {String? coverUrl, String? title, String? artist}) async {
     final existing = state.jobFor(candidateId);
     if (existing != null && existing.phase != FetchJobPhase.failed) return;
     _cover[candidateId] = coverUrl;
-    _putJob(FetchJob(id: 0, candidateId: candidateId, phase: FetchJobPhase.preparing));
+    _putJob(FetchJob(id: 0, candidateId: candidateId, phase: FetchJobPhase.preparing, title: title, artist: artist));
     final api = ref.read(onlineFetchApiProvider);
     final int jobId;
     try {

@@ -20,6 +20,7 @@ import 'package:navivibe/features/ai_shuffle/logic/shuffle_providers.dart';
 import 'package:navivibe/features/offline/logic/offline_providers.dart';
 import 'package:navivibe/models/playlist.dart';
 import 'package:navivibe/models/song.dart';
+import 'package:navivibe/providers/library_provider.dart' show isOfflineProvider;
 import 'package:navivibe/providers/player_provider.dart' hide PlayerState;
 import 'package:navivibe/providers/settings_provider.dart';
 import 'package:navivibe/services/listening_event_collector.dart';
@@ -281,6 +282,13 @@ class TestAudioHandler extends NaviAudioHandler {
     unshuffledQueue.addAll(unshuffledSongs ?? songs);
   }
 
+  int smartCommits = 0;
+
+  @override
+  Future<void> skipToNext() async {
+    await (player as ControlledAudioPlayer).emitCurrentIndex(currentIndex + 1);
+  }
+
   @override
   Future<void> commitSmartLocalOrder({
     required List<Song> pastAndPresent,
@@ -288,6 +296,7 @@ class TestAudioHandler extends NaviAudioHandler {
     required int anchorIndex,
     bool preferMoveBasedReorder = false,
   }) async {
+    smartCommits++;
     currentQueue = [...pastAndPresent, ...orderedFuture];
   }
 
@@ -346,6 +355,7 @@ class MockShuffleRepository extends Fake implements ShuffleRepository {
   final List<FeedbackRequest> feedbackRequests = [];
 
   /// Configurable response generator or delay
+  Completer<void>? gate;
   Duration? artificialDelay;
   bool shouldThrowError = false;
 
@@ -387,6 +397,7 @@ class MockShuffleRepository extends Fake implements ShuffleRepository {
       'playlistId': playlistId,
     });
 
+    if (gate != null) await gate!.future;
     if (artificialDelay != null) {
       await Future.delayed(artificialDelay!);
     }
@@ -480,7 +491,7 @@ void main() {
   late MockShuffleRepository mockRepo;
   late ProviderContainer container;
 
-  void setupContainer({List<Song>? librarySongs, List<Playlist>? saved}) {
+  void setupContainer({List<Song>? librarySongs, List<Playlist>? saved, bool offline = false}) {
     cache = MockPlaylistCacheService();
     subsonicService = MockSubsonicService(cache);
     player = ControlledAudioPlayer();
@@ -493,6 +504,7 @@ void main() {
 
     container = ProviderContainer(
       overrides: [
+        if (offline) isOfflineProvider.overrideWithValue(true),
         audioHandlerProvider.overrideWithValue(handler),
         subsonicServiceProvider.overrideWithValue(subsonicService),
         listenerCollectorProvider.overrideWithValue(collector),
@@ -537,6 +549,124 @@ void main() {
   }
 
   group('Smart Shuffle Lifecycle & Queue Scenarios', () {
+    test('play and Next work before ranking; only the remaining tail changes', () async {
+      final songs = generatePlaylist(350);
+      setupContainer(librarySongs: songs);
+      final gate = mockRepo.gate = Completer<void>();
+      final notifier = container.read(playerProvider.notifier);
+      await notifier.playPlaylist(songs, shuffle: true).timeout(const Duration(seconds: 2));
+      final provisional = List.of(handler.currentQueue);
+      final request = mockRepo.getNextCalls.single;
+      final sample = request['candidates'] as List<String>;
+      expect(player.playing, isTrue);
+      expect(gate.isCompleted, isFalse);
+      expect(provisional, hasLength(17));
+      expect(sample.toSet(), hasLength(150));
+      expect(sample, isNot(contains(provisional.first.title)));
+      expect(request['count'], 16);
+      await notifier.playNext();
+      await Future<void>.delayed(Duration.zero);
+      expect(handler.currentIndex, 1);
+      gate.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(handler.smartCommits, 1);
+      expect(handler.currentQueue.take(2), provisional.take(2));
+      expect(handler.currentQueue[2].title, sample.last);
+      expect(handler.currentQueue, hasLength(17));
+      expect(player.seekCallCount, 0);
+      expect(player.playing, isTrue);
+
+      await simulateNaturalTrackCompletion(notifier, nextIndex: 13, finishingSong: handler.currentQueue[1]);
+      final refill = mockRepo.getNextCalls.last;
+      expect(mockRepo.getNextCalls, hasLength(2));
+      expect(refill['count'], 16);
+      expect(refill['candidates'], hasLength(150));
+      expect(handler.currentQueue.map((s) => s.id).toSet(), hasLength(33));
+    });
+
+    test('late reply cannot overwrite a new playlist or pollute its session', () async {
+      final songs = generatePlaylist(200);
+      setupContainer(librarySongs: songs);
+      final gate = mockRepo.gate = Completer<void>();
+      final notifier = container.read(playerProvider.notifier);
+      await notifier.playPlaylist(songs, shuffle: true);
+      final next = createTestSong(id: 'replacement', title: 'Replacement');
+      await notifier.playPlaylist([next], shuffle: true);
+      gate.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(handler.currentQueue, [next]);
+      expect(handler.smartCommits, 0);
+      expect(container.read(shuffleQueueProvider).batches, isEmpty);
+    });
+
+    test('Play Next and append win over a pending response and stay out of refills', () async {
+      final songs = generatePlaylist(35);
+      setupContainer(librarySongs: songs);
+      final gate = mockRepo.gate = Completer<void>();
+      final notifier = container.read(playerProvider.notifier);
+      await notifier.playPlaylist(songs, shuffle: true);
+      final extras = songs.where((s) => !handler.currentQueue.contains(s)).take(2).toList();
+      await notifier.insertNext(extras.first);
+      await notifier.addToQueue(extras.last);
+      gate.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(handler.currentQueue[1], extras.first);
+      expect(handler.currentQueue.last, extras.last);
+      expect(handler.smartCommits, 0);
+      await simulateNaturalTrackCompletion(notifier, nextIndex: 15, finishingSong: handler.currentQueue.first);
+      expect(handler.currentQueue.map((s) => s.id), unorderedEquals(songs.map((s) => s.id)));
+    });
+
+    for (final offline in [true, false]) {
+      test('local queue and refill survive ${offline ? "offline" : "failed ranking"}', () async {
+        final songs = generatePlaylist(32);
+        setupContainer(librarySongs: songs, offline: offline);
+        mockRepo.shouldThrowError = true;
+        final notifier = container.read(playerProvider.notifier);
+        await notifier.playPlaylist([...songs, ...songs], shuffle: true);
+        expect(player.playing, isTrue);
+        expect(handler.currentQueue, hasLength(17));
+        await simulateNaturalTrackCompletion(notifier, nextIndex: 13, finishingSong: handler.currentQueue.first);
+        expect(mockRepo.getNextCalls, hasLength(offline ? 0 : 2));
+        expect(handler.currentQueue.map((s) => s.id), unorderedEquals(songs.map((s) => s.id)));
+      });
+    }
+
+    test('displaced songs return to the pool and all IDs appear exactly once', () async {
+      final songs = generatePlaylist(47);
+      setupContainer(librarySongs: songs);
+      final notifier = container.read(playerProvider.notifier);
+      await notifier.playPlaylist(songs, shuffle: true);
+      await Future<void>.delayed(Duration.zero);
+      for (final i in [13, 29]) {
+        await simulateNaturalTrackCompletion(notifier, nextIndex: i, finishingSong: handler.currentQueue[i - 1]);
+      }
+      expect(mockRepo.getNextCalls.map((r) => r['count']), [16, 16, 14]);
+      expect(handler.unshuffledQueue, songs);
+      expect(handler.currentQueue.map((s) => s.id), unorderedEquals(songs.map((s) => s.id)));
+    });
+
+    test('fast skips can refill before the first request completes', () async {
+      final songs = generatePlaylist(200);
+      setupContainer(librarySongs: songs);
+      final gate = mockRepo.gate = Completer<void>();
+      final notifier = container.read(playerProvider.notifier);
+      await notifier.playPlaylist(songs, shuffle: true);
+      final first = List.of(handler.currentQueue);
+      mockRepo.gate = null;
+      mockRepo.customOrderStrategy = (sample) => ['unknown', sample.last, sample.last];
+      await simulateNaturalTrackCompletion(notifier, nextIndex: 13, finishingSong: first.first);
+      expect(handler.currentQueue, hasLength(33));
+      expect(handler.smartCommits, 1);
+      expect(handler.currentQueue[17].title, mockRepo.getNextCalls.last['candidates'].last);
+      gate.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(handler.currentQueue.take(17), first);
+      expect(handler.smartCommits, 1);
+      expect(container.read(shuffleQueueProvider).batches, hasLength(1));
+      expect(handler.currentQueue.map((s) => s.id).toSet(), hasLength(33));
+    });
+
     test('Scenario 1: Initial Playback with 16-song batch from large playlist', () async {
       final playlist = generatePlaylist(50);
       setupContainer(librarySongs: playlist);
@@ -556,11 +686,11 @@ void main() {
       expect(state.currentIndex, equals(0));
       expect(state.shuffleMode, isTrue);
 
-      // Verify repo received candidates count of 16
+      // All 49 remaining songs compete for 16 slots.
       expect(mockRepo.getNextCalls.length, equals(1));
       final firstCall = mockRepo.getNextCalls.first;
       expect(firstCall['count'], equals(16));
-      expect(firstCall['candidates'].length, equals(16));
+      expect(firstCall['candidates'].length, equals(49));
 
       // Audio handler should match Riverpod state
       expect(handler.currentQueue.length, equals(17));

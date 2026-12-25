@@ -18,6 +18,29 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2026-12-25 · Codex · codex/smart-shuffle
+- Did: Smart Local starts with a seed and up to 16 playable songs. Both startup and
+  refill rank up to 150 candidates asynchronously and retain unused songs. Added
+  optional smart-local-v1 and identify-local-v1 server packages. Personal builds
+  can fetch a verified missing recording. Public builds retain the download gate.
+- Verified: `flutter test --no-pub test/features/ai_shuffle/smart_shuffle_lifecycle_scenarios_test.dart test/services/audio_handler_reorder_test.dart test/providers/player_provider_shuffle_bug_test.dart`
+  46 passed, 0 failed, 0 skipped. `flutter test --no-pub test/features/recognize test/features/online_fetch`
+  132 passed, 0 failed, 0 skipped. Isolated Python checks on source copies with
+  synthetic data passed 31 shuffle and 13 Identify tests. Both rollbacks tested.
+- Open: no live installation. Real playback latency, microphone matches and
+  downloads not verified. Missing tracks require a separate reference index.
+- Release: normal push after merged checks.
+
+### 2026-12-25 · Codex · codex/new-features (Identify research)
+- Did: traced voice typing vs Identify. Identify sends an 11-second clip to a
+  full-file matcher ([AcoustID FAQ](https://acoustid.org/faq)). Download opens
+  online search. No app or server changes.
+- Open: compare ACRCloud and Android ShazamKit on noisy clips and dubbed tracks.
+  Carry recording IDs through recognition and fetch before auto-selecting a
+  download. Confirm ambiguous versions and skip duplicates.
+- Verified: source and provider documentation review only. Recognition and
+  downloads not verified. No Flutter runs or release for this research.
+
 ### 2026-12-25 · Codex · codex/new-features
 - Did: Stats Top Artists portraits and labels open the artist page via the cached
   artist index or an exact search match. Added regression tests for both paths.

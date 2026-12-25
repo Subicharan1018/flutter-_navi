@@ -15,9 +15,11 @@ import '../../../widgets/desktop_dialogs.dart';
 import '../../../widgets/instruments/sound_trace.dart';
 import '../../../widgets/ui/action_sheet.dart';
 import '../../../widgets/ui/media.dart';
+import '../../online_fetch/data/fetch_models.dart';
 import '../../online_fetch/logic/online_fetch_providers.dart';
 import '../../online_fetch/ui/online_search_sheet.dart';
 import '../data/recognize_models.dart';
+import '../logic/identified_download.dart';
 import '../logic/recognize_controller.dart';
 
 const _pad = EdgeInsets.symmetric(horizontal: Space.gutter);
@@ -497,24 +499,50 @@ class _NotInLibrary extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ThemeTokens.of(context);
     final online = ref.watch(onlineFetchEnabledProvider).asData?.value ?? false;
+    final lookup = online && result.canAutoDownload
+        ? ref.watch(identifiedDownloadProvider(result))
+        : null;
+    final id = lookup?.asData?.value;
+    final job = id == null
+        ? null
+        : ref.watch(fetchJobsProvider.select((jobs) => jobs.jobFor(id)));
+    if (job?.songId != null &&
+        (job!.phase == FetchJobPhase.ready ||
+            job.phase == FetchJobPhase.duplicate)) {
+      return _LibraryActions(
+        song: ref.watch(recognizedSongProvider(job.songId!)),
+        hostContext: hostContext,
+      );
+    }
+    final looking = lookup?.isLoading == true;
+    final message = switch (job?.phase) {
+      FetchJobPhase.preparing => 'Preparing download…',
+      FetchJobPhase.downloading => 'Downloading your song…',
+      FetchJobPhase.adding => 'Adding to your library…',
+      FetchJobPhase.ready => 'Added to your library.',
+      FetchJobPhase.duplicate => 'Already in your library.',
+      FetchJobPhase.rejected => 'Lossless audio isn’t available.',
+      FetchJobPhase.blocked => kBlockedByAuthor,
+      FetchJobPhase.failed => job?.error ?? 'Download didn’t finish.',
+      null when looking => 'Looking for this recording online…',
+      null when lookup != null => 'Check the recording before downloading.',
+      null when online => 'It isn’t in your library yet.',
+      null => 'It isn’t in your library.',
+    };
     return Padding(
       padding: _pad,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            online
-                ? 'It isn’t in your library yet.'
-                : 'It isn’t in your library.',
-            style: t.body,
-            textAlign: TextAlign.center,
-          ),
-          if (online) ...[
+          Text(message, style: t.body, textAlign: TextAlign.center),
+          if (online &&
+              !looking &&
+              (job == null || job.phase == FetchJobPhase.failed)) ...[
             const SizedBox(height: Space.md),
             Center(
               child: TintedButton(
-                label: 'Download',
+                label: lookup == null ? 'Download' : 'Search Online',
                 filled: true,
                 onTap: () {
                   Navigator.of(context).pop();

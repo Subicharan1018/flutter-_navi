@@ -289,11 +289,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   static const int _smartLocalRefillThreshold = 3;
   static const int _maxQueueSize = 50;
 
-  Completer<void>? _smartLocalFetchCompleter;
-
-  bool get _isFetchingSmartLocal =>
-      _smartLocalFetchCompleter != null &&
-      !_smartLocalFetchCompleter!.isCompleted;
+  static const int _smartLocalSampleSize = 150;
 
   String _nextSourceContext = 'autoplay';
   String _nextTransitionType = 'autoplay';
@@ -2528,11 +2524,9 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   // ── Playlist pool helpers ─────────────────────────────────────────────────
 
   /// Initialise the pool with all playlist songs except the seed song.
-  /// Shuffles the pool so the server sees variety across refill batches.
   void _initPlaylistPool(List<Song> allSongs, String seedId) {
-    _playlistPool = List<Song>.from(allSongs)
-      ..removeWhere((s) => s.id == seedId)
-      ..shuffle(Random());
+    final seen = {seedId};
+    _playlistPool = [for (final song in allSongs) if (seen.add(song.id)) song];
   }
 
   /// Remove songs already in the queue from the pool (called after each
@@ -2556,14 +2550,22 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     _trackedIndexForCompletion = liveQueue.isEmpty ? -1 : liveIndex;
   }
 
-  /// Take up to [_smartLocalBatchSize] songs from the front of the pool.
-  /// Returns an empty list when the pool is exhausted.
-  List<Song> _takeFromPool([int? count]) {
-    final n = min(count ?? _smartLocalBatchSize, _playlistPool.length);
-    if (n == 0) return [];
-    final batch = _playlistPool.sublist(0, n);
-    _playlistPool = _playlistPool.sublist(n);
-    return batch;
+  /// Partial Fisher-Yates: draw a fresh sample, reserving only the playable
+  /// tail. The other candidates remain available even if the request fails.
+  ({List<Song> sample, List<Song> tail}) _stageSmartBatch() {
+    final random = Random();
+    final pool = _playlistPool;
+    final n = min(pool.length, _smartLocalSampleSize);
+    for (var i = 0; i < n; i++) {
+      final j = i + random.nextInt(pool.length - i);
+      final temp = pool[i];
+      pool[i] = pool[j];
+      pool[j] = temp;
+    }
+    final sample = pool.sublist(0, n);
+    final tail = sample.take(_smartLocalBatchSize).toList();
+    pool.removeRange(0, tail.length);
+    return (sample: sample, tail: tail);
   }
 
   @override
@@ -2670,25 +2672,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   // ---------------------------------------------------------------------------
   // playPlaylist
   //
-  // FIX-SHUFFLE-LAG + 16-song smart queue:
-  //
-  // OLD: load ALL songs → HTTP fetch for full count → setAudioSource(all)
-  //      → lag = HTTP wait + building N audio sources
-  //
-  // NEW (smartLocal):
-  //   1. Pick random start song.
-  //   2. Build _playlistPool from remaining songs (shuffled).
-  //   3. Take first batch (up to 16) from pool.
-  //   4. HTTP fetch: ask server to order those 16 relative to seed.
-  //      count=16 instead of count=N — much faster response.
-  //   5. setAudioSource with only [seed + 16] = 17 sources total.
-  //      Playback starts immediately.
-  //   6. When song 13 starts, _triggerSmartLocalFetchIfNeeded() fires,
-  //      takes next 16 from pool, fetches ordering, appends silently.
-  //
-  // The pool enforces client-side playlist isolation — songs outside the
-  // original playlist.songs list never enter the queue.
-  // ---------------------------------------------------------------------------
+  // Smart Local plays a random seed and a provisional tail immediately.
+  // Only the still-unplayed tail can be replaced by the background request.
   Future<void> playPlaylist(
     List<Song> songs, {
     bool shuffle = false,
@@ -2754,68 +2739,13 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
         // ── Smart Local: 16-song initial load, pool-based refill ──────────
         if (settings.shuffleAlgorithm == ShuffleAlgorithm.smartLocal) {
-          // 1. Initialise pool with all songs except the seed.
+          _markTransition('user_selected', index: 0);
           _initPlaylistPool(songs, currentSong.id);
-
-          // 2. Take the first batch from the pool (up to 16).
-          final firstBatch = _takeFromPool(_smartLocalBatchSize);
-
-          // 3. Ask server to order the first batch relative to seed.
-          final shuffleNotifier = _ref.read(shuffleQueueProvider.notifier);
-          shuffleNotifier.initSession(); // Fix: Ensure session exists for feedback
-          List<Song>? ordered;
-          try {
-            final candidateTitles = firstBatch.map((s) => s.title).toList();
-
-            shuffleNotifier.recordPlay(
-              title: currentSong.title,
-              listenRatio: 1.0,
-              endReason: 'natural',
-            );
-
-            debugPrint('🎵 [PlayerProvider] shuffleNotifier.fetchNext(source: smart, candidates: ${candidateTitles.length})');
-            // source: 'smart' because playPlaylist has no Navidrome playlistId.
-            // candidates constrains the server to score only the pool batch.
-            final response = await shuffleNotifier.fetchNext(
-              source: 'smart',
-              playlistName: playlistName,
-              candidates: candidateTitles,
-              count: firstBatch.length,
-            );
-            if (!mounted) return;
-
-            // Map recommendations back to local Songs using title+artist compound key
-            // to handle same-title remixes common in Tamil film music.
-            final resolved = <Song>[];
-            for (final rec in response.queue) {
-              final match = songs.firstWhereOrNull(
-                (s) =>
-                    s.title.toLowerCase() == rec.title.toLowerCase() &&
-                    s.artist.toLowerCase() == rec.composer.toLowerCase(),
-              ) ?? songs.firstWhereOrNull(
-                // Fallback to title-only if artist mismatch (e.g. various-artists albums)
-                (s) => s.title.toLowerCase() == rec.title.toLowerCase(),
-              );
-              if (match != null && !resolved.contains(match)) {
-                resolved.add(match);
-              }
-            }
-
-            // Pad with any unmatched firstBatch songs to guarantee ~16 songs
-            for (final s in firstBatch) {
-              if (!resolved.contains(s) && resolved.length < firstBatch.length) {
-                resolved.add(s);
-              }
-            }
-            ordered = resolved;
-          } catch (e) {
-            debugPrint('[Smart Local Init] API Error: $e');
-            ordered = null;
-          }
-
-          // 4. Build initial queue: seed + ordered batch (or raw batch on
-          //    server failure). Pool songs not in this batch stay in pool.
-          final initialQueue = [currentSong, ...(ordered ?? firstBatch)];
+          final batch = _stageSmartBatch();
+          final initialQueue = [currentSong, ...batch.tail];
+          _ref.read(shuffleQueueProvider.notifier)
+            ..initSession()
+            ..recordPlay(title: currentSong.title, listenRatio: 1.0, endReason: 'natural');
 
           // Emit shuffleMode:true together with the ready queue in one
           // copyWith so no intermediate state is ever broadcast.
@@ -2839,10 +2769,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
           _startPositionTick();
           player.play();
 
-          // 5. Remove anything we just queued from the pool (safety drain).
-          _drainPoolOfQueuedSongs();
-
-          // v3.0.0: session reset is handled server-side; no client call needed.
+          unawaited(_orderSmartBatch(currentSong, batch, _queueEpoch));
         } else {
           // ── Other algorithms: original behaviour, full pool ──────────────
           _playlistPool = [];
@@ -3737,125 +3664,104 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   }
 
   // ---------------------------------------------------------------------------
-  // Smart Local — pool-based refill at song 13
-  //
-  // How it works:
-  //   Triggered from currentIndexStream when remainingAhead <= 3 AND
-  //   _playlistPool is not empty.
-  //
-  //   1. Snapshot anchor (safeIndex, pastAndPresent).
-  //   2. Take next batch (up to 16) from _playlistPool.
-  //   3. Concurrently:
-  //      A. HTTP fetch: ask server to order the batch from current song.
-  //      B. addAllToQueue(batch): append sources to ConcatenatingAudioSource.
-  //   4. commitSmartLocalOrder with move-based reorder (no rebuffer).
-  //   5. Drain pool of anything now in queue.
-  //
-  // Pool enforcement: only songs originally in playlist.songs ever appear.
-  // The server cannot inject outside songs because the candidate list (batch)
-  // is taken entirely from _playlistPool, which came from the original
-  // playlist. Songs already queued ahead (existingFuture) are preserved in
-  // place and never sent to the server for reordering.
-  // ---------------------------------------------------------------------------
-
+  // Stage under the lock, then release it immediately. If the listener
+  // skips through a whole batch, another refill can supersede a slow one.
   void _triggerSmartLocalFetchIfNeeded() {
-    if (_isFetchingSmartLocal) return;
-    if (_playlistPool.isEmpty) return;
-
-    final currentSong = state.currentSong;
-    if (currentSong == null) return;
-    if (_lastFetchedForSongId == currentSong.id) return;
-
-    _lastFetchedForSongId = currentSong.id;
-    _fetchAndReorderSmartLocal(currentSong);
+    final epoch = _queueEpoch;
+    unawaited(_refillSmartLocal(epoch));
   }
 
-  Future<void> _fetchAndReorderSmartLocal(Song seedSong) async {
-    final fetchCompleter = Completer<void>();
-    _smartLocalFetchCompleter = fetchCompleter;
+  Future<void> _refillSmartLocal(int epoch) async {
     try {
-      debugPrint(
-        '[SMART LOCAL] Refilling queue for: ${seedSong.title} '
-        '(pool remaining: ${_playlistPool.length})',
-      );
-
-      // Phase 1 (locked): snapshot, take the next batch from the pool and
-      // append it, so it's playable even if the server never answers.
-      final snap = await _queueLock.run(() async {
-        final batch = _takeFromPool(_smartLocalBatchSize);
-        if (batch.isEmpty) return null;
-        final queue = _audioHandler.currentQueue;
-        final anchor = _audioHandler.currentIndex.clamp(0, queue.length - 1);
-        final ahead = queue.length > anchor + 1 ? queue.sublist(anchor + 1) : const <Song>[];
-        await _audioHandler.addAllToQueue(batch);
-        _syncQueueFromAudioHandler();
-        // Order the batch off the last song already queued, so transitions
-        // chain from what the listener will actually hear next.
-        return (batch: batch, epoch: _queueEpoch, seed: ahead.isNotEmpty ? ahead.last : seedSong);
-      });
-      if (snap == null) {
-        debugPrint('[SMART LOCAL] Pool exhausted — no more songs to queue');
-        return;
-      }
-
-      // Phase 2 (unlocked): ask the server to order the batch.
-      List<Song>? orderedBatch;
-      try {
-        final response = await _ref.read(shuffleQueueProvider.notifier).fetchNext(
-              source: 'smart',
-              playlistName: _currentPlaylistName,
-              candidates: [for (final s in snap.batch) s.title],
-              count: snap.batch.length,
-              seedTitle: snap.seed.title,
-            );
-        final byId = {for (final s in snap.batch) s.id: s};
-        orderedBatch = _resolveRecommendations(response.queue, byId);
-        final placed = {for (final s in orderedBatch) s.id};
-        orderedBatch.addAll(snap.batch.where((s) => !placed.contains(s.id)));
-        // ~5 % of the places are given to songs the AI did not choose for them,
-        // and flagged, so there is a fair baseline to evaluate it against.
-        orderedBatch = _applyHoldout(orderedBatch);
-      } catch (e) {
-        debugPrint('[Smart Local Refill] API Error: $e — batch stays in pool order');
-      }
-      if (!mounted || orderedBatch == null) return;
-
-      // Phase 3 (locked): commit the order if nothing superseded it.
       await _queueLock.run(() async {
-        final liveQueue = List<Song>.from(_audioHandler.currentQueue);
-        final liveIds = {for (final s in liveQueue) s.id};
-        if (_queueEpoch != snap.epoch) {
-          // The listener replaced/reshuffled the queue meanwhile. Songs from
-          // this batch that are no longer queued go back to the pool.
-          _playlistPool.addAll(snap.batch.where((s) => !liveIds.contains(s.id)));
-          return;
+        if (!mounted || epoch != _queueEpoch || !state.shuffleMode) return;
+        final queue = _audioHandler.currentQueue;
+        if (queue.isEmpty || queue.length - 1 - _audioHandler.currentIndex > _smartLocalRefillThreshold) return;
+        _drainPoolOfQueuedSongs();
+        if (_playlistPool.isEmpty) return;
+        final seed = queue.last;
+        final batch = _stageSmartBatch();
+        _queueEpoch++;
+        try {
+          await _audioHandler.appendSmartLocalBatch(batch.tail);
+        } catch (_) {
+          _playlistPool.addAll(batch.tail);
+          rethrow;
         }
-        final anchor = _audioHandler.currentIndex.clamp(0, liveQueue.length - 1);
-        final batchIds = {for (final s in snap.batch) s.id};
-        // Everything after the live song that isn't from this batch (earlier
-        // queue + anything inserted meanwhile) keeps its place, ahead of it.
-        final userUpcoming = [for (final s in liveQueue.sublist(anchor + 1)) if (!batchIds.contains(s.id)) s];
-        final stillAhead = [for (final s in orderedBatch!) if (liveQueue.indexWhere((q) => q.id == s.id) > anchor) s];
+        if (!mounted) return;
+        _syncQueueFromAudioHandler();
+        await _prunePlayedSongs();
+        unawaited(_orderSmartBatch(seed, batch, _queueEpoch));
+      });
+    } catch (e) {
+      debugPrint('[Smart Local] Could not append songs: $e');
+    }
+  }
+
+  Future<void> _orderSmartBatch(
+    Song seed,
+    ({List<Song> sample, List<Song> tail}) batch,
+    int epoch,
+  ) async {
+    if (batch.tail.isEmpty || _isOffline) return;
+    try {
+      final response = await _ref.read(shuffleQueueProvider.notifier).fetchNext(
+        stillWanted: () => mounted && epoch == _queueEpoch,
+        source: 'smart',
+        playlistName: _currentPlaylistName,
+        candidates: [for (final s in batch.sample) s.title],
+        count: batch.tail.length,
+        seedTitle: seed.title,
+      );
+      if (!mounted || epoch != _queueEpoch || response.queue.isEmpty) return;
+      final candidates = {for (final s in batch.sample) s.id: s};
+      // Older servers may include learned followers outside the sample.
+      // Never substitute a same-title cut for a known, out-of-pool ID.
+      final picks = _resolveRecommendations([
+        for (final rec in response.queue)
+          if ((rec.navidromeId ?? '').isEmpty || candidates.containsKey(rec.navidromeId)) rec,
+      ], candidates);
+      if (picks.isEmpty) return;
+      await _queueLock.run(() async {
+        // User edits and new playlists own the queue. Never return stale
+        // candidates to a pool that may belong to a different playlist.
+        if (!mounted || epoch != _queueEpoch) return;
+        final live = List<Song>.of(_audioHandler.currentQueue);
+        final anchor = _audioHandler.currentIndex;
+        if (anchor < 0 || anchor >= live.length - 1) return;
+        final start = live.length - batch.tail.length;
+        if (start < 0) return;
+        for (var i = 0; i < batch.tail.length; i++) {
+          if (live[start + i].id != batch.tail[i].id) return;
+        }
+        // Keep the played prefix, current track and any older upcoming
+        // tracks. Next may have advanced into the provisional tail.
+        final first = max(start, anchor + 1);
+        final used = {for (final s in live.take(first)) s.id};
+        final future = <Song>[];
+        for (final song in picks.followedBy(live.skip(first))) {
+          if (used.add(song.id)) future.add(song);
+          if (future.length == live.length - first) break;
+        }
         _suppressDepth++;
         try {
           await _audioHandler.commitSmartLocalOrder(
-            pastAndPresent: liveQueue.sublist(0, anchor + 1),
-            orderedFuture: [...userUpcoming, ...stillAhead],
+            pastAndPresent: live.sublist(0, anchor + 1),
+            orderedFuture: [...live.sublist(anchor + 1, first), ..._applyHoldout(future)],
             anchorIndex: anchor,
             preferMoveBasedReorder: true,
           );
+          if (!mounted) return;
           _syncQueueFromAudioHandler();
+          _playlistPool.addAll(live.skip(first).where((s) => !used.contains(s.id)));
           _drainPoolOfQueuedSongs();
-          await _prunePlayedSongs();
+          _persistState();
         } finally {
           _suppressDepth--;
         }
-        debugPrint('[SMART LOCAL] Refill complete. Queue: ${state.queue.length}  Pool: ${_playlistPool.length}');
       });
     } catch (e) {
-      debugPrint('[SMART LOCAL] Refill failed: $e');
-    } finally {
-      fetchCompleter.complete();
+      debugPrint('[Smart Local] Keeping provisional queue: $e');
     }
   }
 

@@ -155,6 +155,7 @@ class ShuffleQueueNotifier extends StateNotifier<ShuffleQueueState> {
 
   // Session ID — nullable; null means initSession() has not been called yet.
   String? _sessionId;
+  int _nextRequest = 0;
 
   // What the server said about each song it served: slot, score, engine and the
   // served_id of the batch. Keyed by lower-case title (the app matches songs by
@@ -214,6 +215,7 @@ class ShuffleQueueNotifier extends StateNotifier<ShuffleQueueState> {
 
   /// Fetches a new batch of recommendations.
   Future<NextResponse> fetchNext({
+    bool Function()? stillWanted,
     String source = 'smart',
     String? playlistId,
     int count = 15,
@@ -223,6 +225,8 @@ class ShuffleQueueNotifier extends StateNotifier<ShuffleQueueState> {
     List<String> candidates = const [],
     String seedTitle = '',
   }) async {
+    final session = _sessionId;
+    final request = ++_nextRequest;
     state = state.copyWith(isLoading: true, error: null);
     try {
       final response = await _repo.getNext(
@@ -239,6 +243,11 @@ class ShuffleQueueNotifier extends StateNotifier<ShuffleQueueState> {
         candidates: candidates,
         seedTitle: seedTitle,
       );
+      if (!mounted || session != _sessionId || request != _nextRequest) return response;
+      if (stillWanted?.call() == false) {
+        state = state.copyWith(isLoading: false);
+        return response;
+      }
       // Track surfaced titles for impression feedback (shown-but-not-played).
       _recordShown(response.queue.map((s) => s.title));
       registerServed(response);
@@ -250,7 +259,9 @@ class ShuffleQueueNotifier extends StateNotifier<ShuffleQueueState> {
       );
       return response;
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: e.toString());
+      if (mounted && session == _sessionId && request == _nextRequest) {
+        state = state.copyWith(isLoading: false, error: stillWanted?.call() == false ? null : e.toString());
+      }
       rethrow;
     }
   }
