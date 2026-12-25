@@ -12,9 +12,8 @@ import '../features/film_credits/logic/credit_index.dart' show CreditRole;
 import '../features/film_credits/ui/credit_widgets.dart' show openPersonFromPlayer;
 import '../features/flow/logic/flow_controller.dart' show flowProvider;
 import '../features/flow/ui/flow_pill.dart';
-import '../features/live_sonar/live_sonar_feed.dart';
-import '../features/live_sonar/sonar_toggle.dart';
-import '../widgets/instruments/live_sonar.dart';
+import '../features/ascii_visuals/now_playing_visual.dart';
+import '../player/art_visuals.dart';
 import '../features/peak_moments/ui/peak_mark_button.dart';
 import '../features/peak_moments/ui/peak_scrubber.dart';
 
@@ -436,6 +435,7 @@ class _PhoneLayout extends ConsumerWidget {
           child: FadeTransition(
             opacity: flight.settle,
             child: _Stage(
+              visual: ref.watch(nowPlayingVisualProvider),
               song: song,
               playing: playing,
               // Status bar + grabber + the chip row (Flow's 44 dp targets, or
@@ -492,7 +492,11 @@ class _Stage extends StatefulWidget {
   final VoidCallback onNext;
   final VoidCallback onPrevious;
 
+  /// What the art shows.
+  final NowPlayingVisual visual;
+
   const _Stage({
+    required this.visual,
     required this.song,
     required this.playing,
     required this.bleedTop,
@@ -577,6 +581,21 @@ class _StageState extends State<_Stage> with SingleTickerProviderStateMixin {
   /// there's no neighbour to reveal.
   double _finger = 0;
 
+  /// How far the characters lean with a swipe: the finger's pull, stiffening
+  /// early, and back to nothing by the time a neighbour has arrived.
+  final ValueNotifier<double> _pull = ValueNotifier(0);
+
+  void _lean() {
+    final x = _swipe.value;
+    _pull.value = x * 0.32 * (1 - (x.abs() / _stride).clamp(0.0, 1.0));
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _swipe.addListener(_lean);
+  }
+
   /// Cover width plus gap, from the last layout.
   double _stride = 1;
 
@@ -620,6 +639,7 @@ class _StageState extends State<_Stage> with SingleTickerProviderStateMixin {
   void dispose() {
     _settle?.cancel();
     _swipe.dispose();
+    _pull.dispose();
     super.dispose();
   }
 
@@ -744,6 +764,23 @@ class _StageState extends State<_Stage> with SingleTickerProviderStateMixin {
               : const LyricsPane(key: ValueKey('lyrics'), style: NowPlayingStyle.onArtwork),
         );
 
+        final ascii = widget.visual == NowPlayingVisual.ascii;
+        final settled = widget.pane == _Pane.none && widget.paneAnim.value == 0;
+        final visuals = _SpringScale(
+          // Characters on a square cover recede with it when paused.
+          target: ascii && !bleed && !reduce && !widget.playing ? _pausedScale : 1,
+          flatten: 0,
+          child: Consumer(
+            builder: (context, ref, _) => ArtVisuals(
+              running: widget.playing && settled,
+              sonarCentre: sonarCentre,
+              sonarSide: sonarSide,
+              fadeInto: bleed ? nowPlayingTintAt(ref.watch(albumPaletteProvider), tintY) : null,
+              pull: _pull,
+            ),
+          ),
+        );
+
         return AnimatedBuilder(
           animation: Listenable.merge([widget.paneAnim, _swipe]),
           builder: (context, _) {
@@ -773,7 +810,7 @@ class _StageState extends State<_Stage> with SingleTickerProviderStateMixin {
             // and painted for nothing.
             Widget? side(Song? s, double offset) {
               final rect = artRect.shift(Offset(offset, 0));
-              if (s == null || dx.abs() < 0.5 || rect.right <= 0 || rect.left >= w) return null;
+              if (ascii || s == null || dx.abs() < 0.5 || rect.right <= 0 || rect.left >= w) return null;
               return Positioned.fromRect(
                 rect: rect,
                 child: IgnorePointer(
@@ -818,7 +855,7 @@ class _StageState extends State<_Stage> with SingleTickerProviderStateMixin {
 
                 // Cover.
                 Positioned.fromRect(
-                  rect: artRect.shift(Offset(dx, 0)),
+                  rect: artRect.shift(Offset(ascii ? 0 : dx, 0)),
                   child: GestureDetector(
                     onTap: widget.pane != _Pane.none ? widget.onClosePane : null,
                     onHorizontalDragStart: inPlayer ? _swipeStart : null,
@@ -831,7 +868,7 @@ class _StageState extends State<_Stage> with SingleTickerProviderStateMixin {
                         : null,
                     child: widget.dismissible(
                       Transform.scale(
-                        scale: depth(dx),
+                        scale: ascii ? 1 : depth(dx),
                         child: _Cover(
                           song: widget.song,
                           size: artRect.width,
@@ -849,83 +886,27 @@ class _StageState extends State<_Stage> with SingleTickerProviderStateMixin {
                   ),
                 ),
 
-                // Live sonar: off until the listener turns it on with the
-                // button on the art; then it pops up full size as its own
-                // layer over a dimmed art, and runs only while playing.
+                // What the listener chose to see over the art (the live sonar
+                // or the cover in characters), in its own layer. The sonar
+                // rides along with the cover; the characters stay put, lean
+                // with the finger, and turn into the next cover.
                 if (t < 1)
                   Positioned.fromRect(
-                    rect: sonarLayer.shift(Offset(dx, 0)),
-                    child: IgnorePointer(
-                      child: Opacity(
-                        opacity: (1 - t * 2.5).clamp(0.0, 1.0),
-                        child: Consumer(
-                          builder: (context, ref, _) {
-                            final on = ref.watch(nowPlayingSonarProvider);
-                            return AnimatedSwitcher(
-                              duration: const Duration(milliseconds: 360),
-                              reverseDuration: const Duration(milliseconds: 220),
-                              transitionBuilder: (child, a) => FadeTransition(
-                                opacity: a,
-                                child: ScaleTransition(
-                                  scale: Tween(begin: 0.86, end: 1.0)
-                                      .animate(CurvedAnimation(parent: a, curve: Curves.easeOutBack)),
-                                  child: child,
-                                ),
-                              ),
-                              child: !on
-                                  ? const SizedBox.expand(key: ValueKey('sonar-off'))
-                                  : Stack(
-                                      key: const ValueKey('sonar-on'),
-                                      children: [
-                                        // Dims the art so the sonar reads as
-                                        // its own layer, fading out just
-                                        // above the title.
-                                        Positioned.fill(
-                                          child: DecoratedBox(
-                                            decoration: BoxDecoration(
-                                              borderRadius: BorderRadius.circular(bleed ? 0 : 12),
-                                              color: bleed ? null : Colors.black.withValues(alpha: 0.56),
-                                              gradient: bleed
-                                                  ? LinearGradient(
-                                                      begin: Alignment.topCenter,
-                                                      end: Alignment.bottomCenter,
-                                                      colors: [
-                                                        Colors.black.withValues(alpha: 0.55),
-                                                        Colors.black.withValues(alpha: 0.55),
-                                                        Colors.black.withValues(alpha: 0.0),
-                                                      ],
-                                                      stops: const [0.0, 0.82, 1.0],
-                                                    )
-                                                  : null,
-                                            ),
-                                          ),
-                                        ),
-                                        Positioned.fromRect(
-                                          rect: Rect.fromCenter(center: sonarCentre, width: sonarSide, height: sonarSide),
-                                          child: LiveSonar(
-                                            feed: ref.watch(sonarFeedProvider),
-                                            ink: Colors.white,
-                                            tint: ref.watch(nowPlayingArtworkProvider)?.palette.vibrant,
-                                            running: widget.playing && inPlayer,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                            );
-                          },
-                        ),
-                      ),
+                    rect: sonarLayer.shift(Offset(ascii ? 0 : dx, 0)),
+                    child: Opacity(
+                      opacity: (1 - t * 2.5).clamp(0.0, 1.0),
+                      child: visuals,
                     ),
                   ),
 
-                // The sonar's on/off button, top right of the art.
+                // The button that picks it, top right of the art.
                 if (t < 0.4)
                   Positioned(
                     right: bleed ? 14 : (w - artRect.right) + 10,
                     top: bleed ? 6 : artRect.top + 10,
                     child: Opacity(
                       opacity: (1 - t * 2.5).clamp(0.0, 1.0),
-                      child: const SonarToggleButton(),
+                      child: ArtVisualPicker(maxWidth: (bleed ? w : artSize) - 28),
                     ),
                   ),
 
@@ -1201,6 +1182,44 @@ BoxShadow _coverShadow(Color deep, double size) => BoxShadow(
       offset: Offset(0, size * 0.05),
     );
 
+/// The cover on the wide layout (Windows, Linux, TV, tablets on their side)
+/// with the same choice of visuals over it as on the phone.
+class _WideArt extends ConsumerWidget {
+  final Song song;
+  final double size;
+  final bool playing;
+  const _WideArt({required this.song, required this.size, required this.playing});
+
+  static const double _radius = 14;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scale = playing ? 1.0 : 0.9;
+    return SizedBox.square(
+      dimension: size,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          _Cover(song: song, size: size, radius: _radius, scale: scale),
+          Positioned.fill(
+            child: _SpringScale(
+              target: scale,
+              flatten: 0,
+              child: ArtVisuals(
+                running: playing,
+                sonarCentre: Offset(size / 2, size / 2),
+                sonarSide: size - 8,
+                radius: _radius,
+              ),
+            ),
+          ),
+          Positioned(right: 10, top: 10, child: ArtVisualPicker(maxWidth: size - 20)),
+        ],
+      ),
+    );
+  }
+}
+
 // =============================================================================
 // Title row — title, artist, favourite, more
 // =============================================================================
@@ -1396,12 +1415,7 @@ class _WideLayoutState extends ConsumerState<_WideLayout> with TickerProviderSta
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _Cover(
-              song: widget.song,
-              size: art,
-              radius: 14,
-              scale: widget.playing ? 1 : 0.9,
-            ),
+            _WideArt(song: widget.song, size: art, playing: widget.playing),
             const SizedBox(height: 28),
             _TitleRow(song: widget.song),
             const SizedBox(height: 14),

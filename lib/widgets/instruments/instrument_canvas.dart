@@ -38,6 +38,10 @@ class InstrumentTicker extends ChangeNotifier with WidgetsBindingObserver {
   final Duration? awakeFor;
   final void Function(double dt)? onTick;
 
+  /// Keeps moving while the app is `inactive`: a desktop window that lost the
+  /// focus is still in plain sight.
+  final bool runWhenInactive;
+
   Timer? _visibilityTimer;
   BuildContext? _context;
   Duration _last = Duration.zero;
@@ -57,13 +61,14 @@ class InstrumentTicker extends ChangeNotifier with WidgetsBindingObserver {
     required TickerProvider vsync,
     this.awakeFor = const Duration(seconds: 5),
     this.onTick,
+    this.runWhenInactive = false,
   }) {
     _ticker = vsync.createTicker(_handleTick);
     WidgetsBinding.instance.addObserver(this);
     final life = WidgetsBinding.instance.lifecycleState;
     _resumed = life != AppLifecycleState.paused &&
         life != AppLifecycleState.hidden &&
-        life != AppLifecycleState.inactive;
+        (life != AppLifecycleState.inactive || runWhenInactive);
     if (awakeFor != null) {
       _awakeRemaining = awakeFor!.inMilliseconds / 1000.0;
     }
@@ -143,7 +148,7 @@ class InstrumentTicker extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _resumed = state == AppLifecycleState.resumed;
+    _resumed = state == AppLifecycleState.resumed || (runWhenInactive && state == AppLifecycleState.inactive);
     _syncLifecycle();
   }
 

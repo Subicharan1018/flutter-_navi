@@ -22,8 +22,67 @@ Newest entries go at the top. Keep each entry short and factual.
 - Did: Stats Top Artists portraits and labels open the artist page via the cached
   artist index or an exact search match. Added regression tests for both paths.
 - Verified: `flutter test --no-pub test/widgets/stats_artist_test.dart` 2 passed, 0 failed, 0 skipped.
+- On bf429a1 before the main sync: `flutter analyze --no-pub lib` clean,
+  `flutter test --no-pub --exclude-tags golden` 2932 passed, 0 failed, 0 skipped,
+  `flutter test --no-pub test/goldens` 256 passed, 46 failed outside Stats, 42 skipped.
 - Open: live server and device navigation not verified. Smart Shuffle work deferred.
 - Release: normal push to main after merged checks.
+
+### 2026-12-25 · Claude · main (ASCII visuals and web sign-in release)
+- Did: merged `claude/web-sign-in-same-server-8432d9` and `claude/ascii-now-playing-367796`. Their
+  own entries are below; where those say "not committed" or "not pushed", that is now done.
+- Verified on the merged code (Windows): `flutter analyze --no-pub lib test` no issues.
+  `flutter test --no-pub --exclude-tags golden`: 2985 passed, 0 failed, 0 skipped.
+  `flutter test --no-pub test/goldens`: 271 passed, 42 skipped, 46 failed, the same 46 names as
+  before these merges.
+- Open: nothing here was tried on a real phone, TV or the real website. The web build is not
+  deployed by the release; the owner runs that step. `tool/server/session-resume-v1` (open in the
+  3.0 entry) has since been installed by the owner. Planned but **not started**: Smart Shuffle speed.
+- Release: normal push.
+
+### 2026-12-25 · Claude · claude/web-sign-in-same-server-8432d9 (not committed)
+- Did: the hosted web app signs in to its own origin (`siteServerUrl`, `lib/core/web_site_server.dart`)
+  and asks only for a username and password. On `localhost`, `127.0.0.1` and `[::1]` the server field
+  stays; native and TV sign-in are unchanged. Errors on the hosted site no longer say to check an
+  address. "Your session expired" now stays until someone types (focus landing in a field cleared it
+  at once). Docs updated: `web-deploy.md`, `features/web.md`, `getting-started.md`, `feature-inventory.md`.
+- Verified on Windows: `flutter analyze --no-pub lib test` no issues. `flutter test --no-pub
+  --exclude-tags golden` in two shards: 2945 passed, 1 failed while the PC was short of memory
+  (`lyrics_tools_test.dart`, translation retry; the file passes alone, 12 of 12). `flutter test
+  --no-pub test/goldens`, in scratch copies: 255 passed, 42 skipped, 47 failed; the same 47 names
+  fail on an untouched 907fd4e there (no golden shows the sign-in). Release wasm build in Edge behind a
+  local https proxy with the Caddyfile's CSP and a stub login: phone and desktop size, sub-path,
+  port 8443, wrong password, server down, expired session, sign-out, and a session made by the old
+  build with the separate Navidrome address staying signed in after the switch.
+- Open: (1) older bug, not fixed: when Navidrome ends a session while the app is open, the token is
+  dropped but the app stays on screen until a reload (nothing at the root in `main.dart` watches it).
+  (2) A site served over plain `http://` can sign in but `SubsonicService` then refuses http, and the
+  web has no Allow HTTP switch. Not verified: the real site, Safari, Firefox, a real phone, a
+  password manager filling the form.
+  When testing the web build, block outside hosts: after sign-in it calls the built-in shuffle and
+  session addresses, not the stub (one local run here reached them with a made-up token).
+- Release: not committed
+
+### 2026-12-25 · Claude · claude/ascii-now-playing-367796 (on 907fd4e)
+- Did, **not committed**: animated ASCII visuals (`lib/features/ascii_visuals/`,
+  `lib/player/art_visuals.dart`). The round button on the art now picks Cover, Live Sonar or
+  ASCII (one at a time, remembered; an old sonar "on" is carried over) and opens a full-screen
+  view with three scenes: Cover, Tunnel, Lyrics. `sonar_toggle.dart` is gone. The button and
+  the sonar are now also on the wide layout (Windows, Linux, TV, landscape tablet). The shared
+  sound feed now stops when nothing shows it. No new package or font.
+- Drawing: a glyph atlas with `drawRawAtlas`, not a shader. The shader was cheaper but bent the
+  letters themselves. Profile mode on Windows (Skia, one PC, a separate bench app), average
+  build + raster: art 1.6 + 1.9 ms, Cover 1.9 + 2.1, Tunnel 2.8 + 2.2, Lyrics 0.9 + 1.6;
+  worst p99 4.4 ms. The budget is 33 ms (30 fps).
+- Verified: `flutter analyze --no-pub lib test` no issues. `flutter test --no-pub
+  --exclude-tags golden`: 2969 passed, 0 failed, 0 skipped. `flutter test --no-pub
+  test/goldens`: 271 passed, 42 skipped, 46 failed, the same 46 names as the unchanged branch
+  (15 passes are the new `ascii_visuals_test.dart`). `flutter build web --wasm` succeeds.
+- Open: **not verified** on a phone, tablet, TV, Linux or in a browser, nor in the installed
+  Windows app: live sound, smoothness, remote focus and the back gesture need a real device. The Android status bar
+  stays visible in the full-screen view and the screen is not kept awake. The wide Now Playing
+  goldens in `player_surfaces_test.dart` already failed, so they don't check the new button.
+- Release: not pushed.
 
 ### 2026-12-25 · Claude · main (combined 3.0 release)
 - Did: merged `claude/less-data-faster-25a34b`, `claude/desktop-download-icon-7068d5`,

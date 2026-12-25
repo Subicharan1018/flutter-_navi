@@ -203,6 +203,10 @@ class AppThemeTokens {
   static const Color onArtworkSelected = Color(0x2EFFFFFF);
   static const Color onArtworkMedium = Color(0x40FFFFFF);
   static const Color onArtworkStrong = Color(0x99FFFFFF);
+  /// Dark ink on a white fill over artwork, and the opaque bar behind a row
+  /// of choices there.
+  static const Color onArtworkInk = Color(0xFF101418);
+  static const Color onArtworkBar = Color(0xFF1C1C1E);
   static const Color glassFillHi = Color(0x2BFFFFFF);
 
   /// Drop shadow under a lifted/dragged tile, and the soft shadow that keeps
