@@ -18,6 +18,13 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2026-12-25 · Codex · codex/new-features
+- Did: Stats Top Artists portraits and labels open the artist page via the cached
+  artist index or an exact search match. Added regression tests for both paths.
+- Verified: `flutter test --no-pub test/widgets/stats_artist_test.dart` 2 passed, 0 failed, 0 skipped.
+- Open: live server and device navigation not verified. Smart Shuffle work deferred.
+- Release: normal push to main after merged checks.
+
 ### 2026-12-25 · Claude · main (combined 3.0 release)
 - Did: merged `claude/less-data-faster-25a34b`, `claude/desktop-download-icon-7068d5`,
   `claude/universal-now-playing-b5de13` and the 3.0 version scheme. Their own entries are

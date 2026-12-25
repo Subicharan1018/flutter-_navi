@@ -3,8 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme.dart';
 import '../../../providers/library_provider.dart';
+import '../../../providers/settings_provider.dart';
+import '../../../widgets/app_scaffold.dart' show navigateInApp;
 import '../../../widgets/art/navi_icons.dart';
 import '../../../widgets/cover_art.dart';
+import '../../../widgets/ui/action_sheet.dart';
+import '../../artist_screen.dart';
 import 'stat_card.dart';
 
 /// Top artists for the period as Apple Music shows artists: round
@@ -15,6 +19,27 @@ class TopArtistsCard extends ConsumerWidget {
 
   final List<Map<String, dynamic>> artists;
   const TopArtistsCard({super.key, required this.artists});
+
+  Future<void> _openArtist(BuildContext context, WidgetRef ref, String name) async {
+    // Reuse the portrait index. A contributing artist may only appear in search.
+    final key = name.toLowerCase();
+    var id = ref.read(artistIdsByNameProvider).asData?.value[key];
+    if (id == null || id.isEmpty) {
+      try {
+        final results = await ref.read(subsonicServiceProvider).search(name);
+        id = results.artists.where((a) => a.name.trim().toLowerCase() == key).firstOrNull?.id;
+      } catch (_) {
+        if (context.mounted) showToast(context, 'Couldn’t open $name. Check your connection.');
+        return;
+      }
+    }
+    if (!context.mounted) return;
+    if (id == null || id.isEmpty) {
+      showToast(context, '$name isn’t in your library');
+      return;
+    }
+    navigateInApp(context, ArtistScreen(artistId: id, name: name), title: name);
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -34,10 +59,11 @@ class TopArtistsCard extends ConsumerWidget {
                 itemCount: top.length,
                 separatorBuilder: (_, _) => const SizedBox(width: Space.lg),
                 itemBuilder: (context, i) {
-                  final name = top[i]['artist']?.toString() ?? 'Unknown Artist';
+                  final artist = top[i]['artist']?.toString().trim() ?? '';
+                  final name = artist.isEmpty ? 'Unknown Artist' : artist;
                   final plays = top[i]['play_count'] as int? ?? 0;
                   final size = i == 0 ? _lead : _rest;
-                  return SizedBox(
+                  final tile = SizedBox(
                     width: size,
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.end,
@@ -59,6 +85,12 @@ class TopArtistsCard extends ConsumerWidget {
                         Text(plays == 1 ? '1 play' : '$plays plays', style: t.footnote),
                       ],
                     ),
+                  );
+                  if (artist.isEmpty) return tile;
+                  return CupertinoButton(
+                    padding: EdgeInsets.zero,
+                    onPressed: () => _openArtist(context, ref, name),
+                    child: tile,
                   );
                 },
               ),
