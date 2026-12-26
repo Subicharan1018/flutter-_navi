@@ -127,7 +127,13 @@ class GlyphAtlas {
   /// Clear pixels between cells, so smoothing never picks up a neighbour.
   static const int _gap = 2;
 
-  GlyphAtlas._(this.image, this.cellW, this.cellH);
+  GlyphAtlas._(this.image, this.cellW, this.cellH)
+      : _lefts = Float32List.fromList([for (var i = 0; i <= glyphCount; i++) _left(i, cellW)]);
+
+  final Float32List _lefts;
+
+  /// Not a character: a cell filled solid, for the ground under one.
+  static final int solid = glyphCount;
 
   factory GlyphAtlas(int cellW, int cellH) {
     final rec = ui.PictureRecorder();
@@ -156,15 +162,20 @@ class GlyphAtlas {
       canvas.restore();
       tp.dispose();
     }
+    canvas.drawRect(
+      Rect.fromLTWH(_left(solid, cellW), 0, (cellW + _gap).toDouble(), cellH.toDouble()),
+      Paint()..color = const Color(0xFFFFFFFF),
+    );
     final picture = rec.endRecording();
-    final image = picture.toImageSync(glyphCount * (cellW + _gap), cellH);
+    final image = picture.toImageSync((glyphCount + 1) * (cellW + _gap), cellH);
     picture.dispose();
     return GlyphAtlas._(image, cellW, cellH);
   }
 
   static double _left(int glyph, int cellW) => glyph * (cellW + _gap).toDouble();
 
-  double leftOf(int glyph) => _left(glyph, cellW);
+  @pragma('vm:prefer-inline')
+  double leftOf(int glyph) => _lefts[glyph];
 
   void dispose() => image.dispose();
 }
@@ -233,12 +244,23 @@ class GlyphBatch {
   }
 }
 
+/// [a] turned [t] (0..1) of the way to [b], both 0xRRGGBB.
+int blendInk(int a, int b, double t) {
+  int channel(int shift) {
+    final from = (a >> shift) & 0xFF;
+    return (from + (((b >> shift) & 0xFF) - from) * t).round() << shift;
+  }
+
+  return channel(16) | channel(8) | channel(0);
+}
+
 /// White at [alpha] (0..1), turned [mix] (0..1) of the way to [rgb].
 @pragma('vm:prefer-inline')
 int inkOf(double alpha, [int rgb = 0xFFFFFF, double mix = 0]) {
   final a = alpha <= 0 ? 0 : (alpha >= 1 ? 255 : (alpha * 255).toInt());
   if (mix <= 0) return (a << 24) | 0xFFFFFF;
-  final m = mix >= 1 ? 256 : (mix * 256).toInt();
+  if (mix >= 1) return (a << 24) | rgb;
+  final m = (mix * 256).toInt();
   final r = 255 + (((((rgb >> 16) & 0xFF) - 255) * m) >> 8);
   final g = 255 + (((((rgb >> 8) & 0xFF) - 255) * m) >> 8);
   final b = 255 + ((((rgb & 0xFF) - 255) * m) >> 8);

@@ -8,6 +8,7 @@ import 'package:just_audio/just_audio.dart';
 
 import '../../../core/focus/navi_focus.dart';
 import '../../../core/theme.dart';
+import '../../../features/ascii_visuals/surprise_widgets.dart';
 import '../../../models/song.dart';
 import '../../../player/artwork.dart';
 import '../../../player/playback_progress.dart';
@@ -87,12 +88,16 @@ class DesktopPlayerBar extends ConsumerWidget {
                       onTap: () => openNowPlaying(context),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(Radii.thumb),
-                        child: CoverImage(
-                          url: url,
-                          cacheKey: coverCacheKey(song),
-                          width: 48,
-                          height: 48,
-                          cacheWidth: 144,
+                        child: SurpriseCover(
+                          trackId: song.id,
+                          compact: true,
+                          child: CoverImage(
+                            url: url,
+                            cacheKey: coverCacheKey(song),
+                            width: 48,
+                            height: 48,
+                            cacheWidth: 144,
+                          ),
                         ),
                       ),
                     ),
@@ -106,10 +111,10 @@ class DesktopPlayerBar extends ConsumerWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          song.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        SurpriseTitle(
+                          trackId: song.id,
+                          text: song.title,
+                          marquee: false,
                           style: t.subheadline.copyWith(color: t.textPrimary, fontWeight: FontWeight.w600),
                         ),
                         Text(song.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.caption1),

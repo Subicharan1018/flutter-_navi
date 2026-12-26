@@ -133,4 +133,51 @@ void main() {
     expect(inkOf(0.5) >> 24, 127);
     expect(inkOf(1, 0xFF8000, 1), 0xFFFF8000);
   });
+
+  group('colour', () {
+    double luma(int c) => (0.2126 * (c >> 16) + 0.7152 * ((c >> 8) & 255) + 0.0722 * (c & 255)) / 255;
+    double hue(int c) => HSVColor.fromColor(Color(0xFF000000 | c)).hue;
+    double richness(int c) => HSVColor.fromColor(Color(0xFF000000 | c)).saturation;
+
+    test('keeps its hue, is always legible, and an ordinary muted colour gets richer', () {
+      for (final c in [0xB5523B, 0x101A60, 0x7A6A55, 0x2B4A3A, 0xE8D8C0, 0x0000FF, 0xFF0000]) {
+        final ink = inkColour(c);
+        expect((hue(ink) - hue(c) + 180) % 360 - 180, closeTo(0, 4), reason: c.toRadixString(16));
+        expect(luma(ink), greaterThan(0.44), reason: c.toRadixString(16));
+      }
+      for (final c in [0x7A6A55, 0x2B4A3A, 0xE8D8C0]) {
+        expect(richness(inkColour(c)), greaterThan(richness(c)), reason: c.toRadixString(16));
+      }
+    });
+
+    test('grey, black and the noise in them stay white', () {
+      for (final c in [0x000000, 0x808080, 0xFFFFFF, 0x0C0A0B, 0x7C7E7B]) {
+        expect(inkColour(c), 0xFFFFFF, reason: c.toRadixString(16));
+      }
+    });
+
+    AsciiCover painted(int Function(double x, double y) f) {
+      const n = 60;
+      final px = Uint8List(n * n * 4);
+      for (var i = 0; i < n * n; i++) {
+        final c = f((i % n) / n, (i ~/ n) / n);
+        px[i * 4] = c >> 16;
+        px[i * 4 + 1] = (c >> 8) & 255;
+        px[i * 4 + 2] = c & 255;
+        px[i * 4 + 3] = 255;
+      }
+      return AsciiCover.fromRgba('p', px, n);
+    }
+
+    test('the scenes without a picture take the cover\u2019s own two colours', () {
+      final (a, b) = painted((x, y) => x < 0.6 ? 0xC03020 : 0x2040A0).accents;
+      expect(hue(a), anyOf(lessThan(15), greaterThan(345)));
+      expect(hue(b), closeTo(225, 12));
+      final (one, same) = painted((x, y) => 0x208040).accents;
+      expect(same, one);
+      expect(painted((x, y) => 0x606060).accents, (0xFFFFFF, 0xFFFFFF));
+      // A speck of red on grey is not the cover's colour.
+      expect(painted((x, y) => x < 0.05 && y < 0.05 ? 0xFF0000 : 0x606060).accents, (0xFFFFFF, 0xFFFFFF));
+    });
+  });
 }

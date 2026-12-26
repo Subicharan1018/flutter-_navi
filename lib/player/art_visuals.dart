@@ -9,6 +9,7 @@ import '../core/theme.dart';
 import '../features/ascii_visuals/ascii_screen.dart';
 import '../features/ascii_visuals/ascii_view.dart';
 import '../features/ascii_visuals/now_playing_visual.dart';
+import '../features/ascii_visuals/scenes/cover_scene.dart' show CoverEdges;
 import '../features/live_sonar/live_sonar_feed.dart';
 import '../widgets/instruments/live_sonar.dart';
 import 'artwork.dart';
@@ -25,10 +26,16 @@ class ArtVisuals extends ConsumerWidget {
   final Offset sonarCentre;
   final double sonarSide;
 
-  /// Full-bleed art: the page colour the layer fades into at its foot, just
-  /// above the title. Null for a square cover, which is covered whole.
-  final Color? fadeInto;
+  /// The art is full-bleed: the layer dissolves at its foot, just above the
+  /// title. Otherwise it covers a square cover whole.
+  final bool bleed;
   final double radius;
+
+  /// Full-bleed art: how far the phone's status bar reaches into this layer.
+  final double statusBar;
+
+  /// Full-bleed art: how far the picture goes on below this layer.
+  final double overhang;
 
   /// How far the cover is being dragged sideways.
   final ValueListenable<double>? pull;
@@ -38,7 +45,9 @@ class ArtVisuals extends ConsumerWidget {
     required this.running,
     required this.sonarCentre,
     required this.sonarSide,
-    this.fadeInto,
+    this.bleed = false,
+    this.statusBar = 0,
+    this.overhang = 0,
     this.radius = 12,
     this.pull,
   });
@@ -70,7 +79,6 @@ class ArtVisuals extends ConsumerWidget {
   }
 
   Widget _sonar(WidgetRef ref) {
-    final bleed = fadeInto != null;
     return Stack(
       key: const ValueKey(NowPlayingVisual.sonar),
       children: [
@@ -111,34 +119,22 @@ class ArtVisuals extends ConsumerWidget {
     );
   }
 
-  Widget _ascii() {
-    final into = fadeInto;
-    final view = AsciiView(playing: running, pull: pull);
-    return ClipRRect(
-      key: const ValueKey(NowPlayingVisual.ascii),
-      borderRadius: BorderRadius.circular(into == null ? radius : 0),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          const ColoredBox(color: Colors.black),
-          view,
-          // The characters sink into the page where the title begins, so the
-          // text sits on the same colour it does with the plain cover.
-          if (into != null)
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [into.withValues(alpha: 0), into.withValues(alpha: 0.55), into],
-                  stops: const [0.70, 0.88, 1.0],
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
+  /// How full-bleed characters end: calm under the status bar, dissolved into
+  /// the page by the time the title begins.
+  static CoverEdges bleedEdges({required double statusBar, required double overhang}) =>
+      CoverEdges(calmTop: statusBar, fadeFrom: 0.66, overhang: overhang);
+
+  Widget _ascii() => ClipRRect(
+        key: const ValueKey(NowPlayingVisual.ascii),
+        borderRadius: BorderRadius.circular(bleed ? 0 : radius),
+        child: SizedBox.expand(
+          child: AsciiView(
+            playing: running,
+            pull: pull,
+            edges: bleed ? bleedEdges(statusBar: statusBar, overhang: overhang) : CoverEdges.none,
+          ),
+        ),
+      );
 }
 
 /// The round button on the art. It opens a small opaque bar beside itself to

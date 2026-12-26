@@ -7,7 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/motion.dart';
 import '../../core/theme.dart';
 import '../../models/song.dart';
-import '../../player/fitting_title.dart';
+import '../../features/ascii_visuals/scenes/cover_scene.dart' show CoverEdges;
+import '../../features/ascii_visuals/surprise_widgets.dart';
 import '../../providers/player_provider.dart';
 import '../../services/mini_player.dart';
 import '../art/navi_icons.dart';
@@ -334,7 +335,11 @@ class _Strip extends ConsumerWidget {
         Positioned.fill(
           child: Row(
             children: [
-              MiniBarArt(song: s, size: MiniPlayerView._bar),
+              SurpriseCover(
+                trackId: s?.id,
+                compact: true,
+                child: MiniBarArt(song: s, size: MiniPlayerView._bar),
+              ),
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(
@@ -349,7 +354,8 @@ class _Strip extends ConsumerWidget {
                       Row(
                         children: [
                           Expanded(
-                            child: FittingTitle(
+                            child: SurpriseTitle(
+                              trackId: s?.id,
                               text: s?.title ?? 'Nothing playing',
                               style: title,
                             ),
@@ -415,10 +421,23 @@ class _Square extends ConsumerWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        MiniCoverArt(
-          song: s,
-          size: MiniPlayer.coverSize,
-          zone: MiniPlayerView._zone,
+        if (s != null) ColoredBox(color: miniCoverTint(ref, s, t)),
+        SurpriseCover(
+          trackId: s?.id,
+          edges: const CoverEdges(
+            fadeFrom: 0.6,
+            overhang: MiniPlayerView._zone,
+          ),
+          bottomInset: MiniPlayerView._zone,
+          child: SurpriseFade(
+            trackId: s?.id,
+            opacity: (hidden) => 1 - hidden,
+            child: MiniCoverArt(
+              song: s,
+              size: MiniPlayer.coverSize,
+              zone: MiniPlayerView._zone,
+            ),
+          ),
         ),
         // The window controls show with the pointer (or the keyboard) and
         // rest otherwise, so the cover is the whole picture.
@@ -445,7 +464,8 @@ class _Square extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              FittingTitle(
+              SurpriseTitle(
+                trackId: s?.id,
                 text: s?.title ?? 'Nothing playing',
                 style: t.title3.copyWith(color: t.textPrimary),
               ),

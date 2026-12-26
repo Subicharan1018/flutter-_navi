@@ -14,7 +14,7 @@ import '../core/theme.dart';
 import 'shell/dock_glass.dart';
 import '../models/song.dart';
 import '../player/artwork.dart';
-import '../player/fitting_title.dart';
+import '../features/ascii_visuals/surprise_widgets.dart';
 import '../player/player_controls.dart';
 import '../providers/player_provider.dart';
 import '../providers/settings_provider.dart';
@@ -314,7 +314,11 @@ class _Content extends StatelessWidget {
     final t = ThemeTokens.of(context);
     // Round cover so it nests in the capsule's end like iOS 26's mini player.
     final cover = ClipOval(
-      child: CoverImage(url: url, cacheKey: coverCacheKey(song), width: _cover, height: _cover, cacheWidth: 126),
+      child: SurpriseCover(
+        trackId: song.id,
+        compact: true,
+        child: CoverImage(url: url, cacheKey: coverCacheKey(song), width: _cover, height: _cover, cacheWidth: 126),
+      ),
     );
     return Padding(
       padding: const EdgeInsets.fromLTRB(_coverInset, 0, controlsInset, 2),
@@ -340,7 +344,8 @@ class _Content extends StatelessWidget {
                   // (see FittingTitle); it fits? plain text.
                   SizedBox(
                     height: 21,
-                    child: FittingTitle(
+                    child: SurpriseTitle(
+                      trackId: song.id,
                       text: song.title,
                       style: t.callout.copyWith(color: Colors.white, fontWeight: FontWeight.w600),
                     ),

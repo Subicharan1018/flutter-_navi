@@ -3,6 +3,7 @@ import 'dart:ui';
 import '../ascii_cover.dart';
 import '../ascii_glyphs.dart';
 import '../ascii_pulse.dart';
+import '../ascii_words.dart';
 
 /// One way of drawing the song in characters. A scene owns its grid, its
 /// glyph texture and its buffers; it is stepped once per frame and painted
@@ -42,8 +43,8 @@ abstract class AsciiScene {
   /// without, it is simply there.
   void setCover(AsciiCover? cover, {required bool animate}) {}
 
-  /// The words to show (the lyric line, or the title).
-  void setWords(String words, {required bool animate}) {}
+  /// The words to show (the lyric lines, or the title).
+  void setWords(AsciiWords words, {required bool animate}) {}
 
   void step(AsciiPulse pulse, double dt);
 

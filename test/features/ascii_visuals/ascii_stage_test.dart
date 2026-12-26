@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:navivibe/core/motion.dart';
 import 'package:navivibe/features/ascii_visuals/ascii_cover.dart';
 import 'package:navivibe/features/ascii_visuals/ascii_pulse.dart';
-import 'package:navivibe/features/ascii_visuals/ascii_sources.dart' show wordsToShow;
+import 'package:navivibe/features/ascii_visuals/ascii_words.dart';
 import 'package:navivibe/features/ascii_visuals/ascii_view.dart';
 import 'package:navivibe/features/ascii_visuals/now_playing_visual.dart';
 import 'package:navivibe/features/ascii_visuals/scenes/cover_scene.dart';
@@ -17,6 +17,8 @@ import 'package:navivibe/features/ascii_visuals/scenes/words_scene.dart';
 import 'package:navivibe/features/live_sonar/sonar_sources.dart' show beatFrame;
 import 'package:navivibe/utils/platform_utils.dart';
 import 'package:navivibe/widgets/instruments/live_sonar.dart';
+
+import '../../goldens/golden_fonts.dart';
 
 AsciiCover _cover(String key, {bool flip = false}) {
   const n = 64;
@@ -34,6 +36,7 @@ SonarFrame _beat(double seconds) =>
     beatFrame(position: Duration(microseconds: (seconds * 1e6).round()), bpm: 120)!;
 
 void main() {
+  setUpAll(loadGoldenFonts);
   group('the pulse', () {
     void run(AsciiPulse p, double seconds, {bool playing = true, SonarFrame Function(double)? sound}) {
       for (var t = 0.0; t < seconds; t += 1 / 30) {
@@ -95,7 +98,7 @@ void main() {
                 child: SizedBox(
                   width: 300,
                   height: 300,
-                  child: AsciiStage(key: key, scene: scene, playing: playing, feed: feed, cover: cover ?? a, words: words),
+                  child: AsciiStage(key: key, scene: scene, playing: playing, feed: feed, cover: cover ?? a, words: words == null ? null : AsciiWords.line(words)),
                 ),
               ),
             ),
@@ -165,7 +168,7 @@ void main() {
         final drawn = s.scene;
         if (drawn is CoverScene) expect((drawn.cover!.key, drawn.morph), ('b', 1.0));
         if (drawn is ReliefScene) expect(drawn.morph, 1.0);
-        if (drawn is WordsScene) expect((drawn.words, drawn.disorder), ('Two', 0.0));
+        if (drawn is WordsScene) expect((drawn.words.sung, drawn.disorder), ('Two', 0.0));
         await tester.pumpWidget(const SizedBox());
       }
     });
@@ -215,6 +218,65 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
+    testWidgets('a line can be read within a quarter of a second, and all through the kicks', (tester) async {
+      Widget show(AsciiWords words) => Directionality(
+            textDirection: TextDirection.ltr,
+            child: AsciiStage(key: key, scene: AsciiSceneKind.words, playing: true, feed: feed, cover: a, words: words),
+          );
+      WordsScene scene() => key.currentState!.scene as WordsScene;
+      await tester.pumpWidget(show(AsciiWords.line('One')));
+      await run(tester, 1);
+      for (final seconds in [6.0, 0.9]) {
+        await tester.pumpWidget(show(AsciiWords.line('For $seconds', seconds: seconds)));
+        expect(scene().legible, lessThan(0.2));
+        await run(tester, 0.24);
+        expect(scene().legible, greaterThan(0.98), reason: '$seconds');
+        expect(scene().disorder, seconds > 2 ? greaterThan(1) : lessThan(6), reason: 'only an unhurried line flies in');
+        for (var i = 0; i < 40; i++) {
+          await run(tester, 0.034);
+          expect(scene().legible, 1);
+        }
+      }
+      // Within a block the sung line moves on and nothing is set anew.
+      const lines = ['Run', 'Run now', 'Run away'];
+      await tester.pumpWidget(show(const AsciiWords(lines, seconds: 3)));
+      await run(tester, 0.3);
+      await tester.pumpWidget(show(const AsciiWords(lines, from: 1, to: 1, seconds: 3)));
+      expect(scene().legible, 1);
+      expect(scene().words.sung, 'Run now');
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a word is never broken in two', (tester) async {
+      // The type follows the height here, so a word comes to every share of the
+      // width, a hair under all of it too.
+      for (var height = 150.0; height < 270; height += 0.5) {
+        final scene = WordsScene(maxCells: 600)..resize(Size(390, height), 1);
+        for (final word in ['Lanternlight', 'Morning', 'வானம்', 'நினைவுகளும்', 'பாடல்களும்']) {
+          scene.setWords(AsciiWords.line(word), animate: false);
+          expect(scene.rows, 1, reason: '$word at $height');
+        }
+        scene.dispose();
+      }
+    });
+
+    testWidgets('the background fades towards the words, with no box round them', (tester) async {
+      for (final size in const [Size(390, 844), Size(1280, 800), Size(800, 360)]) {
+        for (final text in ['Oh', 'Hold the night open', 'Until the morning finds us by the water and the lanterns drift away', 'தனியே']) {
+          final scene = WordsScene(maxCells: 5000)..resize(size, 2);
+          scene.setWords(AsciiWords.line(text, next: 'After'), animate: false);
+          final (cols, strength) = scene.hush;
+          expect(strength.reduce(math.min), greaterThanOrEqualTo(0.39), reason: 'never empty');
+          expect(strength.reduce(math.max), 1);
+          for (var i = 0; i < strength.length; i++) {
+            if (i % cols > 0) expect((strength[i] - strength[i - 1]).abs(), lessThan(0.2), reason: '$text at $size');
+            if (i >= cols) expect((strength[i] - strength[i - cols]).abs(), lessThan(0.32), reason: '$text at $size');
+          }
+          scene.dispose();
+        }
+      }
+    });
+
     testWidgets('the tunnel flies faster when it is louder', (tester) async {
       await tester.pumpWidget(host(scene: AsciiSceneKind.tunnel));
       final scene = key.currentState!.scene as TunnelScene;
@@ -245,14 +307,5 @@ void main() {
       PlatformUtils.debugTvOverride = true;
       expect(asciiCellBudget(scene), lessThan(usual));
     }
-  });
-
-  test('the words: the sung line, or the title in a break', () {
-    expect(wordsToShow(title: 'Song', line: ' Hold on '), 'Hold on');
-    expect(wordsToShow(title: 'Song', line: '♪'), 'Song');
-    expect(wordsToShow(title: 'Song', line: ''), 'Song');
-    expect(wordsToShow(title: 'Song (From "Film")'), 'Song');
-    expect(wordsToShow(title: '(Intro)'), '(Intro)');
-    expect(wordsToShow(title: 'Song', line: 'தனியே'), 'தனியே');
   });
 }
