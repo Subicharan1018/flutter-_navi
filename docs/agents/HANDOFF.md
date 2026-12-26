@@ -18,6 +18,30 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2026-12-26 · Claude · claude/ascii-colour-surprise-bf510b
+- Did: ASCII visuals finished. No photo strip behind the title and a calm status bar;
+  colour from the cover; the favourite-song surprise (`surprise_state.dart`,
+  `surprise_widgets.dart`; keep it out of release notes). Lyrics scene: no box or
+  filled letters, words readable within 0.2 s and through kicks, quick lines shown
+  together (`ascii_words.dart`), next line faint, words never broken in two.
+- Verified: `flutter analyze --no-pub lib test tool/ascii_profile.dart` clean.
+  `flutter test --no-pub --exclude-tags golden` in two shards: 3054 passed, 1 failed.
+  The failure ("a failure is shown and retry asks again" in `lyrics_tools_test.dart`)
+  passes alone and fails the same way in the same shard on 71f16d7.
+  `flutter test --no-pub test/goldens`: 285 passed, 42 skipped, 46 failed, all 46
+  already failing before. `flutter build web --wasm` built.
+  `tool/ascii_profile.dart`, Windows profile build, best time per frame, before to
+  after: cover 493 to 450 us, landscape 903 to 660, tunnel 929 to 777, lyrics 282 to
+  358 (it draws more now).
+- Open: nothing verified on a phone or TV. Lyrics and Bluetooth, read from code only:
+  the app adds no offset; on Android the player position already contains the output
+  delay the system reports, so a headset that under-reports would still run ahead.
+  Switching output mid-song may keep the old delay until the next seek, pause or
+  stall. `lyrics_tools_test.dart` waits a fixed 30 ms, too short under load. Do not
+  start two `flutter test` shards at the same instant: they collide on the shared
+  compile cache and one can hang.
+- Release: `[skip release]`, not pushed.
+
 ### 2026-12-25 · Codex · codex/smart-shuffle
 - Did: Smart Local starts with a seed and up to 16 playable songs. Both startup and
   refill rank up to 150 candidates asynchronously and retain unused songs. Added

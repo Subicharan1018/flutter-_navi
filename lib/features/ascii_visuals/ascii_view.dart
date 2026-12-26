@@ -10,6 +10,7 @@ import '../live_sonar/live_sonar_feed.dart' show SoundFeed;
 import 'ascii_cover.dart';
 import 'ascii_pulse.dart';
 import 'ascii_sources.dart';
+import 'ascii_words.dart';
 import 'now_playing_visual.dart';
 import 'scenes/ascii_scene.dart';
 import 'scenes/cover_scene.dart';
@@ -43,7 +44,10 @@ class AsciiView extends ConsumerWidget {
   /// How far a finger has pulled the cover sideways (see [CoverScene.pull]).
   final ValueListenable<double>? pull;
 
-  const AsciiView({super.key, this.scene, required this.playing, this.pull});
+  /// How the cover ends at its head and foot (see [CoverEdges]).
+  final CoverEdges edges;
+
+  const AsciiView({super.key, this.scene, required this.playing, this.pull, this.edges = CoverEdges.none});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -58,20 +62,40 @@ class AsciiView extends ConsumerWidget {
         cover: cover,
         words: words,
         pull: pull,
+        edges: edges,
       ),
     );
   }
 }
 
+/// How far a cover has turned into characters, for a stage that shows the
+/// change itself (see [CoverScene.reveal]).
+abstract interface class AsciiReveal {
+  /// 0 the plain cover .. 1 all characters.
+  double get amount;
+
+  /// [amount] is still changing.
+  bool get turning;
+}
+
 /// [AsciiView] without the providers.
-@visibleForTesting
 class AsciiStage extends StatefulWidget {
   final AsciiSceneKind? scene;
   final bool playing;
   final ValueListenable<SonarFrame> feed;
   final AsciiCover? cover;
-  final String? words;
+  final AsciiWords? words;
   final ValueListenable<double>? pull;
+  final CoverEdges edges;
+
+  /// A thumbnail (mini player, player bar): few, small characters.
+  final bool compact;
+
+  /// Null: characters from the start.
+  final AsciiReveal? reveal;
+
+  /// Called after each frame in which this was really painted.
+  final VoidCallback? onPainted;
 
   const AsciiStage({
     super.key,
@@ -81,6 +105,10 @@ class AsciiStage extends StatefulWidget {
     required this.cover,
     this.words,
     this.pull,
+    this.edges = CoverEdges.none,
+    this.compact = false,
+    this.reveal,
+    this.onPainted,
   });
 
   @override
@@ -101,16 +129,16 @@ class AsciiStageState extends State<AsciiStage> with SingleTickerProviderStateMi
   AsciiScene _create() {
     final cells = asciiCellBudget(widget.scene);
     return switch (widget.scene) {
-      null => CoverScene(maxCells: cells),
+      null => widget.compact ? CoverScene(maxCells: 520, cellWidth: 3) : CoverScene(maxCells: cells),
       AsciiSceneKind.relief => ReliefScene(maxCells: cells),
       AsciiSceneKind.tunnel => TunnelScene(maxCells: cells),
       AsciiSceneKind.words => WordsScene(maxCells: cells),
     };
   }
 
-  /// Something still has to move: the song, the settling after a pause, or a
-  /// change of cover or words.
-  bool get _wanted => widget.playing || !pulse.settled || scene.busy;
+  /// Something still has to move: the song, the settling after a pause, a
+  /// change of cover or words, or the cover turning into characters.
+  bool get _wanted => widget.playing || !pulse.settled || scene.busy || (widget.reveal?.turning ?? false);
 
   @override
   void didChangeDependencies() {
@@ -135,6 +163,12 @@ class AsciiStageState extends State<AsciiStage> with SingleTickerProviderStateMi
   }
 
   void _show() {
+    final s = scene;
+    if (s is CoverScene) {
+      s
+        ..edges = widget.edges
+        ..reveal = widget.reveal?.amount ?? 1;
+    }
     scene.setCover(widget.cover, animate: !_reduced && (widget.playing || _shown));
     if (widget.words != null) scene.setWords(widget.words!, animate: !_reduced && (widget.playing || _shown));
     if (widget.cover != null) _shown = true;
@@ -158,7 +192,21 @@ class AsciiStageState extends State<AsciiStage> with SingleTickerProviderStateMi
   void _step(double dt) {
     pulse.step(widget.feed.value, dt, playing: widget.playing);
     scene.step(pulse, dt);
+    final s = scene;
+    if (s is CoverScene && widget.reveal != null) s.reveal = widget.reveal!.amount;
     if (!_wanted) _clock.setEnabled(false);
+  }
+
+  /// From where this lands on the screen to the nearest whole device pixel.
+  /// Layouts put it on fractions of one, and half a pixel off every letter is
+  /// smeared over two.
+  Offset _snap() {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.attached) return Offset.zero;
+    final m = box.getTransformTo(null).storage; // logical pixels
+    if ((m[0] - 1).abs() > 1e-4 || (m[5] - 1).abs() > 1e-4) return Offset.zero; // mid-scale: nothing to line up with
+    double off(double at) => ((at * scene.dpr).roundToDouble() / scene.dpr) - at;
+    return Offset(off(m[12]), off(m[13]));
   }
 
   @override
@@ -176,13 +224,13 @@ class AsciiStageState extends State<AsciiStage> with SingleTickerProviderStateMi
         null => 'Cover in characters',
         AsciiSceneKind.relief => 'Cover landscape in characters',
         AsciiSceneKind.tunnel => 'Tunnel of the song’s sound in characters',
-        AsciiSceneKind.words => widget.words ?? '',
+        AsciiSceneKind.words => widget.words?.sung ?? '',
       },
       value: widget.playing ? 'Moving with the song' : 'Resting',
       child: RepaintBoundary(
         child: CustomPaint(
           size: Size.infinite,
-          painter: _AsciiPainter(_clock, scene, pulse, MediaQuery.devicePixelRatioOf(context)),
+          painter: _AsciiPainter(_clock, scene, pulse, MediaQuery.devicePixelRatioOf(context), _snap, widget.onPainted),
         ),
       ),
     );
@@ -193,14 +241,22 @@ class _AsciiPainter extends CustomPainter {
   final AsciiScene scene;
   final AsciiPulse pulse;
   final double dpr;
-  _AsciiPainter(Listenable clock, this.scene, this.pulse, this.dpr) : super(repaint: clock);
+  final Offset Function() snap;
+  final VoidCallback? onPainted;
+  _AsciiPainter(Listenable clock, this.scene, this.pulse, this.dpr, this.snap, this.onPainted) : super(repaint: clock);
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
-    scene
-      ..resize(size, dpr)
-      ..paint(canvas, pulse);
+    final done = onPainted;
+    if (done != null) WidgetsBinding.instance.addPostFrameCallback((_) => done());
+    scene.resize(size, dpr);
+    final by = snap();
+    canvas
+      ..save()
+      ..translate(by.dx, by.dy);
+    scene.paint(canvas, pulse);
+    canvas.restore();
   }
 
   // Rebuilt only when the song, the cover or the words change.

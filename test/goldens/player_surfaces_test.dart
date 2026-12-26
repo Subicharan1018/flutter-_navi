@@ -28,6 +28,7 @@ import 'package:navivibe/core/album_palette.dart';
 import 'package:navivibe/core/theme.dart';
 import 'package:navivibe/features/flow/logic/flow_controller.dart';
 import 'package:navivibe/features/ascii_visuals/now_playing_visual.dart';
+import 'package:navivibe/features/ascii_visuals/surprise_state.dart';
 import 'package:navivibe/features/live_sonar/live_sonar_feed.dart';
 import 'package:navivibe/features/live_sonar/sonar_sources.dart' show beatFrame;
 import 'package:navivibe/widgets/instruments/live_sonar.dart';
@@ -49,6 +50,7 @@ import 'package:navivibe/widgets/mascot/microduck_pose.dart' show microduckClock
 import 'package:navivibe/widgets/mascot/microduck_strip.dart';
 import 'package:navivibe/widgets/mini_player.dart';
 
+import 'ascii_harness.dart' show NoSurprise;
 import 'golden_fonts.dart';
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
@@ -249,6 +251,7 @@ Widget _app({
   return ProviderScope(
     overrides: [
       playerProvider.overrideWith((ref) => _FakePlayer(state, pos)),
+      surpriseProvider.overrideWith(NoSurprise.new),
       settingsProvider.overrideWith((ref) => _FakeSettings()),
       connectivityStreamProvider.overrideWith((ref) => const Stream.empty()), // the session service listens to it
       subsonicServiceProvider.overrideWithValue(_FakeSubsonic()),

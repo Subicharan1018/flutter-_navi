@@ -25,6 +25,15 @@ class ReliefScene extends AsciiScene {
   int _cols = 1, _rows = 1;
   GlyphBatch _batch = GlyphBatch(1);
   Float32List _rand = Float32List(1);
+
+  /// Per column: how high full brightness stands, with the spectrum's share
+  /// (low notes left, high notes right).
+  Float32List _lift = Float32List(1);
+
+  /// The waves still running, read once per frame.
+  static const int _maxWaves = 8;
+  final Float64List _wx = Float64List(_maxWaves), _wy = Float64List(_maxWaves), _wr = Float64List(_maxWaves);
+  final Float64List _wf = Float64List(_maxWaves), _in = Float64List(_maxWaves), _out = Float64List(_maxWaves);
   AsciiCover? _cover;
   CoverCells? _from, _to;
   double _morph = 1;
@@ -52,6 +61,7 @@ class ReliefScene extends AsciiScene {
     // Characters near you are drawn larger than their cell.
     useAtlas(grid.cellW * 1.25, grid.cellH * 1.25);
     _batch = GlyphBatch(grid.length);
+    _lift = Float32List(_cols);
     _rand = Float32List(grid.length);
     for (var i = 0; i < grid.length; i++) {
       _rand[i] = hash01(i * 19 + 7);
@@ -122,6 +132,24 @@ class ReliefScene extends AsciiScene {
     final tick = (time * 10).floor();
     final base = _cellW * dpr / atlas.cellW * unit * 1.12;
 
+    final hue = 1 - 0.2 * p.kick;
+    const breadth = 0.12;
+    var waves = 0;
+    for (final w in p.ripples) {
+      final fade = w.fade;
+      if (fade < 0.02) continue;
+      final inner = w.radius - breadth, outer = w.radius + breadth;
+      _wx[waves] = w.x;
+      _wy[waves] = w.y;
+      _wr[waves] = w.radius;
+      _in[waves] = inner <= 0 ? -1 : inner * inner;
+      _out[waves] = outer * outer;
+      _wf[waves++] = fade;
+    }
+    for (var c = 0; c < _cols; c++) {
+      final u = (c + 0.5) / _cols * spanX - _padX;
+      _lift[c] = height + p.bandAt(u.clamp(0.0, 1.0)) * _tip * 0.09;
+    }
     _batch.clear();
     for (var r = 0; r < _rows; r++) {
       final v0 = (r + 0.5) / _rows * spanY - _padY;
@@ -144,20 +172,16 @@ class ReliefScene extends AsciiScene {
         final u0 = (c + 0.5) / _cols * spanX - _padX;
 
         var swell = 0.0, crest = 0.0;
-        for (final w in p.ripples) {
-          final f = w.fade;
-          if (f < 0.02) continue;
-          final dx = u0 - w.x, dy = v0 - w.y;
-          final off = math.sqrt(dx * dx + dy * dy) - w.radius;
-          if (off > 0.12 || off < -0.12) continue;
-          final q = smooth01(1 - off.abs() / 0.12) * f;
+        for (var j = 0; j < waves; j++) {
+          final dx = u0 - _wx[j], dy = v0 - _wy[j];
+          final d2 = dx * dx + dy * dy;
+          if (d2 > _out[j] || d2 < _in[j]) continue;
+          final q = smooth01(1 - (math.sqrt(d2) - _wr[j]).abs() / breadth) * _wf[j];
           swell += q * 0.13;
           crest += q;
         }
         final x = u0 - 0.5, y = v0 - 0.5;
-        // The spectrum lifts the ground too, low notes left, high notes right.
-        final band = p.bandAt((u0.clamp(0.0, 1.0)));
-        final z = tone * height + tone * band * _tip * 0.09 + swell + toss;
+        final z = tone * _lift[c] + swell + toss;
 
         final x1 = x * cy + z * sy, z1 = z * cy - x * sy;
         final y2 = y * cp - z1 * sp, z2 = y * sp + z1 * cp;
@@ -173,11 +197,11 @@ class ReliefScene extends AsciiScene {
         final glyph = edge != EdgeDir.none && toss < 0.05 && _tip < 0.35 && crest < 0.3
             ? glyphForEdge(edge)
             : glyphForTone(shade, swap);
-        // Far characters are dimmer; high ground takes the cover's colour.
+        // Far characters are dimmer; a wave's crest flashes towards white.
         final far = (0.92 + (k - 1) * 2.2).clamp(0.3, 1.0);
-        final colour = (z - 0.08) * 4.5 * _tip + crest * 0.9;
+        final colour = hue - crest * 0.6;
         _batch.add(atlas, glyph, px, py, base * k,
-            inkOf((0.2 + shade * 0.8) * far, to.rgb[i], colour.clamp(0.0, 1.0)));
+            inkOf((0.2 + shade * 0.8) * far, to.rgb[i], colour));
       }
     }
     _batch.draw(canvas, atlas.image);

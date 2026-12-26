@@ -200,6 +200,25 @@ class _AsciiScreenState extends ConsumerState<AsciiScreen> {
                     ),
                   ),
                 ),
+                // The clock and icons stay readable over any scene.
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  height: MediaQuery.paddingOf(context).top * 1.6,
+                  child: const IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Color(0xE6000000), Color(0xD9000000), Color(0x00000000)],
+                          stops: [0, 0.6, 1],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
                 IgnorePointer(
                   ignoring: !_shown,
                   child: ExcludeFocus(

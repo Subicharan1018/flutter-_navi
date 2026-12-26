@@ -1,8 +1,8 @@
 import 'dart:async';
 import '../player/audio_quality_provider.dart';
-import '../player/fitting_title.dart';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
@@ -13,6 +13,9 @@ import '../features/film_credits/ui/credit_widgets.dart' show openPersonFromPlay
 import '../features/flow/logic/flow_controller.dart' show flowProvider;
 import '../features/flow/ui/flow_pill.dart';
 import '../features/ascii_visuals/now_playing_visual.dart';
+import '../features/ascii_visuals/scenes/cover_scene.dart' show CoverEdges;
+import '../features/ascii_visuals/surprise_state.dart';
+import '../features/ascii_visuals/surprise_widgets.dart';
 import '../player/art_visuals.dart';
 import '../features/peak_moments/ui/peak_mark_button.dart';
 import '../features/peak_moments/ui/peak_scrubber.dart';
@@ -262,6 +265,9 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
         },
         child: CallbackShortcuts(
           bindings: {
+            if (kDebugMode)
+              const SingleActivator(LogicalKeyboardKey.keyG, control: true, shift: true): () =>
+                  ref.read(surpriseProvider.notifier).debugTrigger(),
             const SingleActivator(LogicalKeyboardKey.escape): () =>
                 _pane != _Pane.none && !wide ? _closePane() : Navigator.maybePop(context),
           },
@@ -302,6 +308,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
                         dim: wide ? 0.55 : (_pane == _Pane.none ? 0 : 1),
                       ),
                     if (smart != null) SmartBackdrop(context: smart, songId: song.id),
+                    if (_pane == _Pane.none || wide) SurpriseDrift(trackId: song.id, from: bleed ? 0.72 : 0),
                     if (smart != null && wide)
                       SafeArea(
                         child: Align(
@@ -440,6 +447,7 @@ class _PhoneLayout extends ConsumerWidget {
               playing: playing,
               // Status bar + grabber + the chip row (Flow's 44 dp targets, or
               // the smaller "Playing from" pill) above the stage.
+              statusBar: bleedTop ?? 0,
               bleedTop: bleedTop == null ? null : bleedTop! + _Grabber.height + (flowActive ? 50 : smart != null ? 42 : 0),
               pane: pane,
               shownPane: shownPane,
@@ -480,6 +488,9 @@ class _Stage extends StatefulWidget {
   /// Full-bleed art: how far the stage sits below the top of the screen
   /// (status bar, grabber, chips). Null keeps the square cover.
   final double? bleedTop;
+
+  /// The status bar's own share of [bleedTop].
+  final double statusBar;
   final _Pane pane;
   final _Pane shownPane;
   final AnimationController paneAnim;
@@ -500,6 +511,7 @@ class _Stage extends StatefulWidget {
     required this.song,
     required this.playing,
     required this.bleedTop,
+    required this.statusBar,
     required this.pane,
     required this.shownPane,
     required this.paneAnim,
@@ -750,11 +762,14 @@ class _StageState extends State<_Stage> with SingleTickerProviderStateMixin {
           switchInCurve: Curves.easeOutCubic,
           layoutBuilder: (current, previous) => Stack(
             alignment: Alignment.topLeft,
-            children: [...previous, ?current],
+            children: [
+              for (final row in previous) _LeavingTitle(key: row.key, leaving: true, child: row),
+              if (current != null) _LeavingTitle(key: current.key, leaving: false, child: current),
+            ],
           ),
           child: KeyedSubtree(
             key: ValueKey(widget.song.id),
-            child: _TitleRow(song: widget.song, onArt: bleed),
+            child: _TitleRow(song: widget.song, onArt: bleed, inPlayer: widget.pane == _Pane.none),
           ),
         );
         final pane = AnimatedSwitcher(
@@ -765,19 +780,20 @@ class _StageState extends State<_Stage> with SingleTickerProviderStateMixin {
         );
 
         final ascii = widget.visual == NowPlayingVisual.ascii;
+        final plain = widget.visual == NowPlayingVisual.cover;
         final settled = widget.pane == _Pane.none && widget.paneAnim.value == 0;
         final visuals = _SpringScale(
           // Characters on a square cover recede with it when paused.
           target: ascii && !bleed && !reduce && !widget.playing ? _pausedScale : 1,
           flatten: 0,
-          child: Consumer(
-            builder: (context, ref, _) => ArtVisuals(
-              running: widget.playing && settled,
-              sonarCentre: sonarCentre,
-              sonarSide: sonarSide,
-              fadeInto: bleed ? nowPlayingTintAt(ref.watch(albumPaletteProvider), tintY) : null,
-              pull: _pull,
-            ),
+          child: ArtVisuals(
+            running: widget.playing && settled,
+            sonarCentre: sonarCentre,
+            sonarSide: sonarSide,
+            bleed: bleed,
+            statusBar: _bleedSlack + widget.statusBar,
+            overhang: big.bottom - sonarLayer.bottom,
+            pull: _pull,
           ),
         );
 
@@ -808,6 +824,54 @@ class _StageState extends State<_Stage> with SingleTickerProviderStateMixin {
             // would collapse the Stack's width and shift the whole stage. A
             // neighbour wholly off screen is skipped too, so it isn't decoded
             // and painted for nothing.
+            // The surprise on a favourite song, over that song's cover wherever
+            // it is on the deck. Only over the plain cover: a visual the
+            // listener chose is left alone.
+            Widget surprise(Song s, double offset, {required Key key, bool carry = false}) =>
+                Positioned.fromRect(
+                  key: key,
+                  rect: sonarLayer.shift(Offset(offset, 0)),
+                  child: IgnorePointer(
+                    child: Opacity(
+                      opacity: (1 - t * 2.5).clamp(0.0, 1.0),
+                      child: _SpringScale(
+                        target: restScale,
+                        flatten: t,
+                        child: Transform.scale(
+                          scale: depth(offset),
+                          child: SurpriseCover(
+                            trackId: s.id,
+                            carry: carry,
+                            radius: bleed ? 0 : 12,
+                            edges: bleed
+                                ? ArtVisuals.bleedEdges(
+                                    statusBar: _bleedSlack + widget.statusBar, overhang: big.bottom - sonarLayer.bottom)
+                                : CoverEdges.none,
+                            child: const SizedBox.expand(),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+
+            // Full-bleed art runs on behind the title, where the characters
+            // have already dissolved into the page: the picture goes while they
+            // are up, and is back by the time the cover reaches a pane's header.
+            Widget picture(Song s, Widget cover) => !bleed
+                ? cover
+                : TweenAnimationBuilder<double>(
+                    tween: Tween(end: ascii ? 1 : 0),
+                    duration: reduce ? Duration.zero : const Duration(milliseconds: 360),
+                    curve: Curves.easeOut,
+                    child: cover,
+                    builder: (context, chosen, cover) => SurpriseFade(
+                      trackId: plain ? s.id : null,
+                      opacity: (hidden) => math.max(1 - math.max(chosen, hidden), t * 2.5),
+                      child: cover!,
+                    ),
+                  );
+
             Widget? side(Song? s, double offset) {
               final rect = artRect.shift(Offset(offset, 0));
               if (ascii || s == null || dx.abs() < 0.5 || rect.right <= 0 || rect.left >= w) return null;
@@ -816,13 +880,16 @@ class _StageState extends State<_Stage> with SingleTickerProviderStateMixin {
                 child: IgnorePointer(
                   child: Transform.scale(
                     scale: depth(offset) * pausedScale,
-                    child: _SideCover(
-                      song: s,
-                      size: artRect.width,
-                      height: bleed ? artRect.height : null,
-                      radius: bleed ? 0 : 12,
-                      tintY: tintY,
-                      scrim: (bleedTop ?? 0) + 90,
+                    child: picture(
+                      s,
+                      _SideCover(
+                        song: s,
+                        size: artRect.width,
+                        height: bleed ? artRect.height : null,
+                        radius: bleed ? 0 : 12,
+                        tintY: tintY,
+                        scrim: (bleedTop ?? 0) + 90,
+                      ),
                     ),
                   ),
                 ),
@@ -869,22 +936,33 @@ class _StageState extends State<_Stage> with SingleTickerProviderStateMixin {
                     child: widget.dismissible(
                       Transform.scale(
                         scale: ascii ? 1 : depth(dx),
-                        child: _Cover(
-                          song: widget.song,
-                          size: artRect.width,
-                          height: bleed ? artRect.height : null,
-                          radius: _lerp(bleed ? 0 : 12, 7, t),
-                          scale: restScale,
-                          flatten: t,
-                          instantSwap: _committed || _gliding,
-                          tintY: tintY,
-                          scrim: (bleedTop ?? 0) + 90,
-                          fade: 1 - t,
+                        child: picture(
+                          widget.song,
+                          _Cover(
+                            song: widget.song,
+                            size: artRect.width,
+                            height: bleed ? artRect.height : null,
+                            radius: _lerp(bleed ? 0 : 12, 7, t),
+                            scale: restScale,
+                            flatten: t,
+                            instantSwap: _committed || _gliding,
+                            tintY: tintY,
+                            scrim: (bleedTop ?? 0) + 90,
+                            fade: 1 - t,
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
+
+                if (plain && t < 1) ...[
+                  if (dx.abs() >= 0.5)
+                    for (final (s, offset) in [(widget.previous, dx - stride), (widget.next, dx + stride)])
+                      if (s != null && s.id != widget.song.id)
+                        surprise(s, offset, key: ValueKey('surprise ${s.id}')),
+                  surprise(widget.song, dx, carry: !_committed && !_gliding, key: const ValueKey('surprise')),
+                ],
 
                 // What the listener chose to see over the art (the live sonar
                 // or the cover in characters), in its own layer. The sonar
@@ -1023,6 +1101,7 @@ class _Cover extends ConsumerWidget {
       return RepaintBoundary(
         child: Hero(
           tag: 'np_cover',
+          flightShuttleBuilder: _coverFlight,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(radius),
             child: AnimatedSwitcher(
@@ -1053,6 +1132,7 @@ class _Cover extends ConsumerWidget {
         ),
         child: Hero(
           tag: 'np_cover',
+          flightShuttleBuilder: _coverFlight,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(radius),
             child: AnimatedSwitcher(
@@ -1071,6 +1151,26 @@ class _Cover extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// While characters stand in for the cover, the picture that flies between the
+/// mini player and here fades as it arrives (and in as it leaves), instead of
+/// landing on top of them and vanishing.
+Widget _coverFlight(BuildContext context, Animation<double> route, HeroFlightDirection direction,
+    BuildContext from, BuildContext to) {
+  final picture = (to.widget as Hero).child;
+  return Consumer(
+    child: picture,
+    builder: (context, ref, picture) {
+      final covered = ref.watch(nowPlayingVisualProvider) == NowPlayingVisual.ascii ||
+          ref.watch(surpriseProvider.select((s) => s != null && s.shown));
+      if (!covered) return picture!;
+      return FadeTransition(
+        opacity: route.drive(CurveTween(curve: const Interval(0.35, 1))).drive(Tween(begin: 1.0, end: 0.0)),
+        child: picture,
+      );
+    },
+  );
 }
 
 /// Scales its child to [target] on Apple's spring ([Motion.cover]). A new
@@ -1205,11 +1305,15 @@ class _WideArt extends ConsumerWidget {
             child: _SpringScale(
               target: scale,
               flatten: 0,
-              child: ArtVisuals(
-                running: playing,
-                sonarCentre: Offset(size / 2, size / 2),
-                sonarSide: size - 8,
+              child: SurpriseCover(
+                trackId: ref.watch(nowPlayingVisualProvider) == NowPlayingVisual.cover ? song.id : null,
                 radius: _radius,
+                child: ArtVisuals(
+                  running: playing,
+                  sonarCentre: Offset(size / 2, size / 2),
+                  sonarSide: size - 8,
+                  radius: _radius,
+                ),
               ),
             ),
           ),
@@ -1224,12 +1328,27 @@ class _WideArt extends ConsumerWidget {
 // Title row — title, artist, favourite, more
 // =============================================================================
 
+/// Tells a title row that it is fading out while the next song's fades in.
+class _LeavingTitle extends InheritedWidget {
+  final bool leaving;
+  const _LeavingTitle({super.key, required this.leaving, required super.child});
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_LeavingTitle>()?.leaving ?? false;
+
+  @override
+  bool updateShouldNotify(_LeavingTitle old) => old.leaving != leaving;
+}
+
 class _TitleRow extends ConsumerWidget {
   final Song song;
   /// On full-bleed art: larger title and a soft shadow, a second line of
   /// defence behind the fade for a bright cover.
   final bool onArt;
-  const _TitleRow({required this.song, this.onArt = false});
+
+  /// Beside the big cover, not in a pane's header.
+  final bool inPlayer;
+  const _TitleRow({required this.song, this.onArt = false, this.inPlayer = true});
 
   static const _shadow = [Shadow(color: AppThemeTokens.textShadow, blurRadius: 14, offset: Offset(0, 1))];
 
@@ -1253,7 +1372,18 @@ class _TitleRow extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              SizedBox(key: microduckTitleKey, height: onArt ? 32 : 28, child: FittingTitle(text: song.title, style: titleStyle)),
+              SizedBox(
+                height: onArt ? 32 : 28,
+                child: Stack(
+                  fit: StackFit.passthrough,
+                  children: [
+                    SurpriseTitle(trackId: inPlayer ? song.id : null, text: song.title, style: titleStyle),
+                    // Marks the title's place for the scrubber's duck. Only the
+                    // arriving title has it: a global key can't be in two rows.
+                    if (!_LeavingTitle.of(context)) Positioned.fill(key: const ValueKey('place'), child: SizedBox(key: microduckTitleKey)),
+                  ],
+                ),
+              ),
               const SizedBox(height: 2),
               if (composer != null)
                 // The credits line opens the music director's page (their films, by film).

@@ -9,6 +9,7 @@ import 'package:just_audio/just_audio.dart' hide PlayerState;
 import 'package:navivibe/core/theme.dart';
 import 'package:navivibe/features/ascii_visuals/ascii_screen.dart';
 import 'package:navivibe/features/ascii_visuals/ascii_sources.dart';
+import 'package:navivibe/features/ascii_visuals/ascii_words.dart';
 import 'package:navivibe/features/ascii_visuals/now_playing_visual.dart';
 import 'package:navivibe/features/live_sonar/live_sonar_feed.dart';
 import 'package:navivibe/models/song.dart';
@@ -44,7 +45,7 @@ void main() {
         visualStoreProvider.overrideWithValue(MapVisualStore({})),
         sonarFeedProvider.overrideWithValue(ValueNotifier(SonarFrame.silent)),
         asciiCoverProvider.overrideWith((ref) async => null),
-        asciiWordsProvider.overrideWithValue('The Title'),
+        asciiWordsProvider.overrideWithValue(AsciiWords.line('The Title')),
       ],
       child: ThemeTokens(
         tokens: AppThemeTokens.fromPalette(AlbumPalette.fallback),

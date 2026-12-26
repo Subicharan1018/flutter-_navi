@@ -22,6 +22,7 @@ import 'package:just_audio/just_audio.dart' hide PlayerState;
 import 'package:navivibe/core/theme.dart';
 import 'package:navivibe/models/album.dart';
 import 'package:navivibe/models/artist.dart';
+import 'package:navivibe/features/ascii_visuals/surprise_state.dart';
 import 'package:navivibe/features/social/logic/social_providers.dart' show invitationCountProvider;
 import 'package:navivibe/features/updates/logic/update_providers.dart' show updateCheckProvider;
 import 'package:navivibe/models/playlist.dart';
@@ -54,6 +55,7 @@ import 'package:navivibe/features/online_fetch/data/fetch_models.dart';
 import 'package:navivibe/features/online_fetch/logic/online_fetch_providers.dart';
 import 'package:navivibe/features/online_fetch/ui/online_search_page.dart';
 
+import 'ascii_harness.dart' show NoSurprise;
 import 'golden_fonts.dart';
 
 const _titles = [
@@ -224,6 +226,7 @@ void main() {
       overrides: [
         ...extra,
         playerProvider.overrideWith((ref) => _FakePlayer()),
+        surpriseProvider.overrideWith(NoSurprise.new),
         settingsProvider.overrideWith((ref) => signedOut ? _SignedOut() : _FakeSettings()),
         subsonicServiceProvider.overrideWithValue(_FakeSubsonic(server)),
         catalogSongProvider.overrideWith((ref, id) => null),

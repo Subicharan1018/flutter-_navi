@@ -157,6 +157,13 @@ class MiniBarArt extends ConsumerWidget {
   }
 }
 
+/// The colour the pop-out's cover fades into.
+Color miniCoverTint(WidgetRef ref, Song song, AppThemeTokens t) =>
+    ref.watch(
+      coverPaletteProvider(song.coverArt).select((a) => a.value?.deep),
+    ) ??
+    t.bgBase;
+
 /// The square's cover: full-bleed, fading into the cover's own deep tone
 /// where the song and transport sit.
 class MiniCoverArt extends ConsumerWidget {
@@ -189,11 +196,7 @@ class MiniCoverArt extends ConsumerWidget {
       size.width,
       MediaQuery.devicePixelRatioOf(context),
     );
-    final tint =
-        ref.watch(
-          coverPaletteProvider(s.coverArt).select((a) => a.value?.deep),
-        ) ??
-        t.bgBase;
+    final tint = miniCoverTint(ref, s, t);
     return MiniArtSwitcher(
       songKey: s.id,
       child: FullBleedCover(

@@ -3,12 +3,14 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../lyrics/controllers/lyrics_controller.dart';
+import '../../models/song.dart';
 import '../../player/artwork.dart';
 import '../../providers/player_provider.dart';
 import '../../providers/settings_provider.dart' show subsonicServiceProvider;
 import '../local_library/logic/local_library_providers.dart' show localIndexRevisionProvider;
 import '../local_library/logic/local_models.dart' show isLocalSongId;
 import 'ascii_cover.dart';
+import 'ascii_words.dart';
 
 /// Pixels a side the characters are read from. Twice the finest grid, so
 /// outlines have something to follow.
@@ -28,24 +30,29 @@ final asciiCoverProvider = FutureProvider.autoDispose<AsciiCover?>((ref) async {
   return await ArtworkRepository.instance.readPixels(key, url, _coverPx, _read) ?? AsciiCover.record('$key/record');
 });
 
-/// The words for the lyrics scene: the line being sung, or the song's title
-/// before the first line, in a break, and for songs with no timed lyrics.
-final asciiWordsProvider = Provider.autoDispose<String>((ref) {
-  final title = ref.watch(playerProvider.select((s) => s.currentSong?.title)) ?? '';
-  final line = ref.watch(lyricsControllerProvider.select((s) {
-    final lines = s.lyrics?.lines;
-    if (s.status != LyricsStatus.synced || lines == null) return null;
-    final i = s.activeLineIndex;
-    return i < 0 || i >= lines.length ? null : lines[i].text;
-  }));
-  return wordsToShow(title: title, line: line);
+/// [song]'s cover for characters from what is already on the device, or null.
+/// The playing cover may still be landing in the cache, so it looks again
+/// twice; it never asks the server for one.
+Future<AsciiCover?> cachedAsciiCover(Ref ref, Song song) async {
+  final key = coverCacheKey(song);
+  final url = ref.read(subsonicServiceProvider).getCoverArtUrl(song.coverArt);
+  for (final wait in const [0, 350, 900]) {
+    if (wait > 0) await Future<void>.delayed(Duration(milliseconds: wait));
+    final cover = await ArtworkRepository.instance.readPixels(key, url, _coverPx, _read, cachedOnly: true);
+    if (cover != null) return cover;
+  }
+  return null;
+}
+
+final _lyricBlocksProvider = Provider.autoDispose<LyricBlocks>((ref) {
+  final lyrics = ref.watch(lyricsControllerProvider.select((s) => s.status == LyricsStatus.synced ? s.lyrics : null));
+  return LyricBlocks(lyrics?.lines ?? const []);
 });
 
-String wordsToShow({required String title, String? line}) {
-  final sung = line?.trim() ?? '';
-  // "♪" and the like mark a break.
-  if (sung.contains(RegExp(r'[\p{L}\p{N}]', unicode: true))) return sung;
-  // "Song (From "Film")" is too long to build; the song's own name isn't.
-  final short = title.replaceFirst(RegExp(r'\s*[(\[].*$'), '').trim();
-  return short.isEmpty ? title.trim() : short;
-}
+/// The words for the lyrics scene: the lines being sung, or the song's title
+/// before the first line, in a break, and for songs with no timed lyrics.
+final asciiWordsProvider = Provider.autoDispose<AsciiWords>((ref) {
+  final title = ref.watch(playerProvider.select((s) => s.currentSong?.title)) ?? '';
+  final line = ref.watch(lyricsControllerProvider.select((s) => s.activeLineIndex));
+  return ref.watch(_lyricBlocksProvider).at(line, title: title);
+});

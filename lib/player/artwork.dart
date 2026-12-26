@@ -197,7 +197,10 @@ class ArtworkRepository {
   /// both on a background isolate ([read] must be a top-level function). For
   /// visuals that work from the pixels themselves; like the texture above it
   /// never reads anything back from the GPU. Null when there is no cover.
-  Future<T?> readPixels<T>(String key, String url, int size, T Function((Uint8List, int, String)) read) async {
+  /// With [cachedOnly] it never asks the server: null when no copy of the
+  /// cover is on disk yet (always, in a browser).
+  Future<T?> readPixels<T>(String key, String url, int size, T Function((Uint8List, int, String)) read,
+      {bool cachedOnly = false}) async {
     if (pendingLocalCoverId(url) != null) return null;
     try {
       if (debugCoverImageOverride != null) {
@@ -205,6 +208,16 @@ class ArtworkRepository {
             width: size, height: size, policy: ResizeImagePolicy.exact));
         final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba).timeout(_stepTimeout);
         return read((bytes!.buffer.asUint8List(), size, key));
+      }
+      if (cachedOnly && !url.startsWith('file:')) {
+        if (kIsWeb) return null;
+        for (final cached in ['${key}_$size', key, '${key}_$_texSize']) {
+          final hit = await coverCacheManager.getFileFromCache(cached);
+          if (hit == null) continue;
+          final encoded = await hit.file.readAsBytes();
+          return await compute(_decodeAndRead<T>, (encoded, size, key, read)).timeout(_stepTimeout);
+        }
+        return null;
       }
       return await compute(_decodeAndRead<T>, (await _smallCover(key, url, size), size, key, read))
           .timeout(_stepTimeout);
