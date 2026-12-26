@@ -1,144 +1,181 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart';
 
 import '../../../../core/theme.dart';
 import 'taste_math.dart';
 
-/// Calm ↔ Lively. Drag the knob and the mix reshapes around that energy. Until
-/// it is touched the knob rests (dim) where the picks average out and the word
-/// says "As picked".
+/// Horizontal energy, vertical valence. Small dots show the actual mix.
 class EnergyDial extends StatelessWidget {
-  /// Where the knob rests / is held, 0..1.
-  final double value;
-
-  /// False until the listener has moved it.
+  final Mood value;
+  final List<TastePoint> points;
   final bool active;
-  final ValueChanged<double> onChanged;
+  final ValueChanged<Mood> onChanged;
   final VoidCallback onReset;
 
-  const EnergyDial({super.key, required this.value, required this.active, required this.onChanged, required this.onReset});
-
-  static const double height = 44;
+  const EnergyDial({
+    super.key,
+    required this.value,
+    required this.points,
+    required this.active,
+    required this.onChanged,
+    required this.onReset,
+  });
 
   @override
   Widget build(BuildContext context) {
     final t = ThemeTokens.of(context);
-    return Semantics(
-      slider: true,
-      label: 'Energy',
-      value: active ? energyWord(value) : 'As picked',
-      increasedValue: energyWord((value + 0.1).clamp(0.0, 1.0)),
-      decreasedValue: energyWord((value - 0.1).clamp(0.0, 1.0)),
-      onIncrease: () => onChanged((value + 0.1).clamp(0.0, 1.0)),
-      onDecrease: () => onChanged((value - 0.1).clamp(0.0, 1.0)),
-      excludeSemantics: true,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            height: 22,
-            child: Row(
-              children: [
-                Text(active ? energyWord(value) : 'As picked', style: t.subheadline.copyWith(color: t.textPrimary, fontWeight: FontWeight.w600)),
-                const Spacer(),
-                if (active)
-                  CupertinoButton(
-                    padding: EdgeInsets.zero,
-                    minimumSize: const Size(44, 22),
-                    onPressed: onReset,
-                    child: Text('Reset', style: t.footnote.copyWith(color: t.accent, fontWeight: FontWeight.w600)),
-                  ),
-              ],
-            ),
-          ),
-          LayoutBuilder(builder: (context, box) {
-            double at(Offset local) => (local.dx / box.maxWidth).clamp(0.0, 1.0);
-            var lastStep = (value * 10).round();
-            void move(Offset local) {
-              final v = at(local);
-              final step = (v * 10).round();
-              if (step != lastStep) {
-                lastStep = step;
-                HapticFeedback.selectionClick();
-              }
-              onChanged(v);
-            }
-
-            return MouseRegion(
-              cursor: SystemMouseCursors.click,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTapDown: (d) => move(d.localPosition),
-                onHorizontalDragStart: (d) => move(d.localPosition),
-                onHorizontalDragUpdate: (d) => move(d.localPosition),
-                child: RepaintBoundary(
-                  child: SizedBox(
-                    height: height,
-                    width: double.infinity,
-                    child: TweenAnimationBuilder<double>(
-                      tween: Tween(end: value),
-                      // Follows the finger at once; eases only when it is set
-                      // from outside (reset, accessibility steps).
-                      duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 120),
-                      curve: Curves.easeOutCubic,
-                      builder: (context, v, _) => CustomPaint(
-                        painter: _DialPainter(v, active, t.textPrimary, t.textMuted.withValues(alpha: 0.45), t.caption2),
-                      ),
-                    ),
-                  ),
+    final x = value.energy, y = value.valence;
+    String describe(double energy) => '${(energy * 100).round().clamp(0, 100)}%, mood ${(y * 100).round()}%';
+    void move(double dx, double dy) => onChanged((energy: (x + dx).clamp(0.0, 1.0), valence: (y + dy).clamp(0.0, 1.0)));
+    Widget labels(String left, String right) => Row(
+      children: [
+        Expanded(child: Text(left, style: t.footnote)),
+        Expanded(
+          child: Text(right, style: t.footnote, textAlign: TextAlign.end),
+        ),
+      ],
+    );
+    final tone = y > .65
+        ? 'Bright'
+        : y < .35
+        ? 'Moody'
+        : 'Balanced';
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  active ? '$tone · ${energyWord(x)}' : 'As picked',
+                  style: t.subheadline.copyWith(color: t.textPrimary, fontWeight: FontWeight.w600),
                 ),
               ),
-            );
-          }),
-        ],
-      ),
+              if (active)
+                CupertinoButton(
+                  padding: EdgeInsets.zero,
+                  onPressed: onReset,
+                  child: Text('Reset', style: t.footnote.copyWith(color: t.accent)),
+                ),
+            ],
+          ),
+        ),
+        labels('Peaceful', 'Joyful'),
+        Semantics(
+          slider: true,
+          label: 'Energy',
+          value: describe(x),
+          increasedValue: describe(x + .05),
+          decreasedValue: describe(x - .05),
+          onIncrease: () => move(.05, 0),
+          onDecrease: () => move(-.05, 0),
+          customSemanticsActions: {
+            const CustomSemanticsAction(label: 'Brighter'): () => move(0, .05),
+            const CustomSemanticsAction(label: 'Moodier'): () => move(0, -.05),
+          },
+          child: CallbackShortcuts(
+            bindings: {
+              const SingleActivator(LogicalKeyboardKey.arrowLeft): () => move(-.05, 0),
+              const SingleActivator(LogicalKeyboardKey.arrowRight): () => move(.05, 0),
+              const SingleActivator(LogicalKeyboardKey.arrowUp): () => move(0, .05),
+              const SingleActivator(LogicalKeyboardKey.arrowDown): () => move(0, -.05),
+              const SingleActivator(LogicalKeyboardKey.home): onReset,
+            },
+            child: Focus(
+              child: Builder(
+                builder: (context) => LayoutBuilder(
+                  builder: (context, box) {
+                    final focus = Focus.of(context);
+                    final size = Size(box.maxWidth, (box.maxWidth * .58).clamp(144.0, 212.0));
+                    final field = (Offset.zero & size).deflate(15);
+                    void select(Offset local) {
+                      focus.requestFocus();
+                      onChanged((
+                        energy: ((local.dx - field.left) / field.width).clamp(0.0, 1.0),
+                        valence: ((field.bottom - local.dy) / field.height).clamp(0.0, 1.0),
+                      ));
+                    }
+
+                    return MouseRegion(
+                      cursor: SystemMouseCursors.precise,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTapUp: (d) => select(d.localPosition),
+                        onPanStart: (d) => select(d.localPosition),
+                        onPanUpdate: (d) => select(d.localPosition),
+                        child: RepaintBoundary(
+                          child: CustomPaint(
+                            key: const ValueKey('mood-field'),
+                            size: size,
+                            painter: _MapPainter(value, points, t.accent, t.textPrimary, focus.hasFocus),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+        labels('Melancholy', 'Intense'),
+      ],
     );
   }
 }
 
-class _DialPainter extends CustomPainter {
-  final double v;
-  final bool active;
-  final Color ink;
-  final Color dim;
-  final TextStyle label;
-  const _DialPainter(this.v, this.active, this.ink, this.dim, this.label);
+class _MapPainter extends CustomPainter {
+  final Mood value;
+  final List<TastePoint> points;
+  final Color accent, ink;
+  final bool focused;
+  const _MapPainter(this.value, this.points, this.accent, this.ink, this.focused);
 
   @override
   void paint(Canvas canvas, Size size) {
-    const pad = 6.0;
-    final w = size.width - pad * 2;
-    final y = 16.0;
-    final knobX = pad + v * w;
-    final p = Paint()
-      ..strokeWidth = 1.5
-      ..strokeCap = StrokeCap.round;
-    // 21 ticks (every 5%); the ones the knob has passed are bright.
-    for (var i = 0; i <= 20; i++) {
-      final x = pad + i / 20 * w;
-      final major = i % 5 == 0;
-      final h = major ? 14.0 : 8.0;
-      p.color = active && x <= knobX ? ink : dim;
-      canvas.drawLine(Offset(x, y - h / 2), Offset(x, y + h / 2), p);
+    final area = Offset.zero & size;
+    final field = area.deflate(15);
+    Offset at(double x, double y) => Offset(field.left + field.width * x, field.bottom - field.height * y);
+    final dot = at(value.energy, value.valence);
+    final brush = Paint();
+    canvas.drawRect(
+      area,
+      brush
+        ..shader = RadialGradient(
+          colors: [accent.withValues(alpha: .16), accent.withValues(alpha: 0)],
+          center: Alignment(dot.dx / size.width * 2 - 1, dot.dy / size.height * 2 - 1),
+          radius: .52,
+        ).createShader(area),
+    );
+    brush.shader = null;
+    for (var row = 0; row <= 8; row++) {
+      for (var col = 0; col <= 16; col++) {
+        final axis = row == 4 || col == 8;
+        canvas.drawCircle(at(col / 16, row / 8), axis ? 1 : .7, brush..color = ink.withValues(alpha: axis ? .38 : .18));
+      }
     }
-    // The knob: a white disc on the ticks; dim and hollow while untouched.
-    if (active) {
-      canvas.drawCircle(Offset(knobX, y), 8, Paint()..color = ink);
-    } else {
+    for (final point in points) {
+      canvas.drawCircle(at(point.energy, point.valence), 2.5, brush..color = ink.withValues(alpha: .55));
+    }
+    canvas.drawCircle(dot, 12, brush..color = accent.withValues(alpha: .22));
+    canvas.drawCircle(dot, 8, brush..color = CupertinoColors.black);
+    canvas.drawCircle(dot, 6.5, brush..color = accent);
+    if (focused) {
       canvas.drawCircle(
-          Offset(knobX, y),
-          7,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.5
-            ..color = ink.withValues(alpha: 0.6));
-    }
-    for (final e in [(('Calm'), 0.0), (('Lively'), 1.0)]) {
-      final tp = TextPainter(text: TextSpan(text: e.$1, style: label.copyWith(color: dim.withValues(alpha: 0.9))), textDirection: TextDirection.ltr)..layout();
-      tp.paint(canvas, Offset(e.$2 == 0 ? 0 : size.width - tp.width, 32));
+        dot,
+        12,
+        brush
+          ..style = PaintingStyle.stroke
+          ..color = accent,
+      );
     }
   }
 
   @override
-  bool shouldRepaint(_DialPainter o) => o.v != v || o.active != active || o.ink != ink || o.dim != dim;
+  bool shouldRepaint(_MapPainter old) =>
+      value != old.value || points != old.points || accent != old.accent || ink != old.ink || focused != old.focused;
 }

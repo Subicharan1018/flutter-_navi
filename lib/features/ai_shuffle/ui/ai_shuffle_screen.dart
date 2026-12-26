@@ -55,8 +55,8 @@ class _AiShuffleScreenState extends ConsumerState<AiShuffleScreen> {
   /// The recommendations behind [_pinned], for the taste field.
   Map<String, TastePoint> _pinnedPoints = const {};
 
-  /// The energy dial: null until touched; then the mix is ordered around it.
-  double? _dial;
+  /// The mood map: null until touched; then the mix is ordered around it.
+  Mood? _dial;
 
   @override
   void initState() {
@@ -94,13 +94,13 @@ class _AiShuffleScreenState extends ConsumerState<AiShuffleScreen> {
   }
 
   /// Plays the resolved mix from [start] and opens Now Playing.
-  Future<void> _play(ShownMix shown, {int start = 0, Map<String, TastePoint> points = const {}}) async {
+  Future<void> _play(ShownMix shown, ShownMix original, {int start = 0, Map<String, TastePoint> points = const {}}) async {
     final mix = shown.songs;
     if (_applying || mix.isEmpty) return;
     HapticFeedback.mediumImpact();
     setState(() {
       _applying = true;
-      _pinned = shown; // starting playback clears the preview batches; keep listing this mix
+      _pinned = original; // starting playback clears the preview batches; keep listing this mix
       _pinnedPoints = points;
     });
     try {
@@ -139,11 +139,11 @@ class _AiShuffleScreenState extends ConsumerState<AiShuffleScreen> {
     final points = (hasPreview || _pinned == null)
         ? {for (final p in pairs) p.$1.id: TastePoint.of(p.$1, p.$2)}
         : _pinnedPoints;
-    // The energy dial reshapes the order; untouched, it is the server's.
+    // The mood map reshapes the order; untouched, it is the server's.
     final shown = _dial == null
         ? picked
         : (
-            songs: reshapeByEnergy(picked.songs, {for (final e in points.entries) e.key: e.value.energy}, _dial),
+            songs: reshapeByMood(picked.songs, points, _dial),
             missing: picked.missing,
           );
     final mix = shown.songs;
@@ -156,7 +156,7 @@ class _AiShuffleScreenState extends ConsumerState<AiShuffleScreen> {
     final desk = PlatformUtils.isDesktop;
     final g = desk ? pageGutter(context) : Space.gutter;
     void playFrom(String id) =>
-        _play(shown, start: mix.indexWhere((s) => s.id == id).clamp(0, mix.length - 1), points: points);
+        _play(shown, picked, start: mix.indexWhere((s) => s.id == id).clamp(0, mix.length - 1), points: points);
 
     final tabs = SliverPadding(
       padding: EdgeInsets.fromLTRB(g, Space.xs, g, Space.lg),
@@ -183,7 +183,7 @@ class _AiShuffleScreenState extends ConsumerState<AiShuffleScreen> {
           mode: predict.mode,
           mix: mix,
           busy: _applying || loading,
-          onPlay: mix.isEmpty ? null : () => _play(shown, points: points),
+          onPlay: mix.isEmpty ? null : () => _play(shown, picked, points: points),
           onReshuffle: loading ? null : () => _reshuffle(mix),
         ),
       ),
@@ -243,7 +243,7 @@ class _AiShuffleScreenState extends ConsumerState<AiShuffleScreen> {
               (context, i) => RiseIn(
                 key: ValueKey(mix[i].id),
                 index: i,
-                child: SongTile(song: mix[i], onTap: () => _play(shown, start: i, points: points)),
+                child: SongTile(song: mix[i], onTap: () => _play(shown, picked, start: i, points: points)),
               ),
               childCount: mix.length,
             ),
@@ -263,7 +263,7 @@ class _AiShuffleScreenState extends ConsumerState<AiShuffleScreen> {
       ],
     ];
 
-    // Why These Songs: the energy dial and the song shape, after the songs (or
+    // Why These Songs: the mood map and the song shape, after the songs (or
     // beside them on a wide window). Left out when it would be empty.
     final Widget? why = state == null && fieldPoints.length >= 3 && TasteStudio.hasContent(fieldPoints)
         ? SliverToBoxAdapter(

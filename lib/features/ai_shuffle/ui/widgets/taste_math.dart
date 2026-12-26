@@ -43,48 +43,52 @@ class TastePoint {
   });
 
   factory TastePoint.of(Song song, RecommendedSong rec) => TastePoint(
-        id: song.id,
-        title: song.title,
-        artist: song.artist,
-        score: rec.scores.finalScore,
-        energy: rec.audio.energy.clamp(0.0, 1.0),
-        valence: rec.audio.valence.clamp(0.0, 1.0),
-        dance: rec.audio.danceability.clamp(0.0, 1.0),
-        acousticness: rec.audio.complete ? rec.audio.acousticness.clamp(0.0, 1.0) : null,
-        tempo: rec.audio.complete && (rec.tempo ?? 0) > 0 ? rec.tempo : null,
-        why: pickWhy(rec),
-      );
+    id: song.id,
+    title: song.title,
+    artist: song.artist,
+    score: rec.scores.finalScore,
+    energy: rec.audio.energy.clamp(0.0, 1.0),
+    valence: rec.audio.valence.clamp(0.0, 1.0),
+    dance: rec.audio.danceability.clamp(0.0, 1.0),
+    acousticness: rec.audio.complete ? rec.audio.acousticness.clamp(0.0, 1.0) : null,
+    tempo: rec.audio.complete && (rec.tempo ?? 0) > 0 ? rec.tempo : null,
+    why: pickWhy(rec),
+  );
 }
 
-/// True when the picks differ enough in energy for a dial to mean something
-/// (a server that sends no audio features gives every song 0).
-bool hasEnergySpread(Iterable<TastePoint> points) {
+typedef Mood = ({double energy, double valence});
+
+bool hasMoodSpread(List<TastePoint> points) {
   if (points.length < 3) return false;
-  var lo = 1.0, hi = 0.0;
+  var left = 1.0, right = 0.0, low = 1.0, high = 0.0;
   for (final p in points) {
-    lo = math.min(lo, p.energy);
-    hi = math.max(hi, p.energy);
+    left = math.min(left, p.energy);
+    right = math.max(right, p.energy);
+    low = math.min(low, p.valence);
+    high = math.max(high, p.valence);
   }
-  return hi - lo >= 0.08;
+  return right - left >= 0.08 || high - low >= 0.08;
 }
 
-/// Mean energy of the picks, where the dial rests before it is touched.
-double meanEnergy(Iterable<TastePoint> points) {
-  if (points.isEmpty) return 0.5;
-  return points.fold<double>(0, (a, p) => a + p.energy) / points.length;
-}
+Mood meanMood(List<TastePoint> points) => (
+  energy: points.fold<double>(0, (sum, p) => sum + p.energy) / points.length,
+  valence: points.fold<double>(0, (sum, p) => sum + p.valence) / points.length,
+);
 
-/// The mix re-ordered toward [dial] (0 calm … 1 lively): the songs whose energy
-/// is nearest first. Stable: equal distances keep the server's order, and songs
-/// with no known energy are treated as middling. Null dial = untouched.
-List<Song> reshapeByEnergy(List<Song> songs, Map<String, double> energyById, double? dial) {
-  if (dial == null || songs.length < 2) return songs;
-  final keyed = <(double, Song)>[
-    for (var i = 0; i < songs.length; i++)
-      ((( energyById[songs[i].id] ?? 0.5) - dial).abs() + i * 0.002, songs[i]),
-  ];
-  keyed.sort((a, b) => a.$1.compareTo(b.$1));
-  return [for (final k in keyed) k.$2];
+/// Both axes use 0..1. Keep the original order for ties and unknown tracks.
+List<Song> reshapeByMood(List<Song> songs, Map<String, TastePoint> points, Mood? target) {
+  if (target == null || songs.length < 2) return songs;
+  double distance(Song song) {
+    final point = points[song.id];
+    if (point == null) return double.infinity;
+    final x = point.energy - target.energy;
+    final y = point.valence - target.valence;
+    return x * x + y * y;
+  }
+
+  final ranked = [for (final (i, song) in songs.indexed) (distance(song), i, song)];
+  ranked.sort((a, b) => a.$1 == b.$1 ? a.$2.compareTo(b.$2) : a.$1.compareTo(b.$1));
+  return [for (final item in ranked) item.$3];
 }
 
 /// The word for a dial position.

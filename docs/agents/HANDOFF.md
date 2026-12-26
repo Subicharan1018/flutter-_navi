@@ -18,6 +18,12 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2026-12-26 · Codex · codex/new-features
+- Did: replaced the energy slider with a draggable energy and mood map, keyboard controls and reset. Updated Stats Learning with progress toward the next mix update and responsive metrics.
+- Verified: 42 focused mood and layout tests and 4 Learning tests passed. Reviewed the Stats phone golden change. Both server packages backed up and installed, 31 and 13 isolated checks passed.
+- Open: private library indexing in progress at commit time. No live test requests. Physical devices not verified.
+- Release: normal push after merged checks.
+
 ### 2026-12-26 · Claude · main (ASCII release)
 - Did: merged `claude/ascii-colour-surprise-bf510b` (entry below) onto 71f16d7 and
   pushed to `main`.

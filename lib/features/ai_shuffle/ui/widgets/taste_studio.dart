@@ -7,15 +7,15 @@ import '../../../../widgets/ui/media.dart';
 import 'energy_dial.dart';
 import 'taste_math.dart';
 
-/// "Why these songs": the energy dial and the song shape. Drag the dial to
-/// reshape the mix around an energy; the shape is drawn for the highest-ranked
+/// "Why these songs": the mood map and the song shape. Drag the dot to
+/// reshape the mix around a mood; the shape is drawn for the highest-ranked
 /// pick whose every number the server measured.
 class TasteStudio extends StatelessWidget {
   final List<TastePoint> points;
 
-  /// Null until the listener touches the dial.
-  final double? dial;
-  final ValueChanged<double> onDial;
+  /// Null until the listener moves the dot.
+  final Mood? dial;
+  final ValueChanged<Mood> onDial;
   final VoidCallback onResetDial;
   final ValueChanged<String> onPlaySong;
 
@@ -28,9 +28,9 @@ class TasteStudio extends StatelessWidget {
     required this.onPlaySong,
   });
 
-  /// Whether the section has anything to show: a dial needs picks that differ
-  /// in energy, a shape needs one pick with every number measured.
-  static bool hasContent(List<TastePoint> points) => hasEnergySpread(points) || points.any((p) => p.hasShape);
+  /// The map needs variation on at least one axis. The song shape needs
+  /// one pick with every number measured.
+  static bool hasContent(List<TastePoint> points) => hasMoodSpread(points) || points.any((p) => p.hasShape);
 
   @override
   Widget build(BuildContext context) {
@@ -38,11 +38,11 @@ class TasteStudio extends StatelessWidget {
     final t = ThemeTokens.of(context);
     final g = pageGutter(context);
     final desk = PlatformUtils.isDesktop;
-    final mean = meanEnergy(points);
+
     final shaped = points.where((p) => p.hasShape).firstOrNull;
 
-    final energy = hasEnergySpread(points)
-        ? EnergyDial(value: dial ?? mean, active: dial != null, onChanged: onDial, onReset: onResetDial)
+    final map = hasMoodSpread(points)
+        ? EnergyDial(points: points, value: dial ?? meanMood(points), active: dial != null, onChanged: onDial, onReset: onResetDial)
         : null;
 
     // The top pick's shape, drawn only from numbers the server measured.
@@ -85,8 +85,8 @@ class TasteStudio extends StatelessWidget {
           child: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: desk ? 480 : double.infinity),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              ?energy,
-              if (energy != null && shape != null) const SizedBox(height: Space.md),
+              ?map,
+              if (map != null && shape != null) const SizedBox(height: Space.md),
               ?shape,
             ]),
           ),
