@@ -74,7 +74,9 @@ def build(target, sources):
                     if path in seen:
                         continue
                     try:
-                        pairs = list(landmarks(decode(path)))
+                        # Quantized neighbours can coincide. Insert each peak
+                        # once, in index order, before checking the minimum.
+                        pairs = sorted(set(landmarks(decode(path))))
                     except (subprocess.SubprocessError, OSError):
                         skipped += 1
                         continue

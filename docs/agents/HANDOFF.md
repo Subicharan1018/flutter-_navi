@@ -21,6 +21,7 @@ Newest entries go at the top. Keep each entry short and factual.
 ### 2026-12-26 · Codex · codex/new-features
 - Did: replaced the energy slider with a draggable energy and mood map, keyboard controls and reset. Updated Stats Learning with progress toward the next mix update and responsive metrics.
 - Verified: 42 focused mood and layout tests and 4 Learning tests passed. Reviewed the Stats phone golden change. Both server packages backed up and installed, 31 and 13 isolated checks passed.
+- Fixed: duplicate fingerprints could abort indexing. The corrected builder passed all 14 isolated tests including the regression and was installed with the original backup preserved.
 - Open: private library indexing in progress at commit time. No live test requests. Physical devices not verified.
 - Release: normal push after merged checks.
 

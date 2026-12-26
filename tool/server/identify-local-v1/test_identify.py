@@ -155,3 +155,15 @@ def test_reference_path_cannot_escape_folder(tmp_path):
     outside = tmp_path / "outside"
     outside.touch()
     assert builder.source_path(tmp_path / "allowed", "../outside") is None
+
+
+def test_repeated_landmark_is_stored_once_per_frame(tmp_path, monkeypatch):
+    # Quantizing peak distances can map distinct neighbours to one tuple.
+    pairs = [(100, frame) for frame in range(24)]
+    monkeypatch.setattr(builder, "decode", lambda _: None)
+    monkeypatch.setattr(builder, "landmarks", lambda _: iter(pairs + [pairs[3]]))
+    target = tmp_path / "index.sqlite"
+    sources = [[(tmp_path / "fake.wav", "a", "Tune", "Artist", "Album", "")]]
+    assert builder.build(target, sources) == (1, 0)
+    with closing(sqlite3.connect(target)) as db:
+        assert db.execute("SELECT sig, frame FROM pairs ORDER BY frame").fetchall() == pairs
