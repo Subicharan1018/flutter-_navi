@@ -18,6 +18,18 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2026-12-26 · Claude · main (ASCII release)
+- Did: merged `claude/ascii-colour-surprise-bf510b` (entry below) onto 71f16d7 and
+  pushed to `main`.
+- Verified: on the merged code, `flutter analyze --no-pub lib test` clean.
+  `flutter test --no-pub --exclude-tags golden` in two shards: 3054 passed, 1 failed,
+  0 skipped. The failure is the known load-sensitive `lyrics_tools_test.dart` case;
+  that file alone: 12 passed. `flutter test --no-pub test/goldens`: 285 passed,
+  42 skipped, 46 failed, all 46 already failing before.
+- Open: not verified on a phone or TV. The unfinished ASCII draft in the main
+  checkout (`codex/ascii-surprise`) is replaced by this; do not resume it.
+- Release: normal push.
+
 ### 2026-12-26 · Claude · claude/ascii-colour-surprise-bf510b
 - Did: ASCII visuals finished. No photo strip behind the title and a calm status bar;
   colour from the cover; the favourite-song surprise (`surprise_state.dart`,
