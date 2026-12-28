@@ -18,6 +18,19 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2026-12-28 · Claude · main (search first and YouTube song links: installed and released)
+- Did: merged `claude/search-first-youtube-song-d712be` and installed `search-first-v1`, then `youtube-song-v1`, on the server
+  with the owner's OK. The new code loads at the next `tg-fetcher` restart, which the owner runs. Backups are in
+  `/opt/tg-fetcher/backups/`; roll back `youtube-song-v1` first.
+- Verified: installers on the live tree, Linux: 893 passed, then 926 passed, 0 failed. `flutter analyze --no-pub lib test`: no
+  issues. `flutter test --no-pub --exclude-tags golden`, two shards: 3071 passed, 1 failed (`lyrics_tools_test.dart`, "a failure
+  is shown and retry asks again"; the file passes alone, 12 of 12). `flutter test --no-pub test/goldens`: 285 passed,
+  42 skipped, 47 failed: the 46 known ones and `ascii_visuals_test.dart` "a favourite on desktop, there", which passed in 2 of 3
+  runs alone and whose code did not change here.
+- Open: not verified with the real bot, a real YouTube link or on a phone. That golden is unreliable and needs a fix. The backend
+  repository is named `navivibe` on GitHub; the docs here call it `navivibe-backend`.
+- Release: normal push.
+
 ### 2026-12-28 · Claude · claude/search-first-youtube-song-d712be (2 of 2: one YouTube video)
 - Did: a link to one YouTube video finds that song. New server package `tool/server/youtube-song-v1` (tg-fetcher, after
   `search-first-v1`) reads the video's title, channel and length, and searches the usual sources; nothing comes from YouTube.
