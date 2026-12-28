@@ -48,7 +48,8 @@ Newest entries go at the top. Keep each entry short and factual.
   `test_searches_are_paced_one_gap_apart` (timer resolution: 8 of 20 runs fail before, 7 of 20 after). `install.sh --check`,
   install, rollback (byte-identical), automatic restore and refusal of an unexpected tree on a fake root.
   `flutter analyze --no-pub lib test`: no issues. `flutter test --no-pub --exclude-tags golden test/features/trending`: 24 passed.
-- Open: not installed. Not verified on the live server, with the real bot, on Linux or on a phone. Switching Songs / Albums /
+  On Linux: the reviewing session ran `install.sh --check` on the server in a scratch copy: 893 passed, 0 failed, 0 skipped.
+- Open: still not installed. Not verified running live, with the real bot or on a phone. Switching Songs / Albums /
   Playlists drops a running search on purpose, in the app and on the server; switching back searches again. Background
   channel searches still count toward the bot's rest. `INSTALL-ORDER.md` holds an older server address that should go.
 - Release: `[skip release]`, not pushed.
