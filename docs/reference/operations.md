@@ -3,7 +3,7 @@
 How to restart, update, roll back, back up, restore, and survive power cuts on the NaviVibe server stack.
 
 > [!NOTE]
-> **What is verified vs. outside this repository:** Only backend docs (`docs/backend/`) and the **51** add-on/patch packages (`tool/server/`) live in this checkout (the base `navivibe-backend` and `tg-fetcher` repos are external). However, read-only inspection on the host verified that `navivibe`, `navivibe-session`, `tg-fetcher`, `power-guard`, `navivibe-backup.timer`, `navivibe-healthcheck.timer`, `tg-fetcher-exportify.timer`, `navivibe-lyrics-prefetch.timer`, `tg-fetcher-autoimport.{path,timer}`, and Docker containers `navivibe-web` (`caddy:2`) and `navidrome` (`deluan/navidrome:0.64.2`) are all active, and verified `backup.sh`, `rollback.sh`, and `healthcheck.sh` directly. Individual manual restore drills remain **not verified**.
+> **What is verified vs. outside this repository:** Only backend docs (`docs/backend/`) and the **52** add-on/patch packages (`tool/server/`) live in this checkout (the base `navivibe-backend` and `tg-fetcher` repos are external). However, read-only inspection on the host verified that `navivibe`, `navivibe-session`, `tg-fetcher`, `power-guard`, `navivibe-backup.timer`, `navivibe-healthcheck.timer`, `tg-fetcher-exportify.timer`, `navivibe-lyrics-prefetch.timer`, `tg-fetcher-autoimport.{path,timer}`, and Docker containers `navivibe-web` (`caddy:2`) and `navidrome` (`deluan/navidrome:0.64.2`) are all active, and verified `backup.sh`, `rollback.sh`, and `healthcheck.sh` directly. Individual manual restore drills remain **not verified**.
 
 ---
 

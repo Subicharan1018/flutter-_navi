@@ -6,15 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme.dart';
 import '../../../models/song.dart';
-import '../../../providers/player_provider.dart';
 import '../../../widgets/art/navi_icons.dart';
-import '../../../widgets/ui/action_sheet.dart' show showToast;
 import '../../../widgets/ui/controls.dart';
 import '../../../widgets/ui/large_title_page.dart';
 import '../../../widgets/ui/media.dart';
 import '../../../widgets/ui/navi_icon_button.dart';
 import '../data/fetch_models.dart';
-import '../data/online_fetch_api.dart';
 import '../logic/online_fetch_providers.dart';
 import 'fetch_queue_sheet.dart';
 import 'online_search_sheet.dart';
@@ -23,7 +20,7 @@ import 'widgets/fetch_type_tabs.dart';
 
 /// "Search online" on Windows: a page in the window, not a phone sheet. A search
 /// field and the kind of result in one toolbar, the results as a table below
-/// (hover, right-click, Enter), the download queue and "Send a playlist" at the
+/// (hover, right-click, Enter), the download queue and "Send a link" at the
 /// top right. F5 searches again; Esc steps back out of an artist's songs.
 class OnlineSearchPage extends ConsumerStatefulWidget {
   final String query;
@@ -53,6 +50,10 @@ class _OnlineSearchPageState extends ConsumerState<OnlineSearchPage> {
     final q = query.trim();
     if (q.length < 2) return;
     _field.text = q;
+    if (looksLikeLink(q)) {
+      unawaited(showSendPlaylist(context, link: q)); // a pasted link is not a song's name
+      return;
+    }
     unawaited(ref.read(onlineSearchProvider.notifier).start(q, type: _type));
   }
 
@@ -68,17 +69,7 @@ class _OnlineSearchPageState extends ConsumerState<OnlineSearchPage> {
     _search(_field.text);
   }
 
-  Future<void> _play(Future<Song> Function() load) async {
-    try {
-      final song = await load();
-      if (!mounted) return;
-      await ref.read(playerProvider.notifier).setQueue([song], 0, playlistName: 'Search');
-    } on Exception catch (e) {
-      if (mounted) {
-        showToast(context, e is OnlineFetchException ? e.message : 'Couldn’t start playback. Try again.');
-      }
-    }
-  }
+  Future<void> _play(Future<Song> Function() load) => playOwnedResult(context, ref, load);
 
   @override
   Widget build(BuildContext context) {
@@ -105,7 +96,7 @@ class _OnlineSearchPageState extends ConsumerState<OnlineSearchPage> {
               const SizedBox(width: Space.sm),
               TintedButton(
                 glyph: NaviGlyph.link,
-                label: 'Send a playlist',
+                label: 'Send a link',
                 height: 36,
                 onTap: () => showSendPlaylist(context),
               ),

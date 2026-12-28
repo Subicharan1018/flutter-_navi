@@ -1,9 +1,9 @@
 # Server overview and packages
 
-NaviVibe pairs a **Navidrome** (Subsonic API) music server with three optional backend services and **51** incremental server packages under `tool/server/`.
+NaviVibe pairs a **Navidrome** (Subsonic API) music server with three optional backend services and **52** incremental server packages under `tool/server/`.
 
 > [!WARNING]
-> **Repository boundary (important):** The base Python backend repositories (`navivibe-backend` and `tg-fetcher`) are **not** stored in this repository. Only architectural/setup documentation (`docs/backend/`) and the **51** incremental install/patch packages under `tool/server/` (plus `tool/server/INSTALL-ORDER.md`) live here. Therefore, server behavior outside `tool/server/` is documented from `docs/backend/` and cannot be executed or verified from this checkout alone.
+> **Repository boundary (important):** The base Python backend repositories (`navivibe-backend` and `tg-fetcher`) are **not** stored in this repository. Only architectural/setup documentation (`docs/backend/`) and the **52** incremental install/patch packages under `tool/server/` (plus `tool/server/INSTALL-ORDER.md`) live here. Therefore, server behavior outside `tool/server/` is documented from `docs/backend/` and cannot be executed or verified from this checkout alone.
 
 ---
 
@@ -46,7 +46,7 @@ Every package (except `power-guard-v1`, which installs a host root service) foll
 
 ## 4. The `tool/server/` packages by area
 
-51 in all; `identify-local-v1` and `smart-local-v1` are described in their own READMEs.
+52 in all; `identify-local-v1` and `smart-local-v1` are described in their own READMEs.
 
 | Package | Target | Purpose |
 |---|---|---|
@@ -55,6 +55,7 @@ Every package (except `power-guard-v1`, which installs a host root service) foll
 | `bot-pace-v1` | `tg-fetcher` | Throttles bot inline searches (`BOT_SEARCH_GAP_S=4`, `BOT_QUERIES_PER_SONG=2`) |
 | `bot-breaker-v1` | `tg-fetcher` | Circuit breaker resting unresponsive bots (`BOT_FAILS_BEFORE_REST=3`, `BOT_REST_S=3600`) |
 | `search-first-v1` | `tg-fetcher` | A person's search is always really asked, ahead of background work, and ends in about 90 s on a silent bot (`SEARCH_GIVE_UP_S=90`); the charts run starts at `06:00 IST` and leaves a silent bot alone; **not installed yet** |
+| `youtube-song-v1` | `tg-fetcher` | A link to one YouTube video finds that song in the usual sources and shows the match to confirm; reads the title, channel and length only. After `search-first-v1`; **not installed yet** |
 | `channel-fallback-v1` | `tg-fetcher` | Fallback searches across public Telegram music channels |
 | `channel-ids-v1` | `tg-fetcher` | Supports numeric private channel IDs |
 | `channels-primary-v1` | `tg-fetcher` | Makes channel search primary (`FETCH_PRIMARY=channels`) with bot fallback & disk/size guards |

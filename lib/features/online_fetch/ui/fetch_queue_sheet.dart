@@ -89,7 +89,7 @@ class FetchQueueSheet extends ConsumerWidget {
     );
   }
 
-  /// Opens "Send a Playlist"; a playlist link already on the clipboard (copied
+  /// Opens "Send a Link"; a playlist link already on the clipboard (copied
   /// from Spotify or Deezer) is sent along so it's one tap.
   static Future<void> _addLink(BuildContext context) async {
     final copied = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';

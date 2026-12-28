@@ -61,8 +61,10 @@ class OnlineSearchState {
   final FetchCandidate? artist;
   final OnlineSearchState? parent;
 
-  /// [query] is a pasted playlist link; the results are its songs.
+  /// [query] is a pasted link: the results are the playlist's songs, or the
+  /// matches for one YouTube video ([isVideo]).
   final bool isLink;
+  bool get isVideo => isLink && isVideoLink(query);
 
   /// The server is slow to answer (or the phone briefly offline): shown as
   /// "still looking", the search carries on. Cleared by the next answer.
@@ -146,18 +148,27 @@ class OnlineSearchController extends Notifier<OnlineSearchState> {
     await _run(OnlineSearchState(query: q, type: type), () => api.startSearch(q, type: type, force: force));
   }
 
-  /// Lists a pasted playlist link's songs, owned or new. A link the app can
-  /// already tell is unusable fails at once, in the server's words.
+  /// Lists a pasted playlist link's songs, owned or new, or looks for the song
+  /// of one YouTube video. A link the app can already tell is unusable fails at
+  /// once, in the server's words.
   Future<void> startLink(String link) async {
     final base = OnlineSearchState(query: link.trim(), isLink: true);
-    final problem = playlistLinkProblem(link);
+    final problem = linkProblem(link);
     if (problem != null) {
       _generation++;
       state = base.withResult(error: problem);
       return;
     }
     final api = ref.read(onlineFetchApiProvider);
-    await _run(base, () => api.startLinkSearch(link));
+    await _run(base, () async {
+      try {
+        return await api.startLinkSearch(link);
+      } on OnlineFetchException catch (e) {
+        // An older server only knows playlists; the app has already checked the link itself.
+        if (base.isVideo && e.statusCode == 422) throw const OnlineFetchException(kVideoLinksUnsupported, statusCode: 422);
+        rethrow;
+      }
+    });
   }
 
   /// Shows an artist's top songs or a label's tracks (any [FetchSearchType.opensSongs] result); [back] returns to the results.

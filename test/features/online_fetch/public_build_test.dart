@@ -34,14 +34,14 @@ void main() {
       await tester.pump();
       expect(find.text('No results for “kaavaalaa”'), findsOneWidget);
       expect(find.text('Search Online'), findsNothing);
-      expect(find.text('Send a playlist link'), findsNothing);
+      expect(find.text('Send a link'), findsNothing);
     });
 
     testWidgets('the row under results is empty', (tester) async {
       await tester.pumpWidget(host(const SearchOnlineRow(query: 'abc'), available: false));
       await tester.pump();
       expect(find.textContaining('Search online'), findsNothing);
-      expect(find.textContaining('playlist link'), findsNothing);
+      expect(find.textContaining('Send a link'), findsNothing);
     });
 
     test('the real provider answers no without asking the server', () async {
@@ -62,11 +62,11 @@ void main() {
   });
 
   group('personal build (feature available)', () {
-    testWidgets('no-results page offers Search Online and Send a playlist link', (tester) async {
+    testWidgets('no-results page offers Search Online and Send a link', (tester) async {
       await tester.pumpWidget(host(const NoLibraryResults(query: 'kaavaalaa'), available: true, serverAllows: true));
       await tester.pump();
       expect(find.text('Search Online'), findsOneWidget);
-      expect(find.text('Send a playlist link'), findsOneWidget);
+      expect(find.text('Send a link'), findsOneWidget);
     });
 
     testWidgets('the row under results is shown', (tester) async {

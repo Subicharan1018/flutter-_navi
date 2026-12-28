@@ -49,6 +49,11 @@ Independent of the others; patches only `navivibe/discover.py`. Shuffle server o
 Needs bot-breaker-v1 and server-fixes-v1 (both already installed). tg-fetcher only, one restart, at any time of day:
 `scp -r tool/server/search-first-v1 <user>@<server>:~/ && cd ~/search-first-v1 && bash install.sh --check && bash install.sh && sudo systemctl restart tg-fetcher`
 
+## youtube-song-v1 (a link to one YouTube video finds that song)
+Needs search-first-v1 installed first (its installer checks). tg-fetcher only; one restart after both is enough, so leave the restart out of the line above when installing them together:
+`scp -r tool/server/youtube-song-v1 <user>@<server>:~/ && cd ~/youtube-song-v1 && bash install.sh --check && bash install.sh && sudo systemctl restart tg-fetcher`
+Install it before or after the app update: an old app refuses video links itself, and a new app on an old server says the server can't look them up yet. To remove both, roll back youtube-song-v1 first.
+
 ## session-resume-v1 (Now Playing survives every device closing, and a restart)
 Needs session-queue-v1 and cross-device-v1 (both already installed). Independent of the others. Session service only, one restart:
 `scp -r tool/server/session-resume-v1 <user>@<server>:~/ && cd ~/session-resume-v1 && bash install.sh --check && bash install.sh && sudo systemctl restart navivibe-session`

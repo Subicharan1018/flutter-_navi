@@ -11,7 +11,7 @@ Unified search finds songs, albums, artists, playlists, films, credits, download
 - **Idle discovery view:** Before you type, `SearchScreen` displays recent searches, **Credits** (`CreditsBrowseSection`: Films, Composers, Lyricists, Singers), **Languages & Genres** category tiles (`CatalogNotifier` ETag-cached into `CategoryScreen`), and **Identify a Song** (`_IdentifyButton`, `!kIsWeb`).
 - **Offline fallback:** When disconnected, switches to `LocalSearchSection` querying Drift SQLite (`song_metadata`, `local_songs`, and downloaded files).
 - **Lyrics matches:** Queries `GET /search/lyrics` on queries of `>= 3` characters and surfaces matching lines (`Matches in Lyrics`); silently returns empty on `< 3` chars or errors.
-- **Pasted playlist links & Search Online (`!PUBLIC_BUILD`):** Pasting a Spotify, Deezer, or YouTube playlist URL shows a direct import/send card (`SendPlaylistSheet`), and empty library results offer **Search Online** when enabled and granted.
+- **Pasted playlist links & Search Online (`!PUBLIC_BUILD`):** Pasting a Spotify, Deezer, or YouTube playlist URL shows a direct import/send card (`SendPlaylistSheet`), a link to one YouTube video offers **Find Song**, and empty library results offer **Search Online** when enabled and granted.
 - **Voice search (`VoiceSearchButton`):** Dictates search terms on Android, Android TV, and Windows (`20 s` listening cap, `3 s` pause timeout); unavailable on Linux and Web. TV remotes with hardware search/voice keys (`speechInputToggle` / `browserSearch`) open Search and start voice input immediately.
 
 ---

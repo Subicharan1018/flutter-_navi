@@ -35,13 +35,33 @@ Switching the result type (Songs, Albums, Playlists) starts a new search and dro
 Parses public **Spotify**, **Deezer**, or **YouTube / YouTube Music** playlist URLs, matches tracks against the server library, downloads missing tracks via `POST /fetch/batches`, and builds an ordered Navidrome playlist once complete (`SendPlaylistSheet`, `QueuePlaylistButton`).
 
 ### How to use it
-- Paste a Spotify, Deezer, or YouTube playlist URL into **Search** and select the link card, open **Send Playlist** from `OnlineSearchSheet` / `FetchQueueSheet`, or tap `QueuePlaylistButton` on `TrendingScreen`.
+- Paste a Spotify, Deezer, or YouTube playlist URL into **Search** and select the link card, open **Send a Link** from `OnlineSearchSheet` / `FetchQueueSheet`, or tap `QueuePlaylistButton` on `TrendingScreen`.
 
 ### Limits
 - Server-side limits enforce URL validation (`https`, max `500` chars), refuse YouTube personal/mix lists (`RD`, `LL`, `LM`, `WL`, `UU`), and cap playlists at `MAX_PLAYLIST_TRACKS` (`3000`).
 
 ### Files
 - `lib/features/online_fetch/ui/{send_playlist_sheet.dart,queue_playlist_button.dart}`, `lib/features/online_fetch/logic/fetch_playlists.dart`
+
+---
+
+## One YouTube video
+
+### What it does
+A link to one YouTube video finds that song in the usual lossless sources (server package `youtube-song-v1`). Only the video's title, channel and length are read; nothing is downloaded from YouTube.
+
+### How to use it
+- Paste the link into **Search** (**Find Song**), into **Search Online**, or into the **Send a Link** sheet (the same sheet as playlist links).
+- The sheet shows the video's own title and up to three matches with their length. Nothing downloads before a tap on **Get**.
+- A song the library already has is offered with **Play**. With no match the sheet says so and downloads nothing.
+
+### Limits
+- Accepted: `youtube.com/watch?v=`, `youtu.be/`, `music.youtube.com/watch?v=`, `m.youtube.com`, `/shorts/`. A link that also has a `list=` is a playlist link.
+- On a server without `youtube-song-v1` the sheet says the server can't look up single videos yet (`kVideoLinksUnsupported`).
+- The link rules exist twice and must match: `linkProblem` / `isVideoLink` in `fetch_models.dart` and `tgfetch/youtube_song.py`.
+
+### Files
+- `lib/features/online_fetch/ui/widgets/video_match_view.dart`, `lib/features/online_fetch/data/fetch_models.dart`, `test/features/online_fetch/video_link_test.dart`
 
 ---
 

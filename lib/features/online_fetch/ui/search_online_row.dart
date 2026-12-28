@@ -11,7 +11,7 @@ import 'online_search_sheet.dart';
 import 'send_playlist_sheet.dart';
 
 /// Search found nothing in the library. With online search allowed: Search
-/// Online, and the other way in, "Send a playlist link" (the same two the
+/// Online, and the other way in, "Send a link" (the same two the
 /// row under results offers). A pasted link is handled before this.
 class NoLibraryResults extends ConsumerWidget {
   final String query;
@@ -29,14 +29,14 @@ class NoLibraryResults extends ConsumerWidget {
           : 'Check the spelling, or try an artist, album or song name.',
       actionLabel: online ? 'Search Online' : null,
       onAction: online ? () => showOnlineSearch(context, query) : null,
-      secondaryLabel: online ? 'Send a playlist link' : null,
+      secondaryLabel: online ? 'Send a link' : null,
       onSecondary: online ? () => showSendPlaylist(context) : null,
     );
   }
 }
 
 /// Under the library results: "Can't find it? Search online", and the other
-/// way in, "Send a playlist link". A pasted link goes straight to the latter.
+/// way in, "Send a link". A pasted link goes straight to the latter.
 /// Renders nothing unless the server allows this account to search online.
 class SearchOnlineRow extends ConsumerWidget {
   final String query;
@@ -61,8 +61,14 @@ class SearchOnlineRow extends ConsumerWidget {
               onTap: () => showOnlineSearch(context, query),
             ),
           CollectionRow(
-            title: isLink ? 'Send this playlist link' : 'Send a playlist link',
-            subtitle: 'Deezer, Spotify or YouTube: add its songs as a playlist',
+            title: !isLink
+                ? 'Send a link'
+                : isVideoLink(query)
+                    ? 'Find this video’s song'
+                    : 'Send this playlist link',
+            subtitle: isVideoLink(query)
+                ? 'Add it to your library in lossless quality'
+                : 'A Deezer, Spotify or YouTube playlist, or one YouTube video',
             leading: NaviIcon(NaviGlyph.link, size: 22, color: t.accent),
             titleColor: t.accent,
             showSeparator: false,

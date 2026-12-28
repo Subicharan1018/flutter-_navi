@@ -80,6 +80,12 @@ SQL parameters, and never passed to a shell or an LLM prompt. The 300-song cap, 
 500-character link cap and the per-user queue cap apply as for Deezer and Spotify. Legal: this
 reads public metadata only, which is what the Deezer and Spotify readers do too.
 
+**Links to one YouTube video (youtube-song-v1).** The same hosts, `https` only, on `/watch` with exactly
+one `v`, `youtu.be/<id>` or `/shorts/<id>`; the id must match `^[A-Za-z0-9_-]{11}$`. Only the id goes to
+`ytmusicapi`, for the video's title, channel and length; no audio, video or stream URL is requested. The
+song is searched by its cleaned title. Its lengths come from `api.deezer.com/track/<number>`, with the
+number taken from the bot's own results. Nothing is downloaded until the user picks a match.
+
 **Path traversal:** no route takes a file path; files are chosen by the server
 from the validated user name.
 

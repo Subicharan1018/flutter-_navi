@@ -18,6 +18,24 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2026-12-28 · Claude · claude/search-first-youtube-song-d712be (2 of 2: one YouTube video)
+- Did: a link to one YouTube video finds that song. New server package `tool/server/youtube-song-v1` (tg-fetcher, after
+  `search-first-v1`) reads the video's title, channel and length, and searches the usual sources; nothing comes from YouTube.
+  The app's sheet is now "Send a Link": it shows the video's title and up to three matches with their length, and downloads
+  only the one tapped. An older server gets a plain sentence. The shuffle server needs no change (its proxy was read, not run).
+- Verified: tg-fetcher with both packages on Windows, Python 3.10: 889 passed, 27 skipped (same three tests left out as below).
+  `install.sh --check`, install, rollback (byte-identical), automatic restore, refusal of an unexpected tree and of a server
+  without `search-first-v1`, on fake roots. One install run under heavy load was undone by
+  `test_a_queued_batch_waits_for_running_jobs`; that test is as flaky without the packages (12 of 32 runs under load, 15 of 32 with).
+  `flutter analyze --no-pub lib test`: no issues. `flutter test --no-pub --exclude-tags golden`, two shards: 1607 passed;
+  1464 passed, 1 failed (`lyrics_tools_test.dart`, "a failure is shown and retry asks again"). It fails in that shard on the
+  code before this branch too (2 of 2) and passes alone. Goldens: the 46 known failures, by name; two Search online pictures
+  updated for the new button text, one added for the video sheet.
+- Open: not installed. Not verified on the live server, with the real bot, on Linux or on a phone. The desktop Search online
+  golden was failing before and still is; its button text changed too. A video copied out of a YouTube mix (`list=RD…`) is still
+  refused as a mix. The queue's "add a link" offers only playlist links from the clipboard.
+- Release: `[skip release]`, not pushed.
+
 ### 2026-12-28 · Claude · claude/search-first-youtube-song-d712be (1 of 2: search first)
 - Did: new server package `tool/server/search-first-v1` (tg-fetcher). The music bot's rest holds back background work only: a
   person's search is always sent and goes ahead of it. On a silent bot a search ends in about 90 s with a plain sentence. The

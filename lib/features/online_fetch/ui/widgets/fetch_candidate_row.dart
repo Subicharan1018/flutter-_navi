@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme.dart';
+import '../../../../utils/format.dart' show formatTrackDuration;
 import '../../../../widgets/art/generated_cover.dart';
 import '../../../../widgets/art/navi_icons.dart';
 import '../../../../widgets/cover_art.dart';
@@ -34,6 +35,10 @@ class FetchCandidateRow extends ConsumerWidget {
   /// The best match, set larger than the rest: a 64 pt cover and a title3 title.
   final bool featured;
 
+  /// A match for one YouTube video: its length leads the line (never cut off), and the
+  /// video's title stands above the rows instead of on each of them.
+  final bool forVideo;
+
   const FetchCandidateRow({
     super.key,
     required this.candidate,
@@ -43,12 +48,15 @@ class FetchCandidateRow extends ConsumerWidget {
     this.selected,
     this.interactive = true,
     this.featured = false,
+    this.forVideo = false,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ThemeTokens.of(context);
     final c = candidate;
+    final length = c.durationS;
+    final subtitle = [if (forVideo && length != null) formatTrackDuration(length), _subtitle(c)].where((s) => s.isNotEmpty).join(' · ');
     final song = c.isSong;
     final job = song ? ref.watch(fetchJobsProvider.select((d) => d.jobFor(c.id))) : null;
     final batch = song ? null : ref.watch(fetchJobsProvider.select((d) => d.batchFor(c.id)));
@@ -60,7 +68,7 @@ class FetchCandidateRow extends ConsumerWidget {
     return Semantics(
       button: tappable,
       selected: selected,
-      label: [c.title, _subtitle(c), ?status].where((s) => s.isNotEmpty).join(', '),
+      label: [c.title, subtitle, ?status].where((s) => s.isNotEmpty).join(', '),
       hint: !tappable
           ? null
           : selecting
@@ -122,9 +130,9 @@ class FetchCandidateRow extends ConsumerWidget {
                             overflow: TextOverflow.ellipsis,
                             style: featured ? t.title3 : t.body),
                         const SizedBox(height: 2),
-                        Text(_subtitle(c), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.subheadline),
+                        Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.subheadline),
                         // A pasted YouTube list: the original title, so a wrong reading shows.
-                        if (c.sourceTitle != null && c.sourceTitle!.isNotEmpty && c.sourceTitle != c.title) ...[
+                        if (!forVideo && c.sourceTitle != null && c.sourceTitle!.isNotEmpty && c.sourceTitle != c.title) ...[
                           const SizedBox(height: 2),
                           Text(c.sourceTitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.footnote.copyWith(color: t.textMuted)),
                         ],

@@ -8,7 +8,7 @@ import '../core/motion.dart';
 import '../core/theme.dart';
 import '../features/local_library/logic/local_library_providers.dart' show localSearchProvider;
 import '../features/local_library/ui/local_search_section.dart';
-import '../features/online_fetch/data/fetch_models.dart' show looksLikeLink;
+import '../features/online_fetch/data/fetch_models.dart' show isVideoLink, looksLikeLink;
 import '../features/online_fetch/logic/online_fetch_providers.dart';
 import '../features/online_fetch/ui/search_online_row.dart';
 import '../features/online_fetch/ui/send_playlist_sheet.dart';
@@ -446,14 +446,17 @@ class _ResultsState extends ConsumerState<_Results> {
     if (nothing) {
       final online = ref.watch(onlineFetchEnabledProvider).asData?.value ?? false;
       if (online && looksLikeLink(query)) {
-        // A pasted playlist link: offer to send it rather than "no results".
+        // A pasted link: offer to send it rather than "no results".
+        final video = isVideoLink(query);
         return SliverFillRemaining(
           hasScrollBody: false,
           child: MessageState(
             icon: NaviGlyph.link,
-            title: 'Playlist link',
-            message: 'Add its songs in lossless quality and make it a playlist in your library.',
-            actionLabel: 'Send Playlist',
+            title: video ? 'YouTube video' : 'Playlist link',
+            message: video
+                ? 'Find this song and add it to your library in lossless quality.'
+                : 'Add its songs in lossless quality and make it a playlist in your library.',
+            actionLabel: video ? 'Find Song' : 'Send Playlist',
             onAction: () => showSendPlaylist(context, link: query),
           ),
         );

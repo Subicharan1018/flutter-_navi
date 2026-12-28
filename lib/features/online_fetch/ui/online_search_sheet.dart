@@ -48,6 +48,34 @@ Future<void> showOnlineSearch(BuildContext context, String query) async {
   );
 }
 
+/// Plays a library song found from an online result: a phone's sheet closes, a
+/// Windows page stays. Says so when it can't.
+Future<void> playOwnedResult(BuildContext context, WidgetRef ref, Future<Song> Function() load) async {
+  try {
+    final song = await load();
+    if (!context.mounted) return;
+    final player = ref.read(playerProvider.notifier);
+    if (!PlatformUtils.isDesktop) Navigator.of(context).pop();
+    await player.setQueue([song], 0, playlistName: 'Search');
+  } on Exception catch (e) {
+    if (context.mounted) {
+      showToast(context, e is OnlineFetchException ? e.message : 'Couldn’t start playback. Try again.');
+    }
+  }
+}
+
+/// The library song an "In your library" result stands for. The exact title +
+/// artist is owned; find it through the library search. Navidrome's search
+/// matches any word ("naan naan" also finds "Naan Nee"), so only a song with
+/// this very title may play.
+Future<Song> ownedSongOf(WidgetRef ref, FetchCandidate c) async {
+  final songs = (await ref.read(subsonicServiceProvider).search(c.title)).songs;
+  final sameTitle = songs.where((s) => s.title.trim().toLowerCase() == c.title.trim().toLowerCase());
+  final match = sameTitle.where((s) => s.artist == c.artist).firstOrNull ?? sameTitle.firstOrNull;
+  if (match == null) throw const OnlineFetchException('Couldn’t find it in your library.');
+  return match;
+}
+
 class OnlineSearchSheet extends ConsumerStatefulWidget {
   final String query;
   const OnlineSearchSheet({super.key, required this.query});
@@ -76,6 +104,10 @@ class _OnlineSearchSheetState extends ConsumerState<OnlineSearchSheet> {
     final q = query.trim();
     if (q.length < 2) return;
     _field.text = q;
+    if (looksLikeLink(q)) {
+      unawaited(showSendPlaylist(context, link: q)); // a pasted link is not a song's name
+      return;
+    }
     unawaited(ref.read(onlineSearchProvider.notifier).start(q, type: _type));
   }
 
@@ -91,18 +123,7 @@ class _OnlineSearchSheetState extends ConsumerState<OnlineSearchSheet> {
     _search(_field.text);
   }
 
-  Future<void> _play(Future<Song> Function() load) async {
-    try {
-      final song = await load();
-      if (!mounted) return;
-      if (!PlatformUtils.isDesktop) Navigator.of(context).pop(); // a sheet closes; a page stays
-      await ref.read(playerProvider.notifier).setQueue([song], 0, playlistName: 'Search');
-    } on Exception catch (e) {
-      if (mounted) {
-        showToast(context, e is OnlineFetchException ? e.message : 'Couldn’t start playback. Try again.');
-      }
-    }
-  }
+  Future<void> _play(Future<Song> Function() load) => playOwnedResult(context, ref, load);
 
   @override
   Widget build(BuildContext context) {
@@ -125,7 +146,7 @@ class _OnlineSearchSheetState extends ConsumerState<OnlineSearchSheet> {
                 onPressed: () => showFetchQueue(context),
                 child: NaviIcon(NaviGlyph.queue, size: 20, color: t.accent, semanticLabel: 'Download queue'),
               ),
-              // The other way in: a playlist link the user already has.
+              // The other way in: a playlist or video link the user already has.
               CupertinoButton(
                 padding: const EdgeInsets.symmetric(horizontal: Space.sm),
                 minimumSize: const Size(44, 44),
@@ -135,7 +156,7 @@ class _OnlineSearchSheetState extends ConsumerState<OnlineSearchSheet> {
                   children: [
                     NaviIcon(NaviGlyph.link, size: 16, color: t.accent),
                     const SizedBox(width: Space.xs),
-                    Text('Send a Playlist', style: t.subheadline.copyWith(color: t.accent)),
+                    Text('Send a Link', style: t.subheadline.copyWith(color: t.accent)),
                   ],
                 ),
               ),
@@ -500,16 +521,7 @@ class _ResultsState extends ConsumerState<_Results> {
     }
   }
 
-  Future<void> _playOwned(FetchCandidate c) => widget.onPlay(() async {
-        // The exact title + artist is owned; find it through the library search.
-        // Navidrome's search matches any word ("naan naan" also finds
-        // "Naan Nee"), so only a song with this very title may play.
-        final songs = (await ref.read(subsonicServiceProvider).search(c.title)).songs;
-        final sameTitle = songs.where((s) => s.title.trim().toLowerCase() == c.title.trim().toLowerCase());
-        final match = sameTitle.where((s) => s.artist == c.artist).firstOrNull ?? sameTitle.firstOrNull;
-        if (match == null) throw const OnlineFetchException('Couldn’t find it in your library.');
-        return match;
-      });
+  Future<void> _playOwned(FetchCandidate c) => widget.onPlay(() => ownedSongOf(ref, c));
 
   Widget _pair(bool desk, Widget button) => desk ? button : Expanded(child: button);
 
@@ -652,7 +664,7 @@ class _ResultsState extends ConsumerState<_Results> {
           ),
         // Above the results, not under them: a finished download's Play and
         // Add to Playlist must be in view without scrolling past every row.
-        _DoneActions(listed: [for (final c in search.candidates) c.id]),
+        FetchDoneActions(listed: [for (final c in search.candidates) c.id]),
         if (desk)
           FetchResultsTable(
             candidates: search.candidates,
@@ -684,15 +696,15 @@ class _ResultsState extends ConsumerState<_Results> {
 
 /// Once a picked song or album from these results is in the library: play it
 /// now or file it away. (The app-wide pop-up sits behind this sheet.)
-class _DoneActions extends ConsumerStatefulWidget {
+class FetchDoneActions extends ConsumerStatefulWidget {
   final List<int> listed;
-  const _DoneActions({required this.listed});
+  const FetchDoneActions({super.key, required this.listed});
 
   @override
-  ConsumerState<_DoneActions> createState() => _DoneActionsState();
+  ConsumerState<FetchDoneActions> createState() => _FetchDoneActionsState();
 }
 
-class _DoneActionsState extends ConsumerState<_DoneActions> with FetchSongActions {
+class _FetchDoneActionsState extends ConsumerState<FetchDoneActions> with FetchSongActions {
   @override
   Widget build(BuildContext context) {
     final ids = ref.watch(fetchJobsProvider.select((d) {

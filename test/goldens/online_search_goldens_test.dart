@@ -17,6 +17,7 @@ import 'package:navivibe/core/theme.dart';
 import 'package:navivibe/features/online_fetch/data/fetch_models.dart';
 import 'package:navivibe/features/online_fetch/logic/online_fetch_providers.dart';
 import 'package:navivibe/features/online_fetch/ui/online_search_sheet.dart';
+import 'package:navivibe/features/online_fetch/ui/send_playlist_sheet.dart';
 import 'package:navivibe/player/artwork.dart';
 import 'package:navivibe/providers/settings_provider.dart';
 import 'package:navivibe/services/subsonic_service.dart';
@@ -52,7 +53,7 @@ FetchCandidate _song(int id, String title, String artist, String album,
 void main() {
   setUpAll(loadGoldenFonts);
 
-  Future<void> shoot(WidgetTester tester, OnlineSearchState state, String name, {FetchDownloads jobs = const FetchDownloads(), String? tab}) async {
+  Future<void> shoot(WidgetTester tester, OnlineSearchState state, String name, {FetchDownloads jobs = const FetchDownloads(), String? tab, Widget? sheet}) async {
     debugCoverImageOverride = (url, key) => MemoryImage(_grey);
     addTearDown(() => debugCoverImageOverride = null);
     tester.view.physicalSize = const Size(390, 844) * 3;
@@ -61,6 +62,7 @@ void main() {
     await tester.pumpWidget(ProviderScope(
       overrides: [
         onlineSearchProvider.overrideWith(() => _FakeSearch(state)),
+        sendPlaylistProvider.overrideWith(() => _FakeSearch(state)),
         fetchJobsProvider.overrideWith(() => _FakeJobs(jobs)),
         subsonicServiceProvider.overrideWithValue(_FakeSubsonic()),
       ],
@@ -71,7 +73,7 @@ void main() {
           theme: AppTheme.build(AppThemeTokens.fallback),
           home: Scaffold(
             backgroundColor: AppThemeTokens.fallback.bgBase,
-            body: SafeArea(child: SingleChildScrollView(child: OnlineSearchSheet(query: state.query))),
+            body: SafeArea(child: SingleChildScrollView(child: sheet ?? OnlineSearchSheet(query: state.query))),
           ),
         ),
       ),
@@ -124,6 +126,31 @@ void main() {
       ),
       'phone_albums',
       tab: 'Albums',
+    );
+  });
+
+  testWidgets('one YouTube video: its title, then the matches with their length', (tester) async {
+    FetchCandidate match(int id, String title, String artist, int seconds, {bool owned = false}) => FetchCandidate(
+        id: id, title: title, artist: artist, album: 'Kadal Oram', score: 1, kind: FetchKind.original, inLibrary: owned,
+        aiChecked: false, coverUrl: 'cover://$id', durationS: seconds, sourceTitle: 'x');
+    await shoot(
+      tester,
+      OnlineSearchState(
+        query: 'https://youtu.be/abcDEF12_-3',
+        isLink: true,
+        search: FetchSearch(
+          id: 3,
+          query: 'https://youtu.be/abcDEF12_-3',
+          title: 'Neela Nilave - Official Video Song | Kadal Oram | Meera Anand | Ravi Sekar',
+          status: FetchSearchStatus.done,
+          candidates: [
+            match(21, 'Neela Nilave', 'Meera Anand', 252),
+            match(22, 'Neela Nilave (From "Kadal Oram")', 'Meera Anand, Ravi Sekar', 254, owned: true),
+          ],
+        ),
+      ),
+      'phone_video_link',
+      sheet: const SendPlaylistSheet(),
     );
   });
 }

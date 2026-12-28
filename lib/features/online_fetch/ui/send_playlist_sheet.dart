@@ -14,12 +14,14 @@ import '../data/online_fetch_api.dart';
 import '../logic/online_fetch_providers.dart';
 import 'online_search_sheet.dart' show confirmFetchDownload;
 import 'widgets/fetch_candidate_row.dart';
+import 'widgets/video_match_view.dart';
 
-/// "Send a Playlist": paste a Deezer, Spotify or YouTube playlist link, see its songs
+/// "Send a Link": paste a Deezer, Spotify or YouTube playlist link, see its songs
 /// (which you already have, which are new), and add the new ones in lossless
 /// quality. The playlist then appears in your library under its own name,
 /// owned and new songs together, in the playlist's order. Sending the same
-/// link again later only adds what's new.
+/// link again later only adds what's new. A link to one YouTube video finds
+/// that song instead ([VideoMatchView]).
 Future<void> showSendPlaylist(BuildContext context, {String? link}) => showPlatformSheet<void>(
       context: context,
       maxHeight: 720,
@@ -70,7 +72,7 @@ class _SendPlaylistSheetState extends ConsumerState<SendPlaylistSheet> {
     final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
     if (!mounted) return;
     if (text.trim().isEmpty) {
-      setState(() => _startError = 'Nothing to paste. Copy the playlist’s link first.');
+      setState(() => _startError = 'Nothing to paste. Copy the link first.');
       return;
     }
     _send(text);
@@ -106,14 +108,15 @@ class _SendPlaylistSheetState extends ConsumerState<SendPlaylistSheet> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(Space.gutter, Space.sm, Space.gutter, Space.xs),
-          child: Text('Send a Playlist', style: t.title3),
+          child: Text('Send a Link', style: t.title3),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(Space.gutter, Space.xs, Space.gutter, 0),
           child: Text(
             'Paste a Deezer, Spotify or YouTube playlist link. Songs you already have are kept; '
             'the rest are added in lossless quality, and it becomes a playlist in your library. '
-            'A YouTube list takes about 20 s per song.',
+            'A YouTube list takes about 20 s per song.\n'
+            'Or paste one YouTube video’s link to add just that song.',
             style: t.footnote,
           ),
         ),
@@ -167,19 +170,25 @@ class _LinkBody extends ConsumerWidget {
     final listed = s.search;
     if (s.query.isEmpty) return const SizedBox.shrink();
     if (s.error != null) {
-      // A bad link: say why (retrying won't help). A good link that failed: retry.
-      return playlistLinkProblem(s.query) == null
+      // A bad link, or a server that can't take it: say why (retrying won't help). A good link that failed: retry.
+      return linkProblem(s.query) == null && s.error != kVideoLinksUnsupported
           ? MessageState.error(title: 'Can’t use this link', message: s.error!, onRetry: onRetry)
           : MessageState(icon: NaviGlyph.link, title: 'Can’t use this link', message: s.error!);
     }
-    if (s.isLoading || listed == null) return const LoadingState(label: 'Reading the playlist…');
+    if (s.isLoading || listed == null) {
+      if (!s.isVideo) return const LoadingState(label: 'Reading the playlist…');
+      final why = s.stillLooking;
+      return LoadingState(label: why == null ? 'Looking for this song…' : 'Looking for this song…\n$why');
+    }
+    if (listed.status == FetchSearchStatus.superseded) return const SizedBox.shrink();
     if (listed.status == FetchSearchStatus.failed) {
       return MessageState.error(
-        title: 'Can’t use this link',
+        title: s.isVideo ? 'Couldn’t find this song' : 'Can’t use this link',
         message: listed.error ?? 'Try again in a moment.',
         onRetry: onRetry,
       );
     }
+    if (s.isVideo) return VideoMatchView(search: listed);
     if (listed.candidates.isEmpty) {
       return const MessageState(
         icon: NaviGlyph.playlist,

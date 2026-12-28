@@ -108,6 +108,50 @@ String? _youtubeProblem(Uri uri, String host) {
   return null;
 }
 
+final _youtubeVideoId = RegExp(r'^[A-Za-z0-9_-]{11}$');
+
+/// The video id part of a link to one YouTube video, null when [uri] is some
+/// other link. A link that also names a playlist is a playlist link.
+String? _videoIdPart(Uri uri) {
+  final host = uri.host.toLowerCase();
+  final Map<String, List<String>> query;
+  try {
+    query = uri.queryParametersAll;
+  } on FormatException {
+    return null; // a broken %-escape: the playlist rules say what is wrong
+  }
+  if ((query['list'] ?? const []).any((l) => l.isNotEmpty)) return null;
+  if (host == 'youtu.be') return RegExp(r'^/([^/]+)/?$').firstMatch(uri.path)?.group(1);
+  if (!_youtubeHosts.contains(host)) return null;
+  if (RegExp(r'^/watch/?$').hasMatch(uri.path)) {
+    final ids = (query['v'] ?? const <String>[]).where((v) => v.isNotEmpty);
+    return ids.isEmpty ? null : (ids.length == 1 ? ids.single : '');
+  }
+  return RegExp(r'^/shorts/([^/]+)/?$').firstMatch(uri.path)?.group(1);
+}
+
+/// Whether [text] is a link to one YouTube video (watch, youtu.be, music,
+/// shorts): the server finds that song and shows its match.
+bool isVideoLink(String text) {
+  final uri = Uri.tryParse(text.trim());
+  return uri != null && _videoIdPart(uri) != null;
+}
+
+/// Why [text] can't be sent, or null when it can: a playlist link
+/// ([playlistLinkProblem]) or a link to one YouTube video, in the server's words.
+String? linkProblem(String text) {
+  if (!isVideoLink(text)) return playlistLinkProblem(text);
+  final uri = Uri.parse(text.trim());
+  if (uri.scheme != 'https') return "Paste the video's https:// link.";
+  return _youtubeVideoId.hasMatch(_videoIdPart(uri)!)
+      ? null
+      : "That YouTube link doesn't look right. Copy it again from Share.";
+}
+
+/// A server without `youtube-song-v1` calls a video link "not a playlist".
+const kVideoLinksUnsupported =
+    'Your server can’t look up single YouTube videos yet. Search for the song by its name instead.';
+
 /// Looks like a link the user meant to send (anything starting with http).
 bool looksLikeLink(String text) => RegExp(r'^\s*https?://', caseSensitive: false).hasMatch(text);
 
@@ -159,6 +203,9 @@ class FetchCandidate {
   /// The title could not be read: it is not searched and can't be picked.
   final bool unreadable;
 
+  /// The song's length, when the source gave one.
+  final int? durationS;
+
   const FetchCandidate({
     required this.id,
     required this.title,
@@ -178,6 +225,7 @@ class FetchCandidate {
     this.blocked = false,
     this.sourceTitle,
     this.unreadable = false,
+    this.durationS,
   });
 
   bool get isSong => type == FetchSearchType.song;
@@ -201,6 +249,7 @@ class FetchCandidate {
         blocked: j['blocked'] == true,
         sourceTitle: j['source_title'] as String?,
         unreadable: j['unreadable'] == true,
+        durationS: (j['duration_s'] as num?)?.round(),
       );
 }
 
@@ -233,7 +282,7 @@ class FetchSearch {
   final int id;
   final String query;
 
-  /// A pasted playlist link's playlist name.
+  /// A pasted link's playlist name, or the YouTube video's own title.
   final String? title;
   final FetchSearchStatus status;
   final String? didYouMean;

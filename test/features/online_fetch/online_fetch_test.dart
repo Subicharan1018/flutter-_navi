@@ -903,24 +903,24 @@ void main() {
           ),
         ));
 
-    testWidgets('offers Search Online and, under it, Send a playlist link', (tester) async {
+    testWidgets('offers Search Online and, under it, Send a link', (tester) async {
       await pump(tester, online: true);
       await tester.pump();
       expect(find.text('No results for “kaavaalaa”'), findsOneWidget);
       expect(find.text('Search Online'), findsOneWidget);
-      expect(find.text('Send a playlist link'), findsOneWidget);
-      expect(tester.getTopLeft(find.text('Send a playlist link')).dy,
+      expect(find.text('Send a link'), findsOneWidget);
+      expect(tester.getTopLeft(find.text('Send a link')).dy,
           greaterThan(tester.getTopLeft(find.text('Search Online')).dy));
-      await tester.tap(find.text('Send a playlist link'));
+      await tester.tap(find.text('Send a link'));
       await tester.pumpAndSettle();
-      expect(find.text('Send a Playlist'), findsOneWidget);       // its sheet opened
+      expect(find.text('Send a Link'), findsOneWidget);           // its sheet opened
     });
 
     testWidgets('without online search: neither action', (tester) async {
       await pump(tester, online: false);
       await tester.pump();
       expect(find.text('Search Online'), findsNothing);
-      expect(find.text('Send a playlist link'), findsNothing);
+      expect(find.text('Send a link'), findsNothing);
     });
   });
 
