@@ -18,6 +18,23 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2026-12-28 · Claude · claude/search-first-youtube-song-d712be (1 of 2: search first)
+- Did: new server package `tool/server/search-first-v1` (tg-fetcher). The music bot's rest holds back background work only: a
+  person's search is always sent and goes ahead of it. On a silent bot a search ends in about 90 s with a plain sentence. The
+  charts run starts at 06:00 IST, stops at the first unanswered request, goes on the same day, and costs a song no attempt.
+  The app's empty Trending page says 6 AM.
+- Verified: on a copy of the live tg-fetcher, the new tests failed 19 of 28 without the patch, among them the real failure
+  (charts trip the breaker, then a user's search is refused), and passed 28 of 28 with it. Full suite with the package on
+  Windows, Python 3.10: 856 passed, 27 skipped, with three tests left out because they fail there without the package too:
+  `test_sfv1_autoimport.py` (needs `fcntl`), `test_two_downloads_overlap_picks_never_do` (rename onto a file) and
+  `test_searches_are_paced_one_gap_apart` (timer resolution: 8 of 20 runs fail before, 7 of 20 after). `install.sh --check`,
+  install, rollback (byte-identical), automatic restore and refusal of an unexpected tree on a fake root.
+  `flutter analyze --no-pub lib test`: no issues. `flutter test --no-pub --exclude-tags golden test/features/trending`: 24 passed.
+- Open: not installed. Not verified on the live server, with the real bot, on Linux or on a phone. Switching Songs / Albums /
+  Playlists drops a running search on purpose, in the app and on the server; switching back searches again. Background
+  channel searches still count toward the bot's rest. `INSTALL-ORDER.md` holds an older server address that should go.
+- Release: `[skip release]`, not pushed.
+
 ### 2026-12-26 · Codex · codex/new-features
 - Did: replaced the energy slider with a draggable energy and mood map, keyboard controls and reset. Updated Stats Learning with progress toward the next mix update and responsive metrics.
 - Verified: 42 focused mood and layout tests and 4 Learning tests passed. Reviewed the Stats phone golden change. Both server packages backed up and installed, 31 and 13 isolated checks passed.

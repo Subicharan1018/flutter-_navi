@@ -118,7 +118,8 @@ Defaults below are verified from `tool/server/tgfetcher-tests-fix-v1/patch.py` (
 | `SEARCHES_PER_DAY`, `JOBS_PER_DAY`, `GLOBAL_JOBS_PER_DAY` | `"0"`, `"0"`, `"0"` | Daily quota caps (`0` = unlimited/disabled) |
 | `SEARCH_MAX_ATTEMPTS`, `SEARCH_RETRY_BASE_S`, `SEARCH_VARIANTS` | `"5"`, `"20"`, `"6"` | Bot search retry/variant controls |
 | `TRENDING_PARALLEL`, `REQUEST_RACE` | `"2"`, `"1"` | Chart scraper parallelism & source racing |
-| `BOT_FAILS_BEFORE_REST`, `BOT_REST_S`, `BOT_ATTEMPTS`, `CALL_TIMEOUT_S` | `"3"`, `"3600"`, `"2"`, `"20"` | Bot circuit breaker (`bot-breaker-v1`) |
+| `BOT_FAILS_BEFORE_REST`, `BOT_REST_S`, `BOT_ATTEMPTS`, `CALL_TIMEOUT_S` | `"3"`, `"3600"`, `"2"`, `"20"` | Bot circuit breaker (`bot-breaker-v1`); with `search-first-v1` its rest holds back background work only |
+| `SEARCH_GIVE_UP_S` | `"90"` | About how long a person's search goes on when the bot gives no answer (`search-first-v1`) |
 | `LINK_FIRST_FILE_S`, `LINK_IDLE_S` | `"300"`, `"240"` | Batch link timeouts (`bot-breaker-v1`) |
 | `BOT_SEARCH_GAP_S`, `BOT_QUERIES_PER_SONG` | `"4"`, `"2"` | Bot pacing (`bot-pace-v1`) |
 | `CHANNEL_FALLBACK`, `CHANNEL_FALLBACK_CHANNELS` | `"1"`, *(2 channels)* | Telegram channel search fallback (`channel-fallback-v1`) |

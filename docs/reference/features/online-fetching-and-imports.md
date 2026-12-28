@@ -20,6 +20,10 @@ Searches external music bots/channels via `tg-fetcher` (proxied through the Shuf
 ### Limits & how it works
 Polls `GET /fetch/searches/<id>` every `1.5 s` up to an `8`-minute timeout; duplicate tracks already owned in Navidrome are flagged `In your library`.
 
+With `search-first-v1` on the server a search is asked even while the server's own work rests the music bot. When the bot gives no answer the search ends in about 90 seconds with "The music bot isn't answering right now. Try again later."; no results still means the bot answered with nothing.
+
+Switching the result type (Songs, Albums, Playlists) starts a new search and drops the running one, in the app and on the server. Switching back searches again.
+
 ### Files
 - `lib/features/online_fetch/data/{online_fetch_api.dart,server_capabilities.dart}`, `lib/features/online_fetch/logic/online_fetch_providers.dart`, `lib/features/online_fetch/ui/{online_search_sheet.dart,online_search_page.dart,widgets/fetch_results_table.dart}`
 

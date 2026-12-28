@@ -45,6 +45,10 @@ Independent of the others; patches only `navivibe/discover.py`. Shuffle server o
 `scp -r tool/server/events-cache-v1 <user>@<server>:~/ && cd ~/events-cache-v1 && bash install.sh --check && bash install.sh && sudo systemctl restart navivibe`
 (`--check` also re-runs every existing server test that reads the events cache.) The first app open right after a restart still loads the events once.
 
+## search-first-v1 (a person's song search is never put on hold by the server's own work; charts at 06:00 IST)
+Needs bot-breaker-v1 and server-fixes-v1 (both already installed). tg-fetcher only, one restart, at any time of day:
+`scp -r tool/server/search-first-v1 <user>@<server>:~/ && cd ~/search-first-v1 && bash install.sh --check && bash install.sh && sudo systemctl restart tg-fetcher`
+
 ## session-resume-v1 (Now Playing survives every device closing, and a restart)
 Needs session-queue-v1 and cross-device-v1 (both already installed). Independent of the others. Session service only, one restart:
 `scp -r tool/server/session-resume-v1 <user>@<server>:~/ && cd ~/session-resume-v1 && bash install.sh --check && bash install.sh && sudo systemctl restart navivibe-session`

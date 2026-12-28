@@ -68,8 +68,8 @@ class TrendingScreen extends ConsumerWidget {
                 art: EmptyArtKind.signal,
                 title: 'No charts yet',
                 message: PlatformUtils.isDesktop
-                  ? 'The server collects today’s charts after 4 AM. Press F5 to check again.'
-                  : 'The server collects today’s charts after 4 AM. Pull down to check again.',
+                  ? 'The server collects today’s charts after 6 AM. Press F5 to check again.'
+                  : 'The server collects today’s charts after 6 AM. Pull down to check again.',
               ),
             ),
           ),

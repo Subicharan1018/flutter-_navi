@@ -422,7 +422,7 @@ This inventory lists every feature found by walking the current codebase (`2.0.0
 
 ---
 
-## 22. Server install packages in `tool/server/` (45 packages)
+## 22. Server install packages in `tool/server/` (51 packages)
 
 See `tool/server/INSTALL-ORDER.md` for the verified deployment sequence (`--check` scratch dry-run -> install -> `systemctl restart`). Most packages run non-root, back up modified files, run `py_compile` + pytest with auto-rollback on failure, and avoid restarting services automatically (`power-guard-v1` is a root system service installed via `sudo bash install.sh`).
 
@@ -432,6 +432,7 @@ See `tool/server/INSTALL-ORDER.md` for the verified deployment sequence (`--chec
 | `album-overnight-v1` | `tg-fetcher` + `navivibe` | Nightly film-album completion (`/album-overnight/*`, `/exportify/album-overnight*`) | Combined installer (`patch_tgfetch.py`, `patch_proxy.py`) | Yes ([Server](server.md)) |
 | `blocked-memory-v1` | `tg-fetcher` | Persists author-prohibited Deezer tracks (`blocked_tracks`) | `tgfetch/blocked_memory.py` | Yes ([Server](server.md)) |
 | `bot-pace-v1` & `bot-breaker-v1` | `tg-fetcher` | Rate-limits bot inline queries & adds silent-bot circuit breaker | `bot-breaker-v1` patches `bot_pace.py` | Yes ([Server](server.md)) |
+| `search-first-v1` | `tg-fetcher` | A person's search is asked even while background work rests and goes first; the charts run starts at 06:00 IST and waits for a silent bot | After `bot-breaker-v1` and `server-fixes-v1` | Yes ([Server](server.md)) |
 | `channel-fallback-v1`, `channels-primary-v1`, `channel-ids-v1`, `download-timeout-v1`, `match-relaxed-v1` | `tg-fetcher` | Telegram channel search primary/fallback, private numeric IDs, download timeout, relaxed title/duration matching | Channel-based acquisition pipeline | Yes ([Server](server.md)) |
 | `cross-device-v1` & `session-queue-v1` | `navivibe-session` | Adds `playOn` idle handover (proto 3) and acked remote queue edits + `queue_locked` (proto 4) | Patches `navivibe/session.py` | Yes ([Server](server.md)) |
 | `data-queue-v1` | `tg-fetcher` + `navivibe` | Admin feature-gap batch queue (`/data-queue/*`) | Install after `matcher-v2` if updating CSV matcher | Yes ([Server](server.md)) |
