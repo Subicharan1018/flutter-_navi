@@ -443,7 +443,15 @@ class TranslateBar extends ConsumerWidget {
     final ctl = ref.read(lyricsTranslationProvider.notifier);
     final data = tr.data;
     String? note;
-    if (tr.loading) {
+    final progress = tr.progress;
+    if (tr.loading && progress != null) {
+      final lines = '${progress.completed} of ${progress.total} lines';
+      note = switch (progress.phase) {
+        'waiting' => 'Limit reached · ${progress.wait}s until automatic retry · $lines',
+        'queued' => 'Queued · $lines · You can keep listening',
+        _ => 'Translating · $lines · You can keep listening',
+      };
+    } else if (tr.loading) {
       note = tr.showTranslation && tr.showPronunciation
           ? 'Loading translation and pronunciation…'
           : tr.showTranslation
@@ -508,7 +516,13 @@ class TranslateBar extends ConsumerWidget {
                   if (tr.loading) ...[
                     SizedBox.square(
                       dimension: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: style.textSecondary),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: style.textSecondary,
+                        value: progress != null && progress.total > 0 && progress.completed > 0
+                            ? (progress.completed / progress.total).clamp(0.0, 1.0)
+                            : null,
+                      ),
                     ),
                     const SizedBox(width: 8),
                   ],

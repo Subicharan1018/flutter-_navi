@@ -35,6 +35,8 @@ class ProxyLyrics {
   static ProxyLyrics? fromJson(Map<String, dynamic> json) => tryParse(json);
 }
 
+typedef TranslationProgress = ({String phase, int completed, int total, int wait});
+
 /// Client for the shuffle server's lyrics routes: translation and
 /// pronunciation (`POST /lyrics/translate`) and search by lyrics
 /// (`GET /search/lyrics`). Build the Dio with `createShuffleDio`.
@@ -52,18 +54,54 @@ class LyricsServerApi {
     required String artist,
     required List<String> lines,
     String target = 'en',
+    int playCount = 0,
+    void Function(TranslationProgress)? onProgress,
+    bool Function()? isActive,
   }) => _wrap(() async {
-    final r = await _dio.post<Map<String, dynamic>>(
+    var r = await _dio.post<Map<String, dynamic>>(
       '/lyrics/translate',
       data: {
         'song_id': songId,
         'title': title,
         'artist': artist,
         'target': target,
+        'background': true,
+        'play_count': playCount,
         'lines': lines,
       },
       options: Options(receiveTimeout: const Duration(seconds: 90)),
     );
+    // Old servers and complete cache hits return the final result directly.
+    String? job;
+    var failures = 0;
+    while (r.statusCode == 202) {
+      final data = r.data ?? const {};
+      final token = data['job'];
+      if (token is! String || token.isEmpty || (job != null && job != token)) {
+        throw const LyricsServerException('Invalid translation progress. Try again.');
+      }
+      job = token;
+      if (isActive?.call() == false) throw const LyricsServerException('Translation continues in the background.');
+      onProgress?.call((
+        phase: data['state'] as String? ?? 'queued',
+        completed: data['completed'] as int? ?? 0,
+        total: data['total'] as int? ?? 0,
+        wait: data['retry_after'] as int? ?? 0,
+      ));
+      final delay = (data['poll_after'] as int? ?? 4).clamp(2, 15);
+      await Future<void>.delayed(Duration(seconds: delay));
+      if (isActive?.call() == false) throw const LyricsServerException('Translation continues in the background.');
+      try {
+        r = await _dio.get<Map<String, dynamic>>(
+          '/lyrics/translation-status',
+          queryParameters: {'job': job},
+          options: Options(receiveTimeout: const Duration(seconds: 15)),
+        );
+        failures = 0;
+      } on DioException catch (e) {
+        if (e.response != null || ++failures > 3) rethrow;
+      }
+    }
     try {
       return LyricsTranslation.fromJson(r.data ?? const {}, expectedLines: lines.length);
     } on FormatException {
@@ -145,7 +183,7 @@ class LyricsServerApi {
       final serverMessage = body is Map && body['error'] is String
           ? body['error'] as String
           : null;
-      if (e.requestOptions.path == '/lyrics/translate') {
+      if (e.requestOptions.path == '/lyrics/translate' || e.requestOptions.path == '/lyrics/translation-status') {
         final reason = body is Map ? body['reason'] : null;
         if (code == 429) {
           // The server's per-user limiter returns fractional seconds. The

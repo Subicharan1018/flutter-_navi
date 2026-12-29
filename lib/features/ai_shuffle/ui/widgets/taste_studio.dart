@@ -16,6 +16,7 @@ class TasteStudio extends StatelessWidget {
   /// Null until the listener moves the dot.
   final Mood? dial;
   final ValueChanged<Mood> onDial;
+  final ValueChanged<bool>? onDragging;
   final VoidCallback onResetDial;
   final ValueChanged<String> onPlaySong;
 
@@ -24,6 +25,7 @@ class TasteStudio extends StatelessWidget {
     required this.points,
     required this.dial,
     required this.onDial,
+    this.onDragging,
     required this.onResetDial,
     required this.onPlaySong,
   });
@@ -39,10 +41,18 @@ class TasteStudio extends StatelessWidget {
     final g = pageGutter(context);
     final desk = PlatformUtils.isDesktop;
 
-    final shaped = points.where((p) => p.hasShape).firstOrNull;
+    final shapes = points.where((p) => p.hasShape && (dial == null || inMood(p, dial!))).toList();
+    if (dial != null) {
+      double distance(TastePoint p) {
+        final dx = p.energy - dial!.energy, dy = p.valence - dial!.valence;
+        return dx * dx + dy * dy;
+      }
+      shapes.sort((a, b) => distance(a).compareTo(distance(b)));
+    }
+    final shaped = shapes.firstOrNull;
 
     final map = hasMoodSpread(points)
-        ? EnergyDial(points: points, value: dial ?? meanMood(points), active: dial != null, onChanged: onDial, onReset: onResetDial)
+        ? EnergyDial(points: points, value: dial ?? meanMood(points), active: dial != null, onChanged: onDial, onReset: onResetDial, onDragging: onDragging)
         : null;
 
     // The top pick's shape, drawn only from numbers the server measured.

@@ -31,6 +31,7 @@ class LyricsTranslationState {
   /// Show the Latin-script pronunciation under each line.
   final bool showPronunciation;
   final bool loading;
+  final TranslationProgress? progress;
   final String? error;
   final int? errorStatus;
   final int? retrySeconds;
@@ -42,6 +43,7 @@ class LyricsTranslationState {
     this.showTranslation = false,
     this.showPronunciation = false,
     this.loading = false,
+    this.progress,
     this.error,
     this.errorStatus,
     this.retrySeconds,
@@ -54,6 +56,7 @@ class LyricsTranslationState {
     bool? showTranslation,
     bool? showPronunciation,
     bool? loading,
+    TranslationProgress? progress,
     String? error,
     int? errorStatus,
     int? retrySeconds,
@@ -64,6 +67,7 @@ class LyricsTranslationState {
     showTranslation: showTranslation ?? this.showTranslation,
     showPronunciation: showPronunciation ?? this.showPronunciation,
     loading: loading ?? this.loading,
+    progress: progress ?? (loading != null ? null : this.progress),
     error: clearError ? null : (error ?? this.error),
     errorStatus: clearError ? null : (error != null ? errorStatus : this.errorStatus),
     retrySeconds: clearError ? null : (retrySeconds ?? (error == null ? this.retrySeconds : null)),
@@ -81,6 +85,7 @@ class LyricsTranslationController extends Notifier<LyricsTranslationState> {
   final _pending = <String, Future<LyricsTranslation>>{};
   Timer? _countdown;
   int _generation = 0;
+  String? _watching;
 
   @override
   LyricsTranslationState build() {
@@ -137,6 +142,7 @@ class LyricsTranslationController extends Notifier<LyricsTranslationState> {
   Future<void> _sync() async {
     if (!ref.mounted) return;
     _countdown?.cancel();
+    _watching = null;
     final song = ref.read(playerProvider).currentSong;
     final lyrics = ref.read(lyricsControllerProvider).lyrics;
     if (song == null || lyrics == null || lyrics.isEmpty) {
@@ -157,6 +163,7 @@ class LyricsTranslationController extends Notifier<LyricsTranslationState> {
       state = state.copyWith(loading: false, clearError: true, clearData: true);
       return;
     }
+    _watching = key;
     final gen = ++_generation;
     state = state.copyWith(loading: true, clearError: true, clearData: true);
     try {
@@ -167,6 +174,13 @@ class LyricsTranslationController extends Notifier<LyricsTranslationState> {
             title: song.title,
             artist: song.artist,
             lines: lines,
+            playCount: song.playCount,
+            isActive: () => ref.mounted && _watching == key,
+            onProgress: (progress) {
+              if (ref.mounted && _watching == key && state.progress != progress) {
+                state = state.copyWith(progress: progress);
+              }
+            },
           );
         } finally {
           _pending.remove(key);

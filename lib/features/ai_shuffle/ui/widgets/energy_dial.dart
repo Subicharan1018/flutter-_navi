@@ -12,6 +12,7 @@ class EnergyDial extends StatelessWidget {
   final bool active;
   final ValueChanged<Mood> onChanged;
   final VoidCallback onReset;
+  final ValueChanged<bool>? onDragging;
 
   const EnergyDial({
     super.key,
@@ -20,6 +21,7 @@ class EnergyDial extends StatelessWidget {
     required this.active,
     required this.onChanged,
     required this.onReset,
+    this.onDragging,
   });
 
   @override
@@ -36,6 +38,7 @@ class EnergyDial extends StatelessWidget {
         ),
       ],
     );
+    final count = points.where((p) => inMood(p, value)).length;
     final tone = y > .65
         ? 'Bright'
         : y < .35
@@ -105,13 +108,18 @@ class EnergyDial extends StatelessWidget {
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onTapUp: (d) => select(d.localPosition),
-                        onPanStart: (d) => select(d.localPosition),
+                        onPanStart: (d) {
+                          onDragging?.call(true);
+                          select(d.localPosition);
+                        },
+                        onPanEnd: (_) => onDragging?.call(false),
+                        onPanCancel: () => onDragging?.call(false),
                         onPanUpdate: (d) => select(d.localPosition),
                         child: RepaintBoundary(
                           child: CustomPaint(
                             key: const ValueKey('mood-field'),
                             size: size,
-                            painter: _MapPainter(value, points, t.accent, t.textPrimary, focus.hasFocus),
+                            painter: _MapPainter(value, points, t.accent, t.textPrimary, focus.hasFocus, active),
                           ),
                         ),
                       ),
@@ -123,6 +131,15 @@ class EnergyDial extends StatelessWidget {
           ),
         ),
         labels('Melancholy', 'Intense'),
+        const SizedBox(height: 6),
+        Text(
+          active
+              ? (count == 0 ? 'No matches here · Move toward a cluster' :
+                  '$count of ${points.length} songs nearby')
+              : 'Brighter areas have more songs',
+          style: t.footnote,
+          textAlign: TextAlign.center,
+        ),
       ],
     );
   }
@@ -132,8 +149,8 @@ class _MapPainter extends CustomPainter {
   final Mood value;
   final List<TastePoint> points;
   final Color accent, ink;
-  final bool focused;
-  const _MapPainter(this.value, this.points, this.accent, this.ink, this.focused);
+  final bool focused, active;
+  const _MapPainter(this.value, this.points, this.accent, this.ink, this.focused, this.active);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -142,25 +159,42 @@ class _MapPainter extends CustomPainter {
     Offset at(double x, double y) => Offset(field.left + field.width * x, field.bottom - field.height * y);
     final dot = at(value.energy, value.valence);
     final brush = Paint();
-    canvas.drawRect(
-      area,
+    // Accumulate overlapping soft kernels at the measured coordinates.
+    // The target only changes emphasis, never the underlying positions.
+    canvas.save();
+    canvas.clipRRect(RRect.fromRectAndRadius(area, const Radius.circular(14)));
+    canvas.drawRect(area, brush..color = ink.withValues(alpha: .045));
+    final radius = field.shortestSide * .32;
+    for (final p in points) {
+      final centre = at(p.energy, p.valence);
+      final selected = !active || inMood(p, value);
+      final alpha = selected ? .45 : .13;
+      final cool = Color.lerp(const Color(0xff6b9ff5), const Color(0xff50c9b2), p.valence)!;
+      final warm = Color.lerp(const Color(0xffed749b), const Color(0xffffc36b), p.valence)!;
+      final tint = Color.lerp(cool, warm, p.energy)!;
+      final bounds = Rect.fromCircle(center: centre, radius: radius);
       brush
-        ..shader = RadialGradient(
-          colors: [accent.withValues(alpha: .16), accent.withValues(alpha: 0)],
-          center: Alignment(dot.dx / size.width * 2 - 1, dot.dy / size.height * 2 - 1),
-          radius: .52,
-        ).createShader(area),
-    );
+        ..color = CupertinoColors.white
+        ..shader = RadialGradient(colors: [
+          tint.withValues(alpha: alpha),
+          tint.withValues(alpha: alpha * .55),
+          tint.withValues(alpha: 0),
+        ], stops: const [0, .4, 1]).createShader(bounds);
+      canvas.drawCircle(centre, radius, brush);
+    }
     brush.shader = null;
     for (var row = 0; row <= 8; row++) {
       for (var col = 0; col <= 16; col++) {
         final axis = row == 4 || col == 8;
-        canvas.drawCircle(at(col / 16, row / 8), axis ? 1 : .7, brush..color = ink.withValues(alpha: axis ? .38 : .18));
+        canvas.drawCircle(at(col / 16, row / 8), axis ? 1 : .7, brush..color = ink.withValues(alpha: axis ? .38 : .14));
       }
     }
     for (final point in points) {
-      canvas.drawCircle(at(point.energy, point.valence), 2.5, brush..color = ink.withValues(alpha: .55));
+      final selected = active && inMood(point, value);
+      canvas.drawCircle(at(point.energy, point.valence), selected ? 3.2 : 2,
+          brush..color = ink.withValues(alpha: selected ? .95 : active ? .32 : .65));
     }
+    canvas.restore();
     canvas.drawCircle(dot, 12, brush..color = accent.withValues(alpha: .22));
     canvas.drawCircle(dot, 8, brush..color = CupertinoColors.black);
     canvas.drawCircle(dot, 6.5, brush..color = accent);
@@ -177,5 +211,5 @@ class _MapPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_MapPainter old) =>
-      value != old.value || points != old.points || accent != old.accent || ink != old.ink || focused != old.focused;
+      active != old.active || value != old.value || points != old.points || accent != old.accent || ink != old.ink || focused != old.focused;
 }

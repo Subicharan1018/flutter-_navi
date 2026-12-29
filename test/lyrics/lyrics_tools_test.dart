@@ -302,6 +302,57 @@ void main() {
       expect(find.text('Malare mounama'), findsOneWidget);
     });
 
+    testWidgets('a queued song progresses through cooldown and displays automatically', (tester) async {
+      var step = 0;
+      final adapter = FakeAdapter((request) {
+        if (step++ == 0) {
+          expect(request.method, 'POST');
+          expect(request.data['background'], true);
+          expect(request.data['play_count'], isA<int>());
+        } else {
+          expect(request.method, 'GET');
+          expect(request.queryParameters['job'], 'paper');
+          expect(request.data, isNull);
+        }
+        if (step == 4) return jsonBody(200, _translated());
+        return jsonBody(202, {
+          'job': 'paper',
+          'state': ['queued', 'waiting', 'translating'][step - 1],
+          'poll_after': 4,
+          'retry_after': step == 2 ? 4 : 0,
+          'completed': step == 3 ? 1 : 0,
+          'total': 2,
+        });
+      });
+      final c = _container(adapter);
+      await tester.pumpWidget(app(c));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('translate-pill')));
+      await _settleWidgets(tester);
+      expect(find.textContaining('Queued'), findsOneWidget);
+      for (final message in ['automatic retry', '1 of 2 lines', 'My darling']) {
+        await tester.pump(const Duration(seconds: 4));
+        await _settleWidgets(tester);
+        expect(find.textContaining(message), findsOneWidget);
+        expect(find.text(_texts.first), findsOneWidget);
+      }
+      expect(adapter.requests, hasLength(4));
+    });
+
+    testWidgets('turning off both readings stops background status checks', (tester) async {
+      final adapter = FakeAdapter((_) => jsonBody(202, {'job': 'a', 'poll_after': 4}));
+      final c = _container(adapter);
+      await tester.pumpWidget(app(c));
+      await tester.pump();
+      final toggle = find.byKey(const ValueKey('translate-pill'));
+      await tester.tap(toggle);
+      await _settleWidgets(tester);
+      await tester.tap(toggle);
+      await tester.pump(const Duration(seconds: 5));
+      expect(adapter.requests, hasLength(1));
+      expect(find.textContaining('Queued'), findsNothing);
+    });
+
     testWidgets('retry waits for the server cooldown and never sends automatically', (tester) async {
       var attempts = 0;
       final adapter = FakeAdapter((_) => ++attempts == 1

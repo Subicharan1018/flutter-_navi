@@ -75,6 +75,26 @@ Mood meanMood(List<TastePoint> points) => (
   valence: points.fold<double>(0, (sum, p) => sum + p.valence) / points.length,
 );
 
+/// The dial selects a neighbourhood, not the entire list sorted by distance.
+/// Strong left/right or top/bottom choices never cross the opposite axis.
+bool inMood(TastePoint point, Mood target) {
+  bool sameSide(double actual, double aim) =>
+      aim < .4 ? actual <= .5 : aim > .6 ? actual >= .5 : true;
+  final dx = point.energy - target.energy;
+  final dy = point.valence - target.valence;
+  return sameSide(point.energy, target.energy) &&
+      sameSide(point.valence, target.valence) &&
+      dx * dx + dy * dy <= .32 * .32;
+}
+
+List<Song> moodMix(List<Song> songs, Map<String, TastePoint> points, Mood target) {
+  final matches = songs.where((song) {
+    final p = points[song.id];
+    return p != null && inMood(p, target);
+  }).toList();
+  return reshapeByMood(matches, points, target);
+}
+
 /// Both axes use 0..1. Keep the original order for ties and unknown tracks.
 List<Song> reshapeByMood(List<Song> songs, Map<String, TastePoint> points, Mood? target) {
   if (target == null || songs.length < 2) return songs;

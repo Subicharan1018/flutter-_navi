@@ -57,6 +57,10 @@ class _AiShuffleScreenState extends ConsumerState<AiShuffleScreen> {
 
   /// The mood map: null until touched; then the mix is ordered around it.
   Mood? _dial;
+  // In one column, filtering the list moves the field under the finger.
+  // Preview the density and count live, commit the new queue on release.
+  bool _dragging = false;
+  Mood? _beforeDrag;
 
   @override
   void initState() {
@@ -79,7 +83,7 @@ class _AiShuffleScreenState extends ConsumerState<AiShuffleScreen> {
   Future<void> _reshuffle(List<Song> visible) async {
     HapticFeedback.selectionClick();
     _pinned = null;
-    _dial = null;
+    // Keep a chosen mood when asking for fresh candidates.
     // A described mix reshuffles within the songs that fit the description.
     final described = ref.read(mixIntentProvider).result?.candidates;
     try {
@@ -137,19 +141,25 @@ class _AiShuffleScreenState extends ConsumerState<AiShuffleScreen> {
     );
     // The taste field's numbers for whichever mix is on screen.
     final points = (hasPreview || _pinned == null)
-        ? {for (final p in pairs) p.$1.id: TastePoint.of(p.$1, p.$2)}
+        ? {for (final p in pairs)
+            if (p.$2.audio.energy.isFinite && p.$2.audio.valence.isFinite &&
+                (p.$2.audio.complete || (p.$2.audio.energy > 0 && p.$2.audio.valence > 0)))
+              p.$1.id: TastePoint.of(p.$1, p.$2)}
         : _pinnedPoints;
     // The mood map reshapes the order; untouched, it is the server's.
-    final shown = _dial == null
+    final fieldPoints = points.values.toList();
+    final dial = hasMoodSpread(fieldPoints) ? _dial : null;
+    final selection = _dragging ? _beforeDrag : dial;
+    final shown = selection == null
         ? picked
         : (
-            songs: reshapeByMood(picked.songs, points, _dial),
+            songs: moodMix(picked.songs, points, selection),
             missing: picked.missing,
           );
     final mix = shown.songs;
-    final fieldPoints = [for (final s in mix) if (points[s.id] != null) points[s.id]!];
+    final noMatch = selection != null && mix.isEmpty;
     final missing = shown.missing;
-    final starter = shuffleState.batches.map((b) => b.sessionStarter).whereType<SessionStarter>().firstOrNull;
+    final starter = dial != null ? null : shuffleState.batches.map((b) => b.sessionStarter).whereType<SessionStarter>().firstOrNull;
     final loading = shuffleState.isLoading || predict.isLoading || syncing;
     final error = shuffleState.error ?? (predict.hasError ? predict.errorMessage : null);
 
@@ -184,14 +194,14 @@ class _AiShuffleScreenState extends ConsumerState<AiShuffleScreen> {
           mix: mix,
           busy: _applying || loading,
           onPlay: mix.isEmpty ? null : () => _play(shown, picked, points: points),
-          onReshuffle: loading ? null : () => _reshuffle(mix),
+          onReshuffle: loading ? null : () => _reshuffle(picked.songs),
         ),
       ),
     );
     final describe = SliverToBoxAdapter(child: DescribeMixField(onClear: _fetch));
 
     // Loading, error and empty states stand where the songs would be.
-    final Widget? state = syncing
+    final Widget? state = noMatch ? null : syncing
         ? const SliverToBoxAdapter(
             child: Padding(
               padding: EdgeInsets.only(top: Space.xxl),
@@ -222,7 +232,15 @@ class _AiShuffleScreenState extends ConsumerState<AiShuffleScreen> {
 
     final songs = <Widget>[
       if (starter != null) SliverToBoxAdapter(child: _StarterRow(starter: starter)),
-      if (state != null)
+      if (noMatch)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.all(g),
+            child: Text('No close matches in this mix. Move toward a cluster or reshuffle.',
+                style: ThemeTokens.of(context).subheadline),
+          ),
+        )
+      else if (state != null)
         state
       else ...[
         const SliverToBoxAdapter(child: SectionHeader(title: 'In This Mix')),
@@ -265,12 +283,16 @@ class _AiShuffleScreenState extends ConsumerState<AiShuffleScreen> {
 
     // Why These Songs: the mood map and the song shape, after the songs (or
     // beside them on a wide window). Left out when it would be empty.
-    final Widget? why = state == null && fieldPoints.length >= 3 && TasteStudio.hasContent(fieldPoints)
+    Widget? why({bool inline = true}) => state == null && fieldPoints.length >= 3 && TasteStudio.hasContent(fieldPoints)
         ? SliverToBoxAdapter(
             child: TasteStudio(
               points: fieldPoints,
-              dial: _dial,
+              dial: dial,
               onDial: (v) => setState(() => _dial = v),
+              onDragging: !inline ? null : (dragging) => setState(() {
+                if (dragging) _beforeDrag = dial;
+                _dragging = dragging;
+              }),
               onResetDial: () => setState(() => _dial = null),
               onPlaySong: playFrom,
             ),
@@ -297,7 +319,7 @@ class _AiShuffleScreenState extends ConsumerState<AiShuffleScreen> {
                       maxExtent: (width * 0.3).clamp(360.0, 440.0),
                       sliver: SliverMainAxisGroup(slivers: [
                         describe,
-                        ?why,
+                        ?why(inline: false),
                       ]),
                     ),
                   ])
@@ -306,8 +328,10 @@ class _AiShuffleScreenState extends ConsumerState<AiShuffleScreen> {
                     const SliverToBoxAdapter(child: SizedBox(height: Space.xl)),
                     describe,
                     ...songs,
-                    if (why != null) const SliverToBoxAdapter(child: SizedBox(height: Space.xl)),
-                    ?why,
+                    if (why() case final studio?) ...[
+                      const SliverToBoxAdapter(child: SizedBox(height: Space.xl)),
+                      studio,
+                    ],
                   ]),
           )
         else ...[
@@ -315,8 +339,10 @@ class _AiShuffleScreenState extends ConsumerState<AiShuffleScreen> {
           const SliverToBoxAdapter(child: SizedBox(height: Space.xl)),
           describe,
           ...songs,
-          if (why != null) const SliverToBoxAdapter(child: SizedBox(height: Space.xl)),
-          ?why,
+          if (why() case final studio?) ...[
+            const SliverToBoxAdapter(child: SizedBox(height: Space.xl)),
+            studio,
+          ],
         ],
       ],
     );

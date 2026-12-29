@@ -65,6 +65,20 @@ void main() {
       expect(reshapeByMood(songs, data, null), same(songs));
     });
 
+    test('a one-sided cluster excludes distant, opposite and unknown picks', () {
+      final data = {
+        'a': _p('a', energy: .7, valence: .6),
+        'b': _p('b', energy: .48, valence: .68),
+        'c': _p('c', energy: .68, valence: .69),
+        'd': _p('d', energy: .98, valence: .05),
+      };
+      final songs = [for (final id in [...data.keys, 'unknown']) _s(id)];
+      expect(moodMix(songs, data, (energy: .68, valence: .69)).map((s) => s.id), ['c', 'a']);
+      expect(moodMix(songs, data, (energy: .05, valence: .05)), isEmpty);
+      expect(moodMix(songs, data, (energy: 1, valence: 0)).single.id, 'd');
+      expect(songs, hasLength(5));
+    });
+
     test('words follow the dial', () {
       expect(energyWord(0), 'Calm');
       expect(energyWord(.5), 'Steady');
