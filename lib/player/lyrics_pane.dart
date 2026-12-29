@@ -458,7 +458,7 @@ class TranslateBar extends ConsumerWidget {
             : seconds == 0
                 ? 'You can try again now.'
                 : 'Try again in ${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}.';
-        note = 'Translation limit reached. $wait Original lyrics are still available.';
+        note = '${tr.error} $wait';
       }
     } else if (tr.wanted && data != null) {
       final details = <String>[];

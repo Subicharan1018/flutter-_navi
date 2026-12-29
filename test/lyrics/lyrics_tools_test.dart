@@ -312,6 +312,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('translate-pill')));
       await _settleWidgets(tester);
+      expect(find.textContaining('translation provider has reached its limit'), findsOneWidget);
       expect(find.textContaining('1:05'), findsOneWidget);
       final retry = find.byKey(const ValueKey('translate-retry'));
       expect(retry, findsNothing);
@@ -325,6 +326,35 @@ void main() {
       expect(retry, findsNothing);
     });
 
+    testWidgets('local throttling counts down without blaming the provider', (tester) async {
+      final c = _container(FakeAdapter((_) => jsonBody(429, {
+        'error': 'Too many requests', 'retry_after_s': 2.2,
+      })));
+      await tester.pumpWidget(app(c));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('translate-pill')));
+      await _settleWidgets(tester);
+      expect(find.textContaining('Too many translation requests in a row'), findsOneWidget);
+      expect(find.textContaining('0:03'), findsOneWidget);
+      expect(find.textContaining('provider'), findsNothing);
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.byKey(const ValueKey('translate-retry')), findsOneWidget);
+    });
+
+    testWidgets('a rejected provider request shows no quota warning', (tester) async {
+      final c = _container(FakeAdapter((_) => jsonBody(502, {
+        'reason': 'provider_rejected', 'error': 'private detail',
+      })));
+      await tester.pumpWidget(app(c));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('translate-pill')));
+      await _settleWidgets(tester);
+      expect(find.textContaining('provider rejected'), findsOneWidget);
+      expect(find.textContaining('private detail'), findsNothing);
+      expect(find.textContaining('limit'), findsNothing);
+      expect(find.text(_texts.first), findsOneWidget);
+    });
+
     testWidgets('quota status leaves original lyrics readable and avoids duplicate retries', (tester) async {
       await tester.binding.setSurfaceSize(const Size(320, 640));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -334,7 +364,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('translate-pill')));
       await _settleWidgets(tester);
-      expect(find.textContaining('Translation limit reached'), findsOneWidget);
+      expect(find.textContaining('Translation requests are temporarily limited'), findsOneWidget);
       expect(find.text(_texts.first), findsOneWidget);
       expect(find.byKey(const ValueKey('translate-retry')), findsNothing);
       await tester.tap(find.byKey(const ValueKey('pronounce-pill')));

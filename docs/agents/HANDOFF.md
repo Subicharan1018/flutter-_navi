@@ -18,6 +18,11 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2026-12-29 · Codex · distinguish local throttles and provider failures
+- UI distinguishes local bursts, provider limits and rejected requests. Fractional waits round up. Private backend installed separately. Mandatory reasoning caused HTTP 400. A synthetic check on the free alternate returned HTTP 200 at zero cost during upstream congestion. Owner handles restart. Real songs and devices not verified.
+- Verified `flutter analyze --no-pub lib` clean. `flutter test --no-pub test/lyrics/lyrics_tools_test.dart test/player/lyrics_motion_test.dart` 31 passed, 0 failed, 0 skipped. `flutter test --no-pub --exclude-tags golden` 3079 passed, 0 failed, 0 skipped. `flutter test --no-pub test/goldens` 286 passed, 46 unchanged failures, 42 skipped. Private offline pytest 71 passed, 0 failed, 0 skipped.
+- Normal main release. No backend source in the app commit.
+
 ### 2026-12-29 · Codex · translation controls and cooldown
 - Pinned English meaning and pronunciation controls, kept originals visible on errors and added a manual retry after the server countdown. Memoization and in-flight requests use the actual lyric text. Misaligned replies are rejected.
 - Verified `flutter analyze --no-pub lib` clean. `flutter test --no-pub test/lyrics/lyrics_tools_test.dart test/player/lyrics_motion_test.dart` 29 passed, 0 failed, 0 skipped. `flutter test --no-pub --exclude-tags golden` 3077 passed, 0 failed, 0 skipped. `flutter test --no-pub test/goldens` 286 passed, 46 known failures, 42 skipped.

@@ -145,13 +145,39 @@ class LyricsServerApi {
       final serverMessage = body is Map && body['error'] is String
           ? body['error'] as String
           : null;
-      final delay = body is Map ? body['retry_after'] : null;
+      if (e.requestOptions.path == '/lyrics/translate') {
+        final reason = body is Map ? body['reason'] : null;
+        if (code == 429) {
+          // The server's per-user limiter returns fractional seconds. The
+          // translation provider's cooldown is shared and uses whole seconds.
+          final local = body is Map && body.containsKey('retry_after_s');
+          final delay = body is Map ? body['retry_after_s'] ?? body['retry_after'] : null;
+          final seconds = delay is num && delay.isFinite && delay >= 0
+              ? (delay == 0 ? 1 : delay.ceil())
+              : int.tryParse(e.response?.headers.value('retry-after') ?? '');
+          throw LyricsServerException(
+            local
+                ? 'Too many translation requests in a row.'
+                : reason == 'provider_limit' || (body is Map && body.containsKey('retry_after'))
+                    ? 'The translation provider has reached its limit.'
+                    : 'Translation requests are temporarily limited.',
+            statusCode: code,
+            retryAfter: seconds != null && seconds > 0 ? seconds : null,
+          );
+        }
+        if (code == 502 && reason == 'provider_rejected') {
+          throw const LyricsServerException(
+            'The translation provider rejected this request. Original lyrics are still available.',
+            statusCode: 502,
+          );
+        }
+      }
       throw LyricsServerException(switch (code) {
         null => 'Can’t reach the server. Check your connection.',
         401 => 'Sign in again to use lyrics tools.',
         429 => serverMessage ?? 'Too many requests. Try again in a minute.',
         _ => serverMessage ?? 'The lyrics service isn’t available right now.',
-      }, statusCode: code, retryAfter: code == 429 && delay is int && delay > 0 ? delay : null);
+      }, statusCode: code);
     }
   }
 }
