@@ -160,8 +160,8 @@ class _LyricsPaneState extends ConsumerState<LyricsPane> with SingleTickerProvid
       duration: const Duration(milliseconds: 280),
       child: switch (state.$1) {
         LyricsStatus.loading => _Skeleton(key: const ValueKey('loading'), style: st, padding: widget.padding),
-        LyricsStatus.synced => _withChip(_synced(state.$2!), st, state.$3, state.$4 ? 'WORD' : 'SYNC'),
-        LyricsStatus.plain => _withChip(_plain(state.$2!, st), st, state.$3, 'TEXT'),
+        LyricsStatus.synced => _withControls(_synced(state.$2!), st, state.$3, state.$4 ? 'WORD' : 'SYNC'),
+        LyricsStatus.plain => _withControls(_plain(state.$2!, st), st, state.$3, 'TEXT'),
         LyricsStatus.empty => _Message(
             key: const ValueKey('empty'),
             style: st,
@@ -190,6 +190,26 @@ class _LyricsPaneState extends ConsumerState<LyricsPane> with SingleTickerProvid
             ),
           ),
       },
+    );
+  }
+
+  /// Keep controls and feedback visible while the lyrics follow playback.
+  Widget _withControls(Widget lyrics, NowPlayingStyle st, String? source, String kind) {
+    return LayoutBuilder(
+      key: lyrics.key,
+      builder: (context, box) => Column(
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: box.maxHeight * .45),
+            child: SingleChildScrollView(
+              primary: false,
+              padding: widget.padding.copyWith(top: 4, bottom: 0),
+              child: TranslateBar(style: st),
+            ),
+          ),
+          Expanded(child: _withChip(lyrics, st, source, kind)),
+        ],
+      ),
     );
   }
 
@@ -227,11 +247,10 @@ class _LyricsPaneState extends ConsumerState<LyricsPane> with SingleTickerProvid
       child: SingleChildScrollView(
           controller: _scroll,
           physics: PlatformUtils.isDesktop ? const ClampingScrollPhysics() : const BouncingScrollPhysics(),
-          padding: widget.padding.copyWith(bottom: 320),
+          padding: widget.padding.copyWith(top: 0, bottom: 320),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              TranslateBar(style: st),
               if (isInstrumentalGap(Duration.zero, firstAt))
                 // Keeps its height once the singing starts, so nothing jumps.
                 Consumer(
@@ -295,11 +314,10 @@ class _LyricsPaneState extends ConsumerState<LyricsPane> with SingleTickerProvid
     return SingleChildScrollView(
       key: const ValueKey('plain'),
       physics: PlatformUtils.isDesktop ? const ClampingScrollPhysics() : const BouncingScrollPhysics(),
-      padding: widget.padding.copyWith(bottom: 120),
+      padding: widget.padding.copyWith(top: 0, bottom: 120),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TranslateBar(style: st),
           if (!tr.wanted || tr.data == null)
             Text(lines.map((l) => l.text).join('\n'), style: plainStyle)
           else
@@ -414,8 +432,7 @@ class _PlainLine extends StatelessWidget {
   }
 }
 
-/// "Translate" and "Pronounce" switches above the lyrics, with the state of
-/// the request beside them. Pill-shaped, in the pane's own colour contract.
+/// The original stays visible. Each option adds a reading underneath it.
 class TranslateBar extends ConsumerWidget {
   final NowPlayingStyle style;
   const TranslateBar({super.key, required this.style});
@@ -425,48 +442,86 @@ class TranslateBar extends ConsumerWidget {
     final tr = ref.watch(lyricsTranslationProvider);
     final ctl = ref.read(lyricsTranslationProvider.notifier);
     final data = tr.data;
-    final String? note = tr.loading
-        ? 'Working on it…'
-        : tr.error != null
-            ? null
-            : (tr.wanted && data != null && data.sameLanguage)
-                ? 'Already in English'
-                : null;
+    String? note;
+    if (tr.loading) {
+      note = tr.showTranslation && tr.showPronunciation
+          ? 'Loading translation and pronunciation…'
+          : tr.showTranslation
+              ? 'Translating into English…'
+              : 'Loading pronunciation…';
+    } else if (tr.error != null) {
+      final seconds = tr.retrySeconds;
+      note = tr.error;
+      if (tr.errorStatus == 429) {
+        final wait = seconds == null
+            ? 'Try again later.'
+            : seconds == 0
+                ? 'You can try again now.'
+                : 'Try again in ${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}.';
+        note = 'Translation limit reached. $wait Original lyrics are still available.';
+      }
+    } else if (tr.wanted && data != null) {
+      final details = <String>[];
+      if (tr.showTranslation && data.sameLanguage) {
+        details.add('Already in English');
+      } else if (tr.showTranslation && !data.lines.any((line) => line.translation.isNotEmpty)) {
+        details.add('English meaning unavailable');
+      } else if (tr.showTranslation && data.language.isNotEmpty) {
+        details.add('${data.language} → English');
+      }
+      if (tr.showPronunciation && !data.lines.any((line) => line.pronunciation.isNotEmpty)) {
+        details.add('No separate pronunciation available');
+      }
+      if (details.isNotEmpty) note = details.join(' · ');
+    }
     return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center,
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _Pill(
-            key: const ValueKey('translate-pill'),
-            label: 'Translate',
-            on: tr.showTranslation,
-            style: style,
-            onTap: () => ctl.setTranslation(!tr.showTranslation),
-          ),
-          _Pill(
-            key: const ValueKey('pronounce-pill'),
-            label: 'Pronounce',
-            on: tr.showPronunciation,
-            style: style,
-            onTap: () => ctl.setPronunciation(!tr.showPronunciation),
+          Wrap(
+            spacing: 8,
+            children: [
+              _Pill(
+                key: const ValueKey('translate-pill'),
+                label: 'English meaning',
+                on: tr.showTranslation,
+                style: style,
+                onTap: () => ctl.setTranslation(!tr.showTranslation),
+              ),
+              _Pill(
+                key: const ValueKey('pronounce-pill'),
+                label: 'Pronunciation',
+                on: tr.showPronunciation,
+                style: style,
+                onTap: () => ctl.setPronunciation(!tr.showPronunciation),
+              ),
+            ],
           ),
           if (note != null)
-            Text(note, style: naviText(13, FontWeight.w600, style.textMuted)),
-          if (tr.error != null)
-            GestureDetector(
-              key: const ValueKey('translate-retry'),
-              behavior: HitTestBehavior.opaque,
-              onTap: ctl.retry,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text(
-                  '${tr.error}  Try again',
-                  style: naviText(13, FontWeight.w600, style.textSecondary),
-                ),
+            Semantics(
+              // Avoid announcing every countdown tick to screen readers.
+              liveRegion: (tr.retrySeconds ?? 0) == 0,
+              child: Row(
+                children: [
+                  if (tr.loading) ...[
+                    SizedBox.square(
+                      dimension: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: style.textSecondary),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Expanded(child: Text(note, style: naviText(13, FontWeight.w500, style.textSecondary))),
+                ],
               ),
+            ),
+          if (tr.error != null && (tr.errorStatus != 429 || tr.retrySeconds == 0) && tr.errorStatus != 503)
+            TextButton(
+              key: const ValueKey('translate-retry'),
+              style: TextButton.styleFrom(foregroundColor: style.textPrimary, minimumSize: const Size(44, 44)),
+              onPressed: ctl.retry,
+              child: const Text('Try again'),
             ),
         ],
       ),

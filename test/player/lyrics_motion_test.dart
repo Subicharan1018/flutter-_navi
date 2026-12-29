@@ -159,13 +159,19 @@ void main() {
 
     testWidgets('the scroll glides: it is mid-way after a few frames and has not jumped', (t) async {
       await pump(t, _host());
-      ctl.setActive(1);
+      // Both targets must be past the top clamp. Early lines already fit
+      // above the follow position when the controls sit outside the list.
+      ctl.setActive(11);
       await t.pump();
       await t.pump(const Duration(seconds: 2));
-      final scrollable = find.byType(Scrollable).first;
+      // The pinned translation controls can scroll independently at large text sizes.
+      final scrollable = find.ancestor(
+        of: find.text('Placeholder line 12'),
+        matching: find.byType(Scrollable),
+      ).first;
       double offset() => t.state<ScrollableState>(scrollable).position.pixels;
       final start = offset();
-      ctl.setActive(2);
+      ctl.setActive(12);
       await t.pump();
       await t.pump(const Duration(milliseconds: 80));
       final mid = offset();

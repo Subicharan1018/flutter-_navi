@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -29,6 +32,8 @@ class LyricsTranslationState {
   final bool showPronunciation;
   final bool loading;
   final String? error;
+  final int? errorStatus;
+  final int? retrySeconds;
 
   /// The current song's translation, once the server has answered.
   final LyricsTranslation? data;
@@ -38,6 +43,8 @@ class LyricsTranslationState {
     this.showPronunciation = false,
     this.loading = false,
     this.error,
+    this.errorStatus,
+    this.retrySeconds,
     this.data,
   });
 
@@ -48,6 +55,8 @@ class LyricsTranslationState {
     bool? showPronunciation,
     bool? loading,
     String? error,
+    int? errorStatus,
+    int? retrySeconds,
     bool clearError = false,
     LyricsTranslation? data,
     bool clearData = false,
@@ -56,6 +65,8 @@ class LyricsTranslationState {
     showPronunciation: showPronunciation ?? this.showPronunciation,
     loading: loading ?? this.loading,
     error: clearError ? null : (error ?? this.error),
+    errorStatus: clearError ? null : (error != null ? errorStatus : this.errorStatus),
+    retrySeconds: clearError ? null : (retrySeconds ?? (error == null ? this.retrySeconds : null)),
     data: clearData ? null : (data ?? this.data),
   );
 }
@@ -67,11 +78,16 @@ class LyricsTranslationState {
 /// synced lines keep their timing.
 class LyricsTranslationController extends Notifier<LyricsTranslationState> {
   final _memo = <String, LyricsTranslation>{};
+  final _pending = <String, Future<LyricsTranslation>>{};
+  Timer? _countdown;
   int _generation = 0;
 
   @override
   LyricsTranslationState build() {
-    ref.onDispose(() => _generation++);
+    ref.onDispose(() {
+      _countdown?.cancel();
+      _generation++;
+    });
     // The lyrics load (or change with the song) after this builds.
     ref.listen(
       lyricsControllerProvider.select((s) => s.lyrics),
@@ -99,23 +115,28 @@ class LyricsTranslationController extends Notifier<LyricsTranslationState> {
   }
 
   void setTranslation(bool on) {
+    final wasWanted = state.wanted;
     _writePref(_kShowTranslation, on);
     state = state.copyWith(showTranslation: on);
-    _sync();
+    if (wasWanted != state.wanted) _sync();
   }
 
   void setPronunciation(bool on) {
+    final wasWanted = state.wanted;
     _writePref(_kShowPronunciation, on);
     state = state.copyWith(showPronunciation: on);
-    _sync();
+    if (wasWanted != state.wanted) _sync();
   }
 
-  void retry() => _sync();
+  void retry() {
+    if ((state.retrySeconds ?? 0) <= 0) _sync();
+  }
 
   String? get _songId => ref.read(playerProvider).currentSong?.id;
 
   Future<void> _sync() async {
     if (!ref.mounted) return;
+    _countdown?.cancel();
     final song = ref.read(playerProvider).currentSong;
     final lyrics = ref.read(lyricsControllerProvider).lyrics;
     if (song == null || lyrics == null || lyrics.isEmpty) {
@@ -124,7 +145,7 @@ class LyricsTranslationController extends Notifier<LyricsTranslationState> {
       return;
     }
     final lines = [for (final l in lyrics.lines) l.text.trim()];
-    final key = '${song.id}|${lines.length}';
+    final key = jsonEncode([song.id, lines]);
     final memo = _memo[key];
     if (memo != null) {
       _generation++;
@@ -139,20 +160,36 @@ class LyricsTranslationController extends Notifier<LyricsTranslationState> {
     final gen = ++_generation;
     state = state.copyWith(loading: true, clearError: true, clearData: true);
     try {
-      final result = await ref
-          .read(lyricsServerApiProvider)
-          .translate(
+      final result = await _pending.putIfAbsent(key, () async {
+        try {
+          return await ref.read(lyricsServerApiProvider).translate(
             songId: song.id,
             title: song.title,
             artist: song.artist,
             lines: lines,
           );
+        } finally {
+          _pending.remove(key);
+        }
+      });
       if (!ref.mounted || gen != _generation || _songId != song.id) return;
       _memo[key] = result;
       state = state.copyWith(loading: false, data: result);
     } on LyricsServerException catch (e) {
       if (!ref.mounted || gen != _generation) return;
-      state = state.copyWith(loading: false, error: e.message);
+      final delay = e.retryAfter;
+      state = state.copyWith(
+        loading: false,
+        error: e.message,
+        errorStatus: e.statusCode,
+        retrySeconds: delay,
+      );
+      if (delay != null) {
+        _countdown = Timer.periodic(const Duration(seconds: 1), (timer) {
+          if (timer.tick >= delay) timer.cancel();
+          state = state.copyWith(retrySeconds: timer.tick >= delay ? 0 : delay - timer.tick);
+        });
+      }
     } catch (e) {
       debugPrint('[LyricsTranslation] $e');
       if (!ref.mounted || gen != _generation) return;

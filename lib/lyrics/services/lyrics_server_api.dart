@@ -6,7 +6,8 @@ import '../models/lyric_translation.dart';
 class LyricsServerException implements Exception {
   final String message;
   final int? statusCode;
-  const LyricsServerException(this.message, {this.statusCode});
+  final int? retryAfter;
+  const LyricsServerException(this.message, {this.statusCode, this.retryAfter});
 
   @override
   String toString() => message;
@@ -63,10 +64,11 @@ class LyricsServerApi {
       },
       options: Options(receiveTimeout: const Duration(seconds: 90)),
     );
-    return LyricsTranslation.fromJson(
-      r.data ?? const {},
-      expectedLines: lines.length,
-    );
+    try {
+      return LyricsTranslation.fromJson(r.data ?? const {}, expectedLines: lines.length);
+    } on FormatException {
+      throw const LyricsServerException('The translation doesn’t match these lyrics. Try again.');
+    }
   });
 
   /// Songs whose lyrics contain [query], best match first.
@@ -143,12 +145,13 @@ class LyricsServerApi {
       final serverMessage = body is Map && body['error'] is String
           ? body['error'] as String
           : null;
+      final delay = body is Map ? body['retry_after'] : null;
       throw LyricsServerException(switch (code) {
         null => 'Can’t reach the server. Check your connection.',
         401 => 'Sign in again to use lyrics tools.',
         429 => serverMessage ?? 'Too many requests. Try again in a minute.',
         _ => serverMessage ?? 'The lyrics service isn’t available right now.',
-      }, statusCode: code);
+      }, statusCode: code, retryAfter: code == 429 && delay is int && delay > 0 ? delay : null);
     }
   }
 }

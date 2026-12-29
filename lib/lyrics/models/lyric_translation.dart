@@ -42,22 +42,19 @@ class LyricsTranslation {
     required int expectedLines,
   }) {
     final raw = json['lines'];
+    if (raw is! List || raw.length != expectedLines) {
+      throw const FormatException('Translation line count does not match the lyrics.');
+    }
     final parsed = <LineTranslation>[
-      if (raw is List)
-        for (final l in raw)
-          l is Map
-              ? LineTranslation.fromJson(Map<String, dynamic>.from(l))
-              : LineTranslation.empty,
-    ];
-    // Keep alignment whatever the server did: pad or cut to the sent length.
-    final aligned = [
-      for (var i = 0; i < expectedLines; i++)
-        i < parsed.length ? parsed[i] : LineTranslation.empty,
+      for (final l in raw)
+        l is Map
+            ? LineTranslation.fromJson(Map<String, dynamic>.from(l))
+            : LineTranslation.empty,
     ];
     return LyricsTranslation(
       language: (json['language'] ?? '').toString(),
       sameLanguage: json['same_language'] == true,
-      lines: aligned,
+      lines: parsed,
     );
   }
 }

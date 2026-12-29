@@ -18,6 +18,12 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2026-12-29 · Codex · translation controls and cooldown
+- Pinned English meaning and pronunciation controls, kept originals visible on errors and added a manual retry after the server countdown. Memoization and in-flight requests use the actual lyric text. Misaligned replies are rejected.
+- Verified `flutter analyze --no-pub lib` clean. `flutter test --no-pub test/lyrics/lyrics_tools_test.dart test/player/lyrics_motion_test.dart` 29 passed, 0 failed, 0 skipped. `flutter test --no-pub --exclude-tags golden` 3077 passed, 0 failed, 0 skipped. `flutter test --no-pub test/goldens` 286 passed, 46 known failures, 42 skipped.
+- Separate private backend installed with sequential batches, resumable checkpoints and free-only OpenRouter routing. Offline pytest 65 passed, 0 failed, 0 skipped. Owner handles provider setup and restart. Live translation and physical devices not verified.
+- Release via normal main push. No backend files included.
+
 ### 2026-12-28 Â· Claude Â· main (search first and YouTube song links: installed and released)
 - Did: merged `claude/search-first-youtube-song-d712be` and installed `search-first-v1`, then `youtube-song-v1`, on the server
   with the owner's OK. The new code loads at the next `tg-fetcher` restart, which the owner runs. Backups are in

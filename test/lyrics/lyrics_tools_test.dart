@@ -38,6 +38,12 @@ PlayerState _playing(String songId) => PlayerState(
 const _texts = ['Kannana kanne', '', 'Malare mounama'];
 
 class _FakeLyrics extends LyricsController {
+  void replace(List<String> texts) {
+    state = state.copyWith(lyrics: SyncedLyrics(lines: [
+      for (final (i, text) in texts.indexed) LyricLine(timestamp: Duration(seconds: i * 5), text: text),
+    ]));
+  }
+
   @override
   LyricsState build() => LyricsState(
         status: LyricsStatus.synced,
@@ -80,23 +86,10 @@ Future<void> _settleWidgets(WidgetTester tester) async {
 
 void main() {
   group('models', () {
-    test('translation is padded or cut to the number of lines sent', () {
-      final short = LyricsTranslation.fromJson({
-        'lines': [
-          {'translation': 'a', 'pronunciation': 'x'},
-        ],
-      }, expectedLines: 3);
-      expect(short.lines.length, 3);
-      expect(short[0].translation, 'a');
-      expect(short[2], same(LineTranslation.empty));
-
-      final long = LyricsTranslation.fromJson({
-        'lines': [
-          for (var i = 0; i < 5; i++) {'translation': '$i'},
-        ],
-      }, expectedLines: 2);
-      expect(long.lines.length, 2);
-      expect(long[5], same(LineTranslation.empty));
+    test('a short or long response cannot be aligned safely', () {
+      for (final count in [2, 4]) {
+        expect(() => LyricsTranslation.fromJson(_translated(), expectedLines: count), throwsFormatException);
+      }
     });
 
     test('lyric match reads the optional start time', () {
@@ -147,6 +140,57 @@ void main() {
   });
 
   group('translation controller', () {
+    test('switching readings during a request reuses the same translation', () async {
+      final adapter = FakeAdapter((_) => jsonBody(200, _translated()));
+      final c = _container(adapter);
+      final sub = c.listen(lyricsTranslationProvider, (_, _) {});
+      addTearDown(sub.close);
+      await c.pump();
+      c.read(lyricsTranslationProvider.notifier)
+        ..setTranslation(true)
+        ..setPronunciation(true)
+        ..setTranslation(false)
+        ..setPronunciation(false)
+        ..setPronunciation(true);
+      await _settle();
+      expect(adapter.requests, hasLength(1));
+      expect(c.read(lyricsTranslationProvider).data, isNotNull);
+    });
+
+    test('same-length edits refetch and a truncated reply is never memoized', () async {
+      var calls = 0;
+      final adapter = FakeAdapter((_) {
+        calls++;
+        return jsonBody(200, {
+          'lines': [
+            {'translation': 'Reading $calls'},
+            if (calls != 2) {'translation': ''},
+            {'translation': 'Blue paper lantern'},
+          ],
+        });
+      });
+      final c = _container(adapter);
+      final sub = c.listen(lyricsTranslationProvider, (_, _) {});
+      addTearDown(sub.close);
+      await c.pump();
+      final ctl = c.read(lyricsTranslationProvider.notifier);
+      Future<LyricsTranslationState> answer() async {
+        for (var i = 0; i < 100 && c.read(lyricsTranslationProvider).loading; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        return c.read(lyricsTranslationProvider);
+      }
+      ctl.setTranslation(true);
+      expect((await answer()).data![0].translation, 'Reading 1');
+      (c.read(lyricsControllerProvider.notifier) as _FakeLyrics).replace(['Sky box', '', 'Blue paper lantern']);
+      final failed = await answer();
+      expect(failed.data, isNull);
+      expect(failed.error, contains('doesn’t match'));
+      ctl.retry();
+      expect((await answer()).data![0].translation, 'Reading 3');
+      expect(calls, 3);
+    });
+
     test('asks nothing until a toggle is on, then once per song', () async {
       final adapter = FakeAdapter((_) => jsonBody(200, _translated()));
       final c = _container(adapter);
@@ -241,10 +285,13 @@ void main() {
       await tester.pump();
       expect(find.text('Kannana kanne'), findsOneWidget);
       expect(find.text('My darling'), findsNothing);
+      expect(find.text('English meaning'), findsOneWidget);
+      expect(find.text('Pronunciation'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('translate-pill')));
       await _settleWidgets(tester);
       expect(find.text('My darling'), findsOneWidget);
+      expect(find.text('Tamil → English'), findsOneWidget);
       expect(find.text('Flower, silence?'), findsOneWidget);
       expect(find.text('Malare mounamaa'), findsNothing, reason: 'pronunciation is its own switch');
 
@@ -253,6 +300,65 @@ void main() {
       expect(find.text('Malare mounamaa'), findsOneWidget);
       // The original lines stay, in order.
       expect(find.text('Malare mounama'), findsOneWidget);
+    });
+
+    testWidgets('retry waits for the server cooldown and never sends automatically', (tester) async {
+      var attempts = 0;
+      final adapter = FakeAdapter((_) => ++attempts == 1
+          ? jsonBody(429, {'retry_after': 65})
+          : jsonBody(200, _translated()));
+      final c = _container(adapter);
+      await tester.pumpWidget(app(c));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('translate-pill')));
+      await _settleWidgets(tester);
+      expect(find.textContaining('1:05'), findsOneWidget);
+      final retry = find.byKey(const ValueKey('translate-retry'));
+      expect(retry, findsNothing);
+      await tester.pump(const Duration(seconds: 65));
+      expect(retry, findsOneWidget);
+      expect(adapter.requests, hasLength(1));
+      await tester.tap(retry);
+      await _settleWidgets(tester);
+      expect(adapter.requests, hasLength(2));
+      expect(find.text('My darling'), findsOneWidget);
+      expect(retry, findsNothing);
+    });
+
+    testWidgets('quota status leaves original lyrics readable and avoids duplicate retries', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final adapter = FakeAdapter((_) => jsonBody(429, {'error': 'limit'}));
+      final c = _container(adapter);
+      await tester.pumpWidget(app(c));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('translate-pill')));
+      await _settleWidgets(tester);
+      expect(find.textContaining('Translation limit reached'), findsOneWidget);
+      expect(find.text(_texts.first), findsOneWidget);
+      expect(find.byKey(const ValueKey('translate-retry')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('pronounce-pill')));
+      await _settleWidgets(tester);
+      expect(adapter.requests, hasLength(1));
+      final pill = find.byKey(const ValueKey('translate-pill'));
+      final start = tester.getTopLeft(pill);
+      await tester.drag(find.text(_texts.first), const Offset(0, -160));
+      await tester.pump();
+      expect(tester.getTopLeft(pill), start);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('pronunciation alone never reports an English translation', (tester) async {
+      final c = _container(FakeAdapter((_) => jsonBody(200, {
+        'same_language': true,
+        'lines': [for (final _ in _texts) {'pronunciation': ''}],
+      })));
+      await tester.pumpWidget(app(c));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('pronounce-pill')));
+      await _settleWidgets(tester);
+      expect(find.text('No separate pronunciation available'), findsOneWidget);
+      expect(find.text('Already in English'), findsNothing);
     });
 
     testWidgets('a failed translation says so and offers to retry', (tester) async {
