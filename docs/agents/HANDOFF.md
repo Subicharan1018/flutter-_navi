@@ -18,12 +18,19 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
-### 2026-12-29 · Codex · distinguish local throttles and provider failures
+### 2026-12-29 Â· Codex Â· background lyrics and mood heatmap
+- Background translation requests return a job ID. The app polls while the lyrics are active and displays completed line counts, cooldowns and final results. The private backend keeps exact repeats aligned, prioritizes the current selection between batches and processes unattended requests from 22:00 to 06:00 India time by descending play count. Only songs requested through Lyrics enter this queue. Older clients keep synchronous behavior.
+- Smart Shuffle displays density for the current measured recommendations and filters playback to the selected neighbourhood. Narrow views preview during dragging and apply the filter on release. Reset restores the original picks.
+- Verified `flutter analyze --no-pub lib` clean. `flutter test --no-pub --exclude-tags golden` 3082 passed, 0 failed, 0 skipped after restoring narrow layout. Focused Flutter suite 72 passed. Temporary screen checks passed on two viewport sizes. `flutter test --no-pub test/goldens` 286 passed, 46 baseline failures, 42 skipped on repeat. The first run had 285 passes, 47 failures and 42 skips. The extra wide ASCII failure passed alone.
+- Private backend installed at `6074d2b`. Offline `python -B -m pytest -q -p no:cacheprovider navivibe/tests/test_lyrics_v4` passed 80, failed 0, skipped 0. Isolated Flask and free provider checks with invented lyrics confirmed the 202 response, fallback, completed translation and cache. Owner handles restart. Live overnight processing and hardware not verified.
+- Normal app release at d4202db. No backend source included.
+
+### 2026-12-29 Â· Codex Â· distinguish local throttles and provider failures
 - UI distinguishes local bursts, provider limits and rejected requests. Fractional waits round up. Private backend installed separately. Mandatory reasoning caused HTTP 400. A synthetic check on the free alternate returned HTTP 200 at zero cost during upstream congestion. Owner handles restart. Real songs and devices not verified.
 - Verified `flutter analyze --no-pub lib` clean. `flutter test --no-pub test/lyrics/lyrics_tools_test.dart test/player/lyrics_motion_test.dart` 31 passed, 0 failed, 0 skipped. `flutter test --no-pub --exclude-tags golden` 3079 passed, 0 failed, 0 skipped. `flutter test --no-pub test/goldens` 286 passed, 46 unchanged failures, 42 skipped. Private offline pytest 71 passed, 0 failed, 0 skipped.
 - Normal main release. No backend source in the app commit.
 
-### 2026-12-29 · Codex · translation controls and cooldown
+### 2026-12-29 Â· Codex Â· translation controls and cooldown
 - Pinned English meaning and pronunciation controls, kept originals visible on errors and added a manual retry after the server countdown. Memoization and in-flight requests use the actual lyric text. Misaligned replies are rejected.
 - Verified `flutter analyze --no-pub lib` clean. `flutter test --no-pub test/lyrics/lyrics_tools_test.dart test/player/lyrics_motion_test.dart` 29 passed, 0 failed, 0 skipped. `flutter test --no-pub --exclude-tags golden` 3077 passed, 0 failed, 0 skipped. `flutter test --no-pub test/goldens` 286 passed, 46 known failures, 42 skipped.
 - Separate private backend installed with sequential batches, resumable checkpoints and free-only OpenRouter routing. Offline pytest 65 passed, 0 failed, 0 skipped. Owner handles provider setup and restart. Live translation and physical devices not verified.
