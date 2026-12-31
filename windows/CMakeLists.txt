@@ -77,6 +77,23 @@ endif()
 set(INSTALL_BUNDLE_DATA_DIR "${CMAKE_INSTALL_PREFIX}/data")
 set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}")
 
+# Optional accelerator for Windows x64. Other builds use the Dart decoder.
+find_program(NAVIVIBE_CARGO cargo)
+if(NAVIVIBE_CARGO AND CMAKE_GENERATOR_PLATFORM STREQUAL "x64")
+  set(COVER_CRATE "${CMAKE_CURRENT_SOURCE_DIR}/../native/cover")
+  set(COVER_TARGET "${CMAKE_CURRENT_BINARY_DIR}/cover-target")
+  set(COVER_DLL "${COVER_TARGET}/x86_64-pc-windows-msvc/release/navivibe_cover.dll")
+  add_custom_command(OUTPUT "${COVER_DLL}"
+    COMMAND "${NAVIVIBE_CARGO}" build --release --locked
+            --manifest-path "${COVER_CRATE}/Cargo.toml"
+            --target x86_64-pc-windows-msvc --target-dir "${COVER_TARGET}"
+    DEPENDS "${COVER_CRATE}/Cargo.toml" "${COVER_CRATE}/Cargo.lock" "${COVER_CRATE}/src/lib.rs"
+    VERBATIM)
+  add_custom_target(navivibe_cover DEPENDS "${COVER_DLL}")
+  add_dependencies(${BINARY_NAME} navivibe_cover)
+  install(FILES "${COVER_DLL}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)
+endif()
+
 install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
 

@@ -357,6 +357,24 @@ void main() {
   group('matcher', () {
     MatchKey k(String id, String title, String artist, int d) => MatchKey(id, title, artist, d);
 
+    test('matching preserves non-Latin text and handles Unicode, punctuation and credits', () {
+      expect(normalizeForMatch('CÁFÉ 2 [live] (mix)\tFt. Wave'), 'cafe2');
+      expect(normalizeForMatch('A_B - 42!?'), 'ab42');
+      expect(normalizeForMatch('என் வானம் [Live]'), 'என்வானம்');
+      expect(normalizeForMatch('മഴ / వెలుగు / गीत \u{1F3B5}'), 'മഴవెలుగుगीत\u{1F3B5}');
+      expect(normalizeForMatch('ø © ß É'), 'ø©ße');
+      expect(normalizeForMatch('After ft'), 'afterft');
+      expect(normalizeForMatch('One (unclosed'), 'oneunclosed');
+      expect(normalizeForMatch('1[Part]2 FEATURING Artist'), '12');
+    });
+
+    test('repeated artists and titles still use each closest recording once', () {
+      final local = [for (final i in [2, 0, 1]) k('l$i', 'Sky', 'Café ft. Guest', 180 + i)];
+      final server = [for (var i = 0; i < 3; i++) k('s$i', 'Sky (Live)', 'Cafe', 180 + i)];
+      expect(matchLocalToServer(local, server), {'l2': 's2', 'l0': 's0', 'l1': 's1'});
+      expect(matchLocalToServer(local, const []), isEmpty);
+    });
+
     test('matches on title and artist within the duration tolerance', () {
       final m = matchLocalToServer(
         [k('l1', 'Ala Bolelo', 'Anirudh Ravichander', 215)],

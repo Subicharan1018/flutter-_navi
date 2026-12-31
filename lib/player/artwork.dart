@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
 
 import '../core/cover_cache.dart';
+import '../core/cover_decoder_stub.dart' if (dart.library.ffi) '../core/cover_decoder_native.dart';
 import '../core/theme.dart';
 import '../core/album_palette.dart';
 import '../features/local_library/logic/local_index.dart';
@@ -289,6 +290,8 @@ T _decodeAndRead<T>((Uint8List, int, String, T Function((Uint8List, int, String)
 }
 
 Uint8List _decodeSquare(Uint8List encoded, int size) {
+  final native = decodeCoverJpeg(encoded, size);
+  if (native != null) return native;
   final decoded = img.decodeImage(encoded);
   if (decoded == null) throw const FormatException('cover is not a decodable image');
   final square = img.copyResize(decoded, width: size, height: size, interpolation: img.Interpolation.average);

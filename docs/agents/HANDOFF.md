@@ -18,6 +18,11 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2026-12-31 · Codex · library matching, merge shuffle and Windows cover decoding
+- Matching folds accents in one pass and reuses normalized strings during a scan. Large merge shuffles assign the same positions using a Fenwick tree. On 5,000 generated tracks, paired Windows AOT medians were 71.88 to 9.95 ms for matching and 23.98 to 1.87 ms for 500-group merges. Compared 30,000 strings, 200 matches of generated libraries and 1,000 seeded shuffles with the previous implementation. All agreed.
+- Windows x64 with Cargo bundles the Rust JPEG worker. Other platforms, unsupported images and absent DLLs fall back to Dart. The packaged DLL was 4.25 to 10.14 times faster across six timed samples. Peak RGB drift across 22 generated JPEGs was 3/255. See native/cover/README.md. Rust metadata parsing was faster but changed artist and bitrate fields, so the released reader remains unchanged.
+- Verified `flutter analyze --no-pub lib` clean. `flutter test --no-pub --exclude-tags golden` passed 3091, failed 0, skipped 0. `flutter test --no-pub test/goldens` passed 286, failed 46, skipped 42, identical baseline failure names. Windows and web release builds passed. Rust release test passed 1, failed 0, skipped 0. Clippy and benchmark analysis clean. Android and real library performance not verified.
+
 ### 2026-12-31 · Codex · Smart Shuffle mood contours and lyric translation
 - The map draws measured song density separately from the draggable selection. Edge labels choose dense groups, and refreshing with sparse results preserves an active mood. Returning to a pending song promotes its job again and ignores old status polls.
 - Private backend installed and hash checked against 4519b80. Primary capacity errors now defer that route for at least a minute, respecting longer waits. The owner will restart. The offline worker verified night boundaries, play-count order, interruption and resume. An isolated queue with simulated primary overload and the free fallback returned and cached all four invented language samples. One earlier Telugu check missed an exact phrase. Live overnight behavior, real-song accuracy and device playback not verified.

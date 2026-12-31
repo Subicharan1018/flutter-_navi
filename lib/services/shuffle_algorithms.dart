@@ -108,21 +108,16 @@ List<Song> interleave(List<Song> larger, List<Song> smaller, Random random) {
 
   final int n = larger.length;
   final int m = smaller.length;
-  final List<Song> result = [];
-  int largerIndex = 0;
-  final double partSize = n / (m + 1);
-
-  for (int i = 0; i < m; i++) {
-    final int end = ((i + 1) * partSize).round().clamp(largerIndex, n);
-    result.addAll(larger.sublist(largerIndex, end));
-    result.add(smaller[i]);
-    largerIndex = end;
+  final result = List<Song>.filled(n + m, larger.first, growable: true);
+  final partSize = n / (m + 1);
+  var start = 0;
+  for (var i = 0; i < m; i++) {
+    final end = ((i + 1) * partSize).round();
+    result.setRange(start + i, end + i, larger, start);
+    result[end + i] = smaller[i];
+    start = end;
   }
-
-  if (largerIndex < n) {
-    result.addAll(larger.sublist(largerIndex));
-  }
-
+  result.setRange(start + m, n + m, larger, start);
   return result;
 }
 
@@ -155,12 +150,70 @@ List<Song> mergeShuffleIsolate(Map<String, dynamic> args) {
 
   if (buckets.isEmpty) return songs;
 
-  List<Song> result = List<Song>.from(buckets[0]);
-  for (int i = 1; i < buckets.length; i++) {
-    result = interleave(result, List<Song>.from(buckets[i]), random);
+  // A few linear merges are cheaper than building the index.
+  if (buckets.length <= 8) {
+    return buckets.reduce((left, right) => interleave(left, right, random));
   }
+  return _mergeBuckets(buckets, songs.length);
+}
 
+/// Undo the merges from last to first. At each step the remaining slots
+/// represent the prefix up to that bucket. Fill in descending rank so that
+/// removing a slot does not change the ranks still needed by this bucket.
+/// This keeps interleave's exact rounding without repeatedly copying prefixes.
+List<Song> _mergeBuckets(List<List<Song>> buckets, int length) {
+  final slots = _FreeSlots(length);
+  final result = List<Song>.filled(length, buckets.first.first, growable: true);
+  var remaining = length;
+  for (final bucket in buckets.reversed) {
+    remaining -= bucket.length;
+    if (bucket.length <= remaining) {
+      final step = remaining / (bucket.length + 1);
+      for (var i = bucket.length - 1; i >= 0; i--) {
+        final rank = i + ((i + 1) * step).round();
+        result[slots.take(rank)] = bucket[i];
+      }
+    } else {
+      // interleave swaps its arguments when the new group is larger.
+      // Count how many prefix insertions precede this song instead.
+      final step = bucket.length / (remaining + 1);
+      var before = remaining;
+      for (var i = bucket.length - 1; i >= 0; i--) {
+        while (before > 0 && (before * step).round() > i) {
+          before--;
+        }
+        result[slots.take(i + before)] = bucket[i];
+      }
+    }
+  }
   return result;
+}
+
+/// A one-based Fenwick tree over initially empty positions. Finding and
+/// consuming the zero-based rank takes one O(log n) descent.
+class _FreeSlots {
+  final List<int> _counts;
+  final int _highestBit;
+
+  _FreeSlots(int n)
+      : _counts = List.generate(n + 1, (i) => i & -i, growable: false),
+        _highestBit = 1 << (n.bitLength - 1);
+
+  int take(int rank) {
+    var index = 0;
+    for (var bit = _highestBit; bit > 0; bit >>= 1) {
+      final next = index + bit;
+      if (next >= _counts.length) continue;
+      if (_counts[next] <= rank) {
+        rank -= _counts[next];
+        index = next;
+      } else {
+        // This block includes the slot we are about to consume.
+        _counts[next]--;
+      }
+    }
+    return index;
+  }
 }
 
 // ---------------------------------------------------------------------------

@@ -41,6 +41,7 @@ dependencies:
   # devices).
   flutter_cache_manager: ^3.4.2
   image: ^4.1.2
+  ffi: ^2.2.0
   marquee: ^2.3.0
   connectivity_plus: ^7.1.1
   connectivity_plus_platform_interface: ^2.1.0

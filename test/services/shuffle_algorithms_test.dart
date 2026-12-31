@@ -249,6 +249,32 @@ void main() {
       expect(result, isEmpty);
     });
 
+    test('merge keeps the original spacing for skewed, tied and singleton groups', () {
+      final random = Random(179);
+      for (final sizes in [
+        [1, 2, 4, 8, 16, 32, 64, 128, 256, 512],
+        List.filled(513, 1),
+        List.filled(40, 7),
+        [1, 1, 2, 3, 8, 12, 21, 29, 45, 130, 700],
+        for (var trial = 0; trial < 40; trial++)
+          List.generate(1 + random.nextInt(70), (_) => 1 + random.nextInt(15)),
+      ]) {
+        final buckets = [
+          for (var group = 0; group < sizes.length; group++)
+            List.generate(sizes[group], (i) => _song(id: '$group-$i', composer: 'c$group')),
+        ];
+        final pool = buckets.expand((b) => b).toList();
+        final before = [...pool];
+        // Intra-group order is random, but group placement is deterministic.
+        buckets.sort((a, b) => a.length.compareTo(b.length));
+        final reference = buckets.reduce((a, b) => interleave(a, b, random));
+        final mixed = mergeShuffleIsolate({'songs': pool, 'pref': ShufflePreference.composer.index});
+        expect(mixed.map((s) => s.composer), reference.map((s) => s.composer));
+        _assertNoDuplicatesOrMissing(before, mixed);
+        expect(pool, before);
+      }
+    });
+
     test('interleave produces correct total length', () {
       final a = List.generate(5, (i) => _song(id: 'a$i', genre: 'Rock'));
       final b = List.generate(3, (i) => _song(id: 'b$i', genre: 'Jazz'));

@@ -1,0 +1,10 @@
+[package]
+name = "navivibe_cover"
+version = "0.1.0"
+edition = "2021"
+publish = false
+[lib]
+crate-type = ["cdylib"]
+[dependencies]
+zune-jpeg = "=0.5.19"
+zune-core = "0.5"
