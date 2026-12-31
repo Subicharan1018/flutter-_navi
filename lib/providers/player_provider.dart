@@ -44,6 +44,8 @@ import '../features/everyday/recent_queues_providers.dart';
 import '../services/session_sync_service.dart';
 import 'session_sync_provider.dart';
 import 'play_route.dart';
+import 'remote_playback_provider.dart';
+import '../player/outage_hold.dart';
 import '../features/local_library/logic/local_models.dart' show isLocalSongId;
 import '../utils/async_lock.dart';
 import '../utils/device_utils.dart';
@@ -312,6 +314,12 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   StreamSubscription<PlaybackState>? _syncSub;
   final Future<String> Function() _deviceIdProvider;
 
+  /// While this device is a remote and its link is down (see [OutageHold]).
+  final Duration _outageLimit;
+  late final _outage = OutageHold(lasts: _outageLimit, onOver: () {
+    if (mounted && state.syncMode == SyncMode.passive) state = state.copyWith(syncMode: SyncMode.standalone);
+  });
+
   PlayerNotifier(
     this._ref,
     this._audioHandler,
@@ -319,8 +327,10 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     this._collector, {
     Future<String> Function()? deviceIdProvider,
     bool ownsAudioHandler = true,
+    Duration outageLimit = OutageHold.limit,
   })  : _deviceIdProvider = deviceIdProvider ?? getOrCreateDeviceId,
         _ownsAudioHandler = ownsAudioHandler,
+        _outageLimit = outageLimit,
         super(
           const PlayerState(
             queue: [],
@@ -364,6 +374,13 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   /// of another one: a routed play, a handover, a remote button. Said once, in
   /// words. Queue edits are explained by the remote queue instead.
   void _onSyncResult(CommandResult r) {
+    if (!r.ok && r.reason == 'offline') {
+      // It never left this device, so nothing changed. Music started here goes on
+      // either way: that its claim went nowhere is not worth a notice.
+      final own = r.action == 'transfer' && r.target == _myDeviceId && _claimIsOwn;
+      if (!own && !r.action.startsWith('queue_')) _sayOffline();
+      return;
+    }
     if (!r.ok && r.action == 'transfer') {
       // Our claim was refused: stop acting as host so Play can claim again.
       _claimedAt = null;
@@ -379,6 +396,17 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     }
     if (r.ok || r.action.startsWith('queue_')) return;
     _ref.read(playNoticeProvider.notifier).say(r.message);
+  }
+
+  DateTime? _saidOfflineAt;
+
+  /// Several taps in one outage are one piece of news.
+  void _sayOffline() {
+    final now = DateTime.now();
+    final last = _saidOfflineAt;
+    if (last != null && now.difference(last) < const Duration(seconds: 10)) return;
+    _saidOfflineAt = now;
+    _ref.read(playNoticeProvider.notifier).say(const CommandResult(ok: false, action: 'play', reason: 'offline').message);
   }
 
   // ── Where a play goes (see play_route.dart) ──────────────────────────────
@@ -417,7 +445,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       return true;
     }
     _lastRouted = (songs: songs, index: at, name: name);
-    notice.say('Playing on $host', canPlayHere: true);
+    // With the link down it is held, and sent when the link is back.
+    notice.say(sync.currentState.syncUnknown ? 'Reconnecting to $host…' : 'Playing on $host', canPlayHere: true);
     return true;
   }
 
@@ -698,7 +727,9 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     _pushUpdate(queue: _lastPushedQueue);
   }
 
-  /// Controls the device that holds playback (this one is only a remote).
+  /// Controls the device that holds playback (this one is only a remote). The
+  /// screens show it at once (see [remotePlaybackProvider]); with the link down it
+  /// is held for a moment, then refused with a notice.
   void remoteControl(
     String action, {
     int? positionMs,
@@ -708,7 +739,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     List<String>? queue,
   }) {
     try {
-      _ref.read(sessionSyncServiceProvider).sendCommand(
+      final sync = _ref.read(sessionSyncServiceProvider);
+      final id = sync.sendCommand(
         action,
         positionMs: positionMs,
         volume: volume,
@@ -716,6 +748,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         trackId: trackId,
         queue: queue,
       );
+      if (id == null && !sync.isConnected) return _sayOffline();
+      _ref.read(remotePlaybackProvider.notifier).expect(action, cmdId: id, positionMs: positionMs, index: index);
     } catch (e) {
       debugPrint('[PlayerNotifier] ⚠️ Remote command $action failed to send: $e');
     }
@@ -728,7 +762,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     final sync = _ref.read(sessionSyncServiceProvider);
     if (deviceId == _myDeviceId) {
       if (state.syncMode == SyncMode.activeHere) return;
-      _claimedAt = DateTime.now();
+      if (await _playTheirsHere()) return;
+      _askedHereAt = _claimedAt = DateTime.now();
       _claimIsOwn = false; // "move it here": the other device's song is what is wanted
       sync.transferPlayback(deviceId, deviceName: sync.deviceName, force: true);
       return;
@@ -743,8 +778,10 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   Future<void> claimActiveDevice() async {
     if (state.syncMode != SyncMode.passive) return; // only meaningful when stealing from another active device
     _myDeviceId ??= await _deviceIdProvider();
+    if (await _playTheirsHere()) return;
     if (_myDeviceId != null) {
       _claimIsOwn = false;
+      _askedHereAt = DateTime.now();
       try {
         _ref.read(sessionSyncServiceProvider).transferPlayback(_myDeviceId!, force: true);
       } catch (e) {
@@ -757,7 +794,37 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     // double-audio window since the other device is mid-playback, not idle.
   }
 
+  /// When someone asked to move the other device's music here.
+  DateTime? _askedHereAt;
+
+  /// "Play here" while the link is down: nobody can hand the song over, so it is
+  /// loaded from what the other device last said and starts here now. The claim
+  /// goes out with it and is delivered if the link is back in time. False: there
+  /// is a link, or the song can't be loaded; ask the server as usual.
+  Future<bool> _playTheirsHere() async {
+    final s = _ref.read(sessionSyncServiceProvider).currentState;
+    final id = s.trackId;
+    if (state.syncMode != SyncMode.passive || !s.syncUnknown || id == null) return false;
+    if (needsNetworkToLoad(offline: _isOffline, songId: id, hasLocalCopy: _hasLocalCopy)) return false;
+    try {
+      final loaded = await _loadSession(
+        s,
+        _positionNow(s),
+        wanted: () => mounted && state.syncMode == SyncMode.passive,
+        history: true,
+      );
+      if (!loaded) return false;
+      permitClaim();
+      await play();
+      return true;
+    } catch (e) {
+      debugPrint('[PlayerNotifier] ⚠️ Could not start the other device\'s song here: $e');
+      return false;
+    }
+  }
+
   void _onSyncStateChanged(PlaybackState syncState) {
+    if (!syncState.syncUnknown) _outage.end();
     if (!syncState.syncUnknown && syncState.activeDevice != _lastActiveSeen) {
       // Playback changed hands: a device picked for new music no longer applies.
       _lastActiveSeen = syncState.activeDevice;
@@ -768,10 +835,12 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         syncState.activeDevice == _myDeviceId;
 
     if (syncState.syncUnknown) {
-      // Outage / reconnecting: degrade to standalone mode.
-      // Local playback continues uninterrupted, no active-device enforcement.
+      // Outage / reconnecting. Local playback continues uninterrupted, no
+      // active-device enforcement. A remote stays one for a while: most drops are
+      // short, and its buttons still mean the other device.
       if (state.syncMode == SyncMode.activeHere) _hostBeforeOutage = true;
       _freshLink = true;
+      if (wasPassive) return _outage.begin();
       state = state.copyWith(syncMode: SyncMode.standalone);
       return;
     }
@@ -793,7 +862,13 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       return;
     }
 
-    if (isMineNow && leftOver && !_claimPending) {
+    // Moved here on request, and the link dropped before it could say so: that is
+    // news, not the past.
+    final asked = _askedHereAt;
+    final movedHere = wasPassive && asked != null && DateTime.now().difference(asked) < const Duration(seconds: 30);
+    if (isMineNow) _askedHereAt = null;
+
+    if (isMineNow && leftOver && !_claimPending && !movedHere) {
       if (_hostBeforeOutage || state.isPlaying) {
         // The link dropped for a moment and the seat was kept. What happened
         // here meanwhile (paused, another song) is what counts.
@@ -2576,6 +2651,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     _resultSub?.cancel();
     _positionTickTimer?.cancel();
     _lookAgainTimer?.cancel();
+    _outage.end();
     _unclaimedPlayTimer?.cancel();
     _stopFilling();
     _shuffleGuardTimer?.cancel();

@@ -18,9 +18,29 @@ Links every signed-in device under your username over WebSocket (`WS /ws/session
 - Handovers use a two-phase `prepare` / `ready` protocol (pre-buffering the `handoverWindow` of the first `10` songs on the target before switching audio), aligned via NTP clock-offset estimation.
 - Heartbeat runs `2 / 4 / 6 s` on connect, then `25 s` (`10 s` timeout); active hosts broadcast position ticks every `7 s`. Automatically reconnects with exponential backoff and immediately on app resume.
 - Inside a live Jam, Session Sync locks queue writes (`queue_locked`).
+- A `.dev` build ends its name in ` · dev` in the device list, so it is not mistaken for the release app on the same phone. A name set in `sync_device_name` stays as it is.
+
+### When the link drops
+- **Commands are not lost.** Every `cmd` (buttons, transfers, `playOn`, queue edits) goes out with a ping. No pong within `3 s` replaces the link at once and sends the command again with the same `cmdId`, which the relay applies once. With no link the command is held and sent on reconnect. After `15 s` it is refused with one notice and never sent later.
+- **Reconnecting is eager while someone waits.** For `15 s` after the app comes to the front, the network changes or a command is sent, attempts come at most `1 s` apart, and a first attempt that hangs is given up after `5 s`. After that the normal back-off applies.
+- **A remote stays a remote for `20 s`** (`OutageHold.limit`), showing the other device's song and "Reconnecting to X…". Its buttons still mean the other device. The time does not run out while the app is in the background or frozen. After it the device becomes `standalone`, and returns to `passive` when the link is back.
+- **"Play here" works without a link:** the other device's song starts here from its last known position, if it can be loaded, and the claim is delivered if the link returns within `15 s`. After a longer outage a device that still plays elsewhere keeps the seat and this one stops.
+- A host that drops keeps playing and takes its seat back, as before.
+
+### Remote buttons
+Play, pause, next, previous and seek show on the remote at once (`remotePlaybackProvider`). They settle on the host's report, go back if refused, and fall back to the host's last report `5 s` after the relay accepted them. Next and previous predict a song only when it is in the known queue.
+
+### Checks on real devices (not done yet)
+1. Play on the PC and open the phone: it shows the PC's song. Lock the phone for some minutes and open it again. The PC's song should stay on screen, with "Reconnecting…" for a moment at most.
+2. On the phone, tap Pause, Next and drag the playhead. The phone should react at once and the PC should follow.
+3. Turn on flight mode, tap Pause, and turn it off within 10 s. The PC should pause once.
+4. Leave flight mode on after a tap. One "Can't reach your other devices" message should show after about 15 s, and the phone should be usable by itself after about 20 s.
+5. Switch between Wi-Fi and mobile data and move playback from the PC to the phone and back.
+6. With both the release and the `.dev` app open, the device list should show which is which.
 
 ### Files
-- `lib/services/session_sync_service.dart`, `lib/providers/{session_sync_provider.dart,play_route.dart,remote_queue_provider.dart}`, `lib/player/{devices_sheet.dart,remote_view.dart,remote_queue_sheet.dart}`
+- `lib/services/session_sync_service.dart`, `lib/providers/{session_sync_provider.dart,play_route.dart,remote_queue_provider.dart,remote_playback_provider.dart}`, `lib/player/{devices_sheet.dart,remote_view.dart,remote_queue_sheet.dart,play_notices.dart,outage_hold.dart}`
+- Tests: `test/services/{session_link_test.dart,session_dead_link_test.dart}`, `test/providers/{player_provider_sync_test.dart,remote_playback_provider_test.dart,shared_session_test.dart,sync_device_name_test.dart}`, `test/player/outage_hold_test.dart`, `test/widgets/remote_screen_drop_test.dart`
 
 ---
 

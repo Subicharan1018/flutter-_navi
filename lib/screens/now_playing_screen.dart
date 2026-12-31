@@ -47,6 +47,8 @@ import '../utils/platform_utils.dart';
 import '../widgets/desktop_dialogs.dart';
 import '../widgets/mascot/microduck_strip.dart';
 import '../widgets/options_menu.dart';
+import '../player/play_notices.dart';
+import '../player/remote_queue_sheet.dart' show RemoteQueueNotices;
 import '../player/remote_view.dart';
 
 // =============================================================================
@@ -232,7 +234,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
     if (remote) {
       return Scaffold(
         backgroundColor: const Color(0xFF111111),
-        body: SafeArea(child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: const RemoteControlView()))),
+        body: SafeArea(child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: const PlayNotices(child: RemoteQueueNotices(child: RemoteControlView()))))),
       );
     }
     final playing = ref.watch(playerProvider.select((s) => s.isPlaying));

@@ -5,10 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/theme.dart';
 import '../widgets/shell/dock_glass.dart';
 import '../providers/player_provider.dart';
+import '../providers/remote_playback_provider.dart';
 import '../providers/session_sync_provider.dart';
 import '../providers/settings_provider.dart';
 import '../screens/now_playing_screen.dart' show openNowPlaying;
-import '../services/session_sync_service.dart';
 import '../utils/platform_utils.dart';
 import '../widgets/art/navi_icons.dart';
 import '../widgets/cover_art.dart';
@@ -96,7 +96,7 @@ class RemoteMiniPlayer extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ThemeTokens.of(context);
-    final s = ref.watch(syncPlaybackProvider).asData?.value ?? const PlaybackState.initial();
+    final s = ref.watch(remotePlaybackProvider);
     final svc = ref.read(subsonicServiceProvider);
     final player = ref.read(playerProvider.notifier);
     final host = s.activeDeviceName ?? 'another device';
@@ -133,7 +133,7 @@ class RemoteMiniPlayer extends ConsumerWidget {
                   Row(children: [
                     NaviIcon(NaviGlyph.speaker, size: 13, color: t.textSecondary),
                     const SizedBox(width: 4),
-                    Expanded(child: Text('Playing on $host', style: t.footnote, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                    Expanded(child: Text(s.syncUnknown ? 'Reconnecting to $host…' : 'Playing on $host', style: t.footnote, maxLines: 1, overflow: TextOverflow.ellipsis)),
                   ]),
                 ]),
               ),

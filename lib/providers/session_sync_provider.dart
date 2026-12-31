@@ -20,6 +20,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/hive_boxes.dart';
 import '../core/web_session.dart';
 import 'package:device_info_plus/device_info_plus.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import '../services/session_sync_service.dart';
 import '../utils/platform_utils.dart';
 import 'library_provider.dart' show connectivityStreamProvider;
@@ -42,14 +43,24 @@ String defaultSyncDeviceName() {
   return 'This device';
 }
 
-/// What this device calls itself in the list: the model on a phone, the
-/// computer name on a PC, "Android TV (model)" on a TV. Falls back to the
-/// generic name if the platform won't say.
+/// What this device calls itself in the list: the name the person set, else the
+/// platform's own. A test build (`.dev`) sits next to the real app on the same
+/// phone, so it says so.
 Future<String> loadSyncDeviceName() async {
   try {
     final custom = HiveBoxes.prefs.get('sync_device_name')?.toString().trim() ?? '';
     if (custom.isNotEmpty) return custom;
   } catch (_) {}
+  final name = await _platformDeviceName();
+  try {
+    if ((await PackageInfo.fromPlatform()).packageName.endsWith('.dev')) return '$name · dev';
+  } catch (_) {}
+  return name;
+}
+
+/// The model on a phone, the computer name on a PC, "Android TV (model)" on a
+/// TV. Falls back to the generic name if the platform won't say.
+Future<String> _platformDeviceName() async {
   try {
     final info = DeviceInfoPlugin();
     if (PlatformUtils.isWeb) {

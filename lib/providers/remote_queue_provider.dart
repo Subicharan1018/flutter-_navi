@@ -169,7 +169,8 @@ final remoteQueueProvider = NotifierProvider<RemoteQueueNotifier, RemoteQueueSta
 
 class RemoteQueueNotifier extends Notifier<RemoteQueueState> {
   /// An edit with no answer this long is forgotten: the server's queue wins.
-  static const pendingTimeout = Duration(seconds: 10);
+  /// Longer than one is held for delivery (15 s), so a refusal still finds it.
+  static const pendingTimeout = Duration(seconds: 20);
 
   PlaybackState _server = const PlaybackState.initial();
   final List<_Pending> _pending = [];
@@ -202,6 +203,21 @@ class RemoteQueueNotifier extends Notifier<RemoteQueueState> {
       q = p.apply(q);
     }
     return q;
+  }
+
+  /// The song at [index], or null when there is none or it isn't looked up yet.
+  Song? songAt(int index) {
+    final ids = view.ids;
+    return index < 0 || index >= ids.length ? null : _songs[ids[index]];
+  }
+
+  int _noticeTaken = 0;
+
+  /// True for the first screen that shows this notice (see [PlayNoticeNotifier.take]).
+  bool takeNotice(int seq) {
+    if (seq <= _noticeTaken) return false;
+    _noticeTaken = seq;
+    return true;
   }
 
   RemoteQueueState _compose() {

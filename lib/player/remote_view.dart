@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/theme.dart';
 import '../providers/player_provider.dart';
+import '../providers/remote_playback_provider.dart';
 import '../providers/session_sync_provider.dart';
 import '../providers/settings_provider.dart';
 import '../services/session_sync_service.dart';
@@ -15,22 +16,7 @@ import 'devices_sheet.dart';
 import 'player_controls.dart';
 import 'remote_queue_sheet.dart';
 
-/// Where the playhead of [s] is now, projected from when the server stamped it.
-///
-/// The server stamped the position with its own clock, so "now" is the server's now:
-/// [offsetMs] is the measured difference between its clock and this device's, which
-/// keeps a phone whose clock is minutes off from showing a playhead that races or stalls.
-Duration remotePosition(PlaybackState s, DateTime now, {int offsetMs = 0}) {
-  var ms = s.positionMs;
-  final stamp = s.positionAtServerMs ?? s.updatedAt?.millisecondsSinceEpoch;
-  if (s.isPlaying && stamp != null) {
-    final elapsed = now.millisecondsSinceEpoch + offsetMs - stamp;
-    if (elapsed > 0) ms += elapsed;
-  }
-  final total = (s.durationS * 1000).round();
-  if (total > 0 && ms > total) ms = total;
-  return Duration(milliseconds: ms < 0 ? 0 : ms);
-}
+export '../providers/remote_playback_provider.dart' show remotePosition;
 
 /// Now Playing while another of your devices holds playback: this phone is the
 /// remote. It shows that device's song and playhead and its buttons drive the
@@ -65,7 +51,7 @@ class _RemoteControlViewState extends ConsumerState<RemoteControlView> {
 
   @override
   Widget build(BuildContext context) {
-    final s = ref.watch(syncPlaybackProvider).asData?.value ?? const PlaybackState.initial();
+    final s = ref.watch(remotePlaybackProvider);
     final conn = ref.watch(syncConnectionProvider).asData?.value ?? SyncConnection.online;
     final svc = ref.read(subsonicServiceProvider);
     final width = MediaQuery.sizeOf(context).width;
@@ -103,7 +89,7 @@ class _RemoteControlViewState extends ConsumerState<RemoteControlView> {
             ),
           ),
         ),
-        RemoteDeviceBanner(name: s.activeDeviceName, offline: conn == SyncConnection.offline),
+        RemoteDeviceBanner(name: s.activeDeviceName, offline: s.syncUnknown || conn == SyncConnection.offline),
         Expanded(
           child: Center(
             child: ClipRRect(

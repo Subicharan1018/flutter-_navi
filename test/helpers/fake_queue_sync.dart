@@ -83,6 +83,17 @@ class FakeQueueSync extends Fake implements SessionSyncService {
     _states.add(_current);
   }
 
+  /// Any state, as the server would send it.
+  void emit(PlaybackState s) {
+    _current = s;
+    _states.add(s);
+  }
+
+  @override
+  final ClockEstimator clock = ClockEstimator();
+  @override
+  int serverNowMs() => DateTime.now().millisecondsSinceEpoch;
+
   void answer(String cmdId, {required bool ok, String? reason, String action = 'queue_remove'}) =>
       _results.add(CommandResult(ok: ok, action: action, reason: reason, cmdId: cmdId));
 
