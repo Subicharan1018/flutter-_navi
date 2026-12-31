@@ -79,6 +79,26 @@ void main() {
       expect(songs, hasLength(5));
     });
 
+    test('each edge locks the selected axis while the centre spans both sides', () {
+      final data = [_p('a', energy: .48), _p('b', energy: .52)];
+      expect(data.where((p) => inMood(p, (energy: .55, valence: .5))).single.id, 'b');
+      expect(data.where((p) => inMood(p, (energy: .45, valence: .5))).single.id, 'a');
+      expect(data.where((p) => inMood(p, (energy: .5, valence: .5))), hasLength(2));
+    });
+
+    test('edge shortcuts pick the largest nearby cluster in that region', () {
+      final data = [
+        _p('isolated', energy: .98, valence: .98),
+        _p('pair1', energy: .6, valence: .59),
+        _p('pair2', energy: .62, valence: .58),
+        _p('other', energy: .49, valence: .59),
+      ];
+      final target = clusterTarget(data, (energy: 1.0, valence: 1.0));
+      expect(data.where((p) => inMood(p, target)).map((p) => p.id), ['pair1', 'pair2']);
+      final empty = clusterTarget(data, (energy: 0.0, valence: 0.0));
+      expect(data.where((p) => inMood(p, empty)), isEmpty);
+    });
+
     test('words follow the dial', () {
       expect(energyWord(0), 'Calm');
       expect(energyWord(.5), 'Steady');

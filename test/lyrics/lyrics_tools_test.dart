@@ -20,6 +20,7 @@ import '../helpers/test_utils.dart' show makeSong;
 
 class _FakePlayer extends StateNotifier<PlayerState> implements PlayerNotifier {
   _FakePlayer(super.state);
+  void select(String id) => state = _playing(id);
   @override
   dynamic noSuchMethod(Invocation i) => i.isMethod ? Future<void>.value() : null;
 }
@@ -337,6 +338,48 @@ void main() {
         expect(find.text(_texts.first), findsOneWidget);
       }
       expect(adapter.requests, hasLength(4));
+    });
+
+    testWidgets('returning to a queued song restores its priority and displays it automatically', (tester) async {
+      // Selecting a song demotes every other job. Polling alone does not
+      // promote a demoted job, so returning to it must reselect it first.
+      String? selected;
+      final adapter = FakeAdapter((request) {
+        if (request.method == 'POST') {
+          selected = request.data['song_id'] as String;
+        } else if (request.queryParameters['job'] == selected) {
+          return jsonBody(200, _translated());
+        }
+        return jsonBody(202, {
+          'job': request.queryParameters['job'] ?? selected,
+          'state': 'queued',
+          'poll_after': 4,
+          'completed': 0,
+          'total': 2,
+        });
+      });
+      final c = _container(adapter);
+      await tester.pumpWidget(app(c));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('translate-pill')));
+      await _settleWidgets(tester);
+
+      final player = c.read(playerProvider.notifier) as _FakePlayer;
+      final lyrics = c.read(lyricsControllerProvider.notifier) as _FakeLyrics;
+      player.select('s2');
+      lyrics.replace(['Paper clouds', '', 'Sky']);
+      await _settleWidgets(tester);
+      player.select('s1');
+      lyrics.replace(_texts);
+      await _settleWidgets(tester);
+
+      await tester.pump(const Duration(seconds: 4));
+      await _settleWidgets(tester);
+      expect(find.text('My darling'), findsOneWidget);
+      expect(find.textContaining('Queued'), findsNothing);
+      expect(adapter.requests.where((r) => r.method == 'POST').map((r) => r.data['song_id']),
+          ['s1', 's2', 's1']);
+      expect(adapter.requests.where((r) => r.method == 'GET').single.queryParameters['job'], 's1');
     });
 
     testWidgets('turning off both readings stops background status checks', (tester) async {

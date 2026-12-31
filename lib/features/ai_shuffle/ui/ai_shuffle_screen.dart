@@ -148,7 +148,9 @@ class _AiShuffleScreenState extends ConsumerState<AiShuffleScreen> {
         : _pinnedPoints;
     // The mood map reshapes the order; untouched, it is the server's.
     final fieldPoints = points.values.toList();
-    final dial = hasMoodSpread(fieldPoints) ? _dial : null;
+    // A reshuffle may return a tight cluster or no measured tracks.
+    // Never drop a selected filter and quietly play the opposite mood.
+    final dial = _dial;
     final selection = _dragging ? _beforeDrag : dial;
     final shown = selection == null
         ? picked
@@ -165,8 +167,10 @@ class _AiShuffleScreenState extends ConsumerState<AiShuffleScreen> {
 
     final desk = PlatformUtils.isDesktop;
     final g = desk ? pageGutter(context) : Space.gutter;
-    void playFrom(String id) =>
-        _play(shown, picked, start: mix.indexWhere((s) => s.id == id).clamp(0, mix.length - 1), points: points);
+    void playFrom(String id) {
+      final index = mix.indexWhere((s) => s.id == id);
+      if (index >= 0) _play(shown, picked, start: index, points: points);
+    }
 
     final tabs = SliverPadding(
       padding: EdgeInsets.fromLTRB(g, Space.xs, g, Space.lg),
@@ -283,7 +287,7 @@ class _AiShuffleScreenState extends ConsumerState<AiShuffleScreen> {
 
     // Why These Songs: the mood map and the song shape, after the songs (or
     // beside them on a wide window). Left out when it would be empty.
-    Widget? why({bool inline = true}) => state == null && fieldPoints.length >= 3 && TasteStudio.hasContent(fieldPoints)
+    Widget? why({bool inline = true}) => state == null && (dial != null || (fieldPoints.length >= 3 && TasteStudio.hasContent(fieldPoints)))
         ? SliverToBoxAdapter(
             child: TasteStudio(
               points: fieldPoints,

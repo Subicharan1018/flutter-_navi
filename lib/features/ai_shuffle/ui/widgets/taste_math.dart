@@ -75,16 +75,49 @@ Mood meanMood(List<TastePoint> points) => (
   valence: points.fold<double>(0, (sum, p) => sum + p.valence) / points.length,
 );
 
-/// The dial selects a neighbourhood, not the entire list sorted by distance.
-/// Strong left/right or top/bottom choices never cross the opposite axis.
+const moodRadius = .32;
+
+/// Leave a small neutral band for gestures close to the centre axes.
+/// The painter clips the selection to these same normalized bounds.
+double moodMin(double aim) => aim >= .55 ? .5 : 0;
+double moodMax(double aim) => aim <= .45 ? .5 : 1;
+
 bool inMood(TastePoint point, Mood target) {
-  bool sameSide(double actual, double aim) =>
-      aim < .4 ? actual <= .5 : aim > .6 ? actual >= .5 : true;
   final dx = point.energy - target.energy;
   final dy = point.valence - target.valence;
-  return sameSide(point.energy, target.energy) &&
-      sameSide(point.valence, target.valence) &&
-      dx * dx + dy * dy <= .32 * .32;
+  return point.energy >= moodMin(target.energy) && point.energy <= moodMax(target.energy) &&
+      point.valence >= moodMin(target.valence) && point.valence <= moodMax(target.valence) &&
+      dx * dx + dy * dy <= moodRadius * moodRadius;
+}
+
+/// An edge tap selects the densest group on that side. Break ties toward
+/// the tapped edge. Never move a free drag or substitute an opposite mood.
+Mood clusterTarget(List<TastePoint> points, Mood edge) {
+  double? position(double x, double aim) {
+    if (aim == .5) return .5;
+    if (aim == 0 && x < .5) return math.min(x, .45);
+    if (aim == 1 && x > .5) return math.max(x, .55);
+    return null;
+  }
+
+  var best = edge;
+  var count = 0;
+  var distance = double.infinity;
+  for (final p in points) {
+    final x = position(p.energy, edge.energy);
+    final y = position(p.valence, edge.valence);
+    if (x == null || y == null) continue;
+    final candidate = (energy: x, valence: y);
+    final size = points.where((q) => inMood(q, candidate)).length;
+    final dx = x - edge.energy, dy = y - edge.valence;
+    final d = dx * dx + dy * dy;
+    if (size > count || (size == count && d < distance)) {
+      best = candidate;
+      count = size;
+      distance = d;
+    }
+  }
+  return best;
 }
 
 List<Song> moodMix(List<Song> songs, Map<String, TastePoint> points, Mood target) {

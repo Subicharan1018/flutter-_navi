@@ -18,6 +18,11 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2026-12-31 · Codex · Smart Shuffle mood contours and lyric translation
+- The map draws measured song density separately from the draggable selection. Edge labels choose dense groups, and refreshing with sparse results preserves an active mood. Returning to a pending song promotes its job again and ignores old status polls.
+- Private backend installed and hash checked against 4519b80. Primary capacity errors now defer that route for at least a minute, respecting longer waits. The owner will restart. The offline worker verified night boundaries, play-count order, interruption and resume. An isolated queue with simulated primary overload and the free fallback returned and cached all four invented language samples. One earlier Telugu check missed an exact phrase. Live overnight behavior, real-song accuracy and device playback not verified.
+- `flutter analyze --no-pub lib` clean. `flutter test --no-pub --exclude-tags golden` passed 3088, failed 0, skipped 0. `flutter test --no-pub test/goldens` passed 286, failed 46, skipped 42 on repeat, identical failure names to baseline. First run 285/47/42. The additional wide ASCII picker passed alone and on repeat. No golden files changed. Private `python -B -m pytest -q -p no:cacheprovider navivibe/tests/test_lyrics_v4` passed 93, failed 0, skipped 0.
+
 ### 2026-12-29 · Codex · background lyrics and mood heatmap
 - Background translation requests return a job ID. The app polls while the lyrics are active and displays completed line counts, cooldowns and final results. The private backend keeps exact repeats aligned, prioritizes the current selection between batches and processes unattended requests from 22:00 to 06:00 India time by descending play count. Only songs requested through Lyrics enter this queue. Older clients keep synchronous behavior.
 - Smart Shuffle displays density for the current measured recommendations and filters playback to the selected neighbourhood. Narrow views preview during dragging and apply the filter on release. Reset restores the original picks.

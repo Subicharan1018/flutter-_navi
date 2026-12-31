@@ -34,6 +34,8 @@ class _FakePredict extends PredictQueueNotifier {
     state = initial;
   }
 
+  void replaceSongs(List<RecommendedSong> songs) => state = PredictQueueState(status: PredictStatus.loaded, songs: songs, context: _context);
+
   @override
   Future<void> fetchPredict({required PredictMode mode}) async {}
 }
@@ -125,6 +127,48 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
     }
   }
+
+  for (final desktop in [true, false]) {
+    testWidgets('mood shortcuts, drag and reset change the actual mix (desktop=$desktop)', (tester) async {
+      await pump(tester, desktop ? const Size(1600, 1200) : const Size(390, 2600), desktop: desktop);
+      await tester.tap(find.text('Joyful'));
+      await tester.pumpAndSettle();
+      expect(find.text('Song 0'), findsNothing);
+      expect(find.text('Song 3'), findsWidgets);
+      expect(find.text('Song 5'), findsWidgets);
+      expect(find.text('2 of 6 songs'), findsOneWidget);
+      final field = tester.getRect(find.byKey(const ValueKey('mood-field')));
+      final drag = await tester.startGesture(field.center);
+      await drag.moveBy(const Offset(-30, 20));
+      await drag.moveTo(field.bottomLeft + const Offset(15, -15));
+      await tester.pump();
+      expect(find.text('1 of 6 songs'), findsOneWidget);
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(find.text('Song 0'), findsWidgets);
+      expect(find.text('Song 5'), findsNothing);
+      await tester.tap(find.text('Reset'));
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 6; i++) {
+        expect(find.text('Song $i'), findsWidgets);
+      }
+    });
+  }
+
+  testWidgets('a sparse refresh never drops the selected filter', (tester) async {
+    await pump(tester, const Size(1600, 1200), desktop: true);
+    await tester.tap(find.text('Joyful'));
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(tester.element(find.byType(AiShuffleScreen)));
+    final predict = container.read(predictQueueProvider.notifier) as _FakePredict;
+    predict.replaceSongs([_rec(0)]);
+    await tester.pumpAndSettle();
+    expect(find.text('Song 0'), findsNothing);
+    expect(find.text('0 of 1 songs'), findsOneWidget);
+    await tester.tap(find.text('Reset'));
+    await tester.pumpAndSettle();
+    expect(find.text('Song 0'), findsWidgets);
+  });
 
   testWidgets('wide desktop: songs on the left, Describe and the brain on the right, all in the first screen', (tester) async {
     await pump(tester, const Size(1600, 1000), desktop: true);

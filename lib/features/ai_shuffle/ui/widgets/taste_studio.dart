@@ -36,7 +36,7 @@ class TasteStudio extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!hasContent(points)) return const SizedBox.shrink();
+    if (dial == null && !hasContent(points)) return const SizedBox.shrink();
     final t = ThemeTokens.of(context);
     final g = pageGutter(context);
     final desk = PlatformUtils.isDesktop;
@@ -51,7 +51,7 @@ class TasteStudio extends StatelessWidget {
     }
     final shaped = shapes.firstOrNull;
 
-    final map = hasMoodSpread(points)
+    final map = dial != null || hasMoodSpread(points)
         ? EnergyDial(points: points, value: dial ?? meanMood(points), active: dial != null, onChanged: onDial, onReset: onResetDial, onDragging: onDragging)
         : null;
 

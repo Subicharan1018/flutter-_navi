@@ -82,7 +82,10 @@ class LyricsTranslationState {
 /// synced lines keep their timing.
 class LyricsTranslationController extends Notifier<LyricsTranslationState> {
   final _memo = <String, LyricsTranslation>{};
-  final _pending = <String, Future<LyricsTranslation>>{};
+  // Only the latest POST selects a job for priority processing. Reuse it
+  // across reading toggles, but reselect on A -> B -> A even if the old
+  // poll for A is still asleep.
+  ({String key, Future<LyricsTranslation> result})? _pending;
   Timer? _countdown;
   int _generation = 0;
   String? _watching;
@@ -167,25 +170,32 @@ class LyricsTranslationController extends Notifier<LyricsTranslationState> {
     final gen = ++_generation;
     state = state.copyWith(loading: true, clearError: true, clearData: true);
     try {
-      final result = await _pending.putIfAbsent(key, () async {
-        try {
-          return await ref.read(lyricsServerApiProvider).translate(
-            songId: song.id,
-            title: song.title,
-            artist: song.artist,
-            lines: lines,
-            playCount: song.playCount,
-            isActive: () => ref.mounted && _watching == key,
-            onProgress: (progress) {
-              if (ref.mounted && _watching == key && state.progress != progress) {
-                state = state.copyWith(progress: progress);
-              }
-            },
-          );
-        } finally {
-          _pending.remove(key);
-        }
-      });
+      if (_pending?.key != key) {
+        late final Future<LyricsTranslation> request;
+        bool active() => ref.mounted && _watching == key && _pending?.key == key && _pending?.result == request;
+
+        request = ref.read(lyricsServerApiProvider).translate(
+          songId: song.id,
+          title: song.title,
+          artist: song.artist,
+          lines: lines,
+          playCount: song.playCount,
+          isActive: active,
+          onProgress: (progress) {
+            if (active() && state.progress != progress) {
+              state = state.copyWith(progress: progress);
+            }
+          },
+        );
+        _pending = (key: key, result: request);
+      }
+      final request = _pending!.result;
+      final LyricsTranslation result;
+      try {
+        result = await request;
+      } finally {
+        if (_pending?.result == request) _pending = null;
+      }
       if (!ref.mounted || gen != _generation || _songId != song.id) return;
       _memo[key] = result;
       state = state.copyWith(loading: false, data: result);
