@@ -1,12 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data' show BytesBuilder;
+import 'dart:typed_data' show BytesBuilder, Uint8List;
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../core/net/shared_http.dart';
 import 'fast_start.dart' show ThroughputTracker;
 
 /// Songs heard in a session, kept on disk so going back to them (or playing
@@ -22,14 +23,19 @@ import 'fast_start.dart' show ThroughputTracker;
 /// app-support folder (not the OS-clearable temp folder), so it survives
 /// restarts, and is trimmed least-recently-used first to [maxBytes].
 ///
-/// On Android just_audio's `LockCachingAudioSource` writes the same files
-/// while it streams; this class also downloads the next songs ahead of time
-/// (needed on desktop, where that source is not available).
+/// Android playback and prefetch share a single writer per song and quality.
 class PlayCache {
   PlayCache({Directory? dir, int Function()? maxBytes, Dio Function()? dioFactory})
       : _dir = dir,
         _maxBytes = maxBytes ?? (() => 500 * 1024 * 1024),
-        _dioFactory = dioFactory ?? Dio.new;
+        _dioFactory = dioFactory ?? _pooledDio,
+        _freshDio = dioFactory ?? Dio.new;
+
+  static Dio _pooledDio() {
+    final dio = Dio();
+    usePooledConnections(dio);
+    return dio;
+  }
 
   /// The app-wide cache.
   static final PlayCache instance = PlayCache();
@@ -37,6 +43,7 @@ class PlayCache {
   Directory? _dir;
   int Function() _maxBytes;
   final Dio Function() _dioFactory;
+  final Dio Function() _freshDio;
   final Map<String, Future<void>> _inFlight = {};
   final Map<String, ({String songId, CancelToken token})> _tokens = {};
 
@@ -170,6 +177,7 @@ class PlayCache {
     final head = _headFile(songId, quality)!;
     final meta = _headMeta(songId, quality)!;
     final token = CancelToken();
+    _seeks[token] = songId;
     try {
       if (await target.exists() || headSync(songId, quality) != null) return;
       final dio = _dioFactory();
@@ -204,55 +212,94 @@ class PlayCache {
       if (!(e is DioException && CancelToken.isCancel(e))) debugPrint('[PlayCache] head $songId: $e');
       await _quietDelete(head);
       await _quietDelete(meta);
+    } finally {
+      _seeks.remove(token);
     }
   }
 
-  /// Bytes [start, end) of the song as they arrive. Plays from the finished
-  /// file, or from the download in flight (started here from the saved head
-  /// if none is running), so the player and the cache share one request.
+  /// Starts only when the player asks for data. Join an existing prefetch
+  /// before waiting on headers, so simultaneous reads have a single writer.
+  Future<({int? length, String mime, Stream<List<int>> bytes})> openAudio(
+    String songId, String quality, Uri url, int? start, int? end,
+  ) async {
+    final target = fileFor(songId, quality)!;
+    final key = target.path;
+    if (_tokens[key]?.token.isCancelled == true) await _inFlight[key];
+    final file = await completeFile(songId, quality);
+    if (file != null) {
+      final length = await file.length();
+      final from = (start ?? 0).clamp(0, length);
+      String mime;
+      try {
+        mime = await File('$key.mime').readAsString();
+      } on FileSystemException {
+        mime = 'audio/mpeg';
+      }
+      return (length: length, mime: mime, bytes: file.openRead(from, (end ?? length).clamp(from, length)));
+    }
+    unawaited(prefetch(songId, quality, url, keep: {songId}));
+    final job = _jobs[key]!;
+    final info = await job.headers.future;
+    if (info == null) {
+      // A prefetch can finish between the first stat and taking the lock.
+      if (hasCompleteSync(songId, quality)) return openAudio(songId, quality, url, start, end);
+      throw StateError('No audio response');
+    }
+    final length = info.length;
+    // Without a length just_audio requires a 200 response with no offset.
+    final from = length == null ? 0 : (start ?? 0).clamp(0, length);
+    final until = length == null ? null : (end ?? length).clamp(from, length);
+    return (length: length, mime: info.mime, bytes: _follow(job, target, url, from, until));
+  }
+
+  /// Head-start reads already know the metadata from the saved prefix.
   Stream<List<int>> readThrough(
-    String songId,
-    String quality,
-    Uri url, {
-    required int start,
-    required int end,
-    required int total,
+    String songId, String quality, Uri url, {
+    required int start, required int end, required int total,
   }) async* {
     final target = fileFor(songId, quality)!;
     if (await target.exists()) {
       yield* target.openRead(start, end);
       return;
     }
-    var job = _jobs[target.path];
-    if (job == null) {
-      unawaited(_resume(songId, quality, url, total));
-      job = _jobs[target.path];
-    }
-    // A seek far beyond the download: ask for just that part.
-    if (job == null || start > job.bytes + 2 * 1024 * 1024) {
-      yield* _remoteRange(url, start, end);
+    if (_tokens[target.path]?.token.isCancelled == true) await _inFlight[target.path];
+    unawaited(_resume(songId, quality, url, total));
+    final job = _jobs[target.path]!;
+    yield* _follow(job, target, url, start, end);
+  }
+
+  Stream<List<int>> _follow(_Job job, File target, Uri url, int start, int? end) async* {
+    if (end != null && start > job.bytes + 2 * 1024 * 1024) {
+      yield* _remoteRange(job, url, start, end);
       return;
     }
     var pos = start;
-    while (pos < end) {
-      final file = job.finished && await target.exists() ? target : job.file;
-      if (pos < job.bytes || job.finished) {
-        final want = [end - pos, 256 * 1024, if (!job.finished) job.bytes - pos].reduce((a, b) => a < b ? a : b);
-        final got = await _readAt(file, pos, want);
+    while (end == null || pos < end) {
+      if (job.token.isCancelled) throw StateError('Playback cancelled');
+      if (job.finished) {
+        if (await target.exists()) {
+          yield* target.openRead(pos, end);
+        } else if (end != null && !job.failed) {
+          yield* _remoteRange(job, url, pos, end);
+        } else {
+          throw StateError('Incomplete audio stream');
+        }
+        return;
+      }
+      if (pos < job.bytes) {
+        final want = [if (end != null) end - pos, 256 * 1024, job.bytes - pos].reduce((a, b) => a < b ? a : b);
+        final got = await _readAt(job.file, pos, want);
         if (got.isNotEmpty) {
           yield got;
           pos += got.length;
           continue;
         }
-        if (job.finished) {
-          yield* _remoteRange(url, pos, end);
-          return;
-        }
+        if (job.finished) continue;
       }
       try {
         await job.changed.first.timeout(const Duration(milliseconds: 400), onTimeout: () {});
       } on StateError {
-        // The download ended between the check and the wait; loop and re-read.
+        // The writer closed between the check and the wait.
       }
     }
   }
@@ -270,12 +317,119 @@ class PlayCache {
     }
   }
 
-  Stream<List<int>> _remoteRange(Uri url, int start, int end) async* {
-    final res = await _dioFactory().get<ResponseBody>(
-      url.toString(),
-      options: Options(responseType: ResponseType.stream, headers: {'Range': 'bytes=$start-${end - 1}'}),
-    );
-    yield* res.data!.stream;
+  /// A pooled socket can silently die without triggering connectTimeout.
+  /// Keep a slow original alive and race it against a private, empty pool.
+  /// Only the first usable body reaches the single writer (or seek reader).
+  Future<_AudioAttempt> _openAudioRequest(Uri url, String? range, CancelToken parent) async {
+    if (parent.isCancelled) throw parent.cancelError!;
+    final result = Completer<_AudioAttempt>();
+    final primary = _AudioAttempt(_dioFactory(), private: false);
+    _AudioAttempt? spare;
+    var failed = 0;
+
+    void fail(Object error, StackTrace stack) {
+      if (result.isCompleted) return;
+      result.completeError(error, stack);
+      primary.close();
+      spare?.close();
+    }
+
+    late final void Function() retry;
+    Future<void> run(_AudioAttempt attempt) async {
+      try {
+        await attempt.start(url, range);
+        if (result.isCompleted || parent.isCancelled) {
+          attempt.close();
+          return;
+        }
+        result.complete(attempt);
+        if (attempt == primary) {
+          spare?.close();
+        } else {
+          primary.close();
+        }
+      } catch (error, stack) {
+        attempt.close();
+        if (result.isCompleted) return;
+        // An HTTP response is authoritative. A dropped transport before
+        // any audio is different, even if the headers arrived successfully.
+        failed++;
+        if (parent.isCancelled || (error is DioException && error.response != null) || failed == 2) {
+          fail(error, stack);
+        } else {
+          retry();
+        }
+      }
+    }
+
+    retry = () {
+      if (parent.isCancelled || result.isCompleted || spare != null) return;
+      spare = _AudioAttempt(_freshDio(), private: true);
+      unawaited(run(spare!));
+    };
+    unawaited(parent.whenCancel.then((error) {
+      if (!result.isCompleted) fail(error, StackTrace.current);
+      primary.close();
+      spare?.close();
+    }));
+    final delay = Timer(const Duration(seconds: 3), retry);
+    // Bound the case where both paths are silent, including a failed spare
+    // alongside a slow primary. This deadline only covers the first byte.
+    final deadline = Timer(const Duration(seconds: 12), () {
+      fail(TimeoutException('No audio bytes received'), StackTrace.current);
+    });
+    unawaited(run(primary));
+    try {
+      return await result.future;
+    } finally {
+      delay.cancel();
+      deadline.cancel();
+    }
+  }
+
+  // A 200 response to Range starts at byte zero. Discard the prefix
+  // incrementally instead of sending the wrong audio or buffering it all.
+  Stream<List<int>> _slice(_AudioAttempt attempt, int start, int? end) async* {
+    final response = attempt.response;
+    var skip = response.statusCode == 200 ? start : 0;
+    if (response.statusCode == 206 &&
+        !(response.headers.value('content-range') ?? '').startsWith('bytes $start-')) {
+      throw StateError('Wrong audio range');
+    }
+    var pos = start;
+    do {
+      final chunk = attempt.chunks.current;
+      if (skip >= chunk.length) {
+        skip -= chunk.length;
+        continue;
+      }
+      final count = (end == null ? chunk.length - skip : end - pos).clamp(0, chunk.length - skip);
+      if (count == 0) break;
+      yield skip == 0 && count == chunk.length ? chunk : chunk.sublist(skip, skip + count);
+      pos += count;
+      skip = 0;
+      if (end == pos && response.statusCode == 200 && start > 0) break;
+    } while (await attempt.chunks.moveNext());
+    if (end != null && pos != end) throw StateError('Truncated audio');
+  }
+
+  final _seeks = <CancelToken, String>{};
+
+  Stream<List<int>> _remoteRange(_Job job, Uri url, int start, int end) async* {
+    final token = CancelToken();
+    _seeks[token] = job.songId;
+    try {
+      if (job.token.isCancelled) throw StateError('Playback cancelled');
+      final request = await _openAudioRequest(url, 'bytes=$start-${end - 1}', token);
+      try {
+        yield* _slice(request, start, end);
+      } finally {
+        request.close();
+      }
+    } finally {
+      _seeks.remove(token);
+      token.cancel();
+    }
   }
 
   /// Continues a song from its saved head: copies the head, then appends the
@@ -309,6 +463,9 @@ class PlayCache {
 
   /// Stops downloads in flight for every song not in [keepSongIds].
   void cancelPrefetches({Set<String> keepSongIds = const {}}) {
+    for (final entry in _seeks.entries.toList()) {
+      if (!keepSongIds.contains(entry.value)) entry.key.cancel('seek abandoned');
+    }
     for (final e in _tokens.values) {
       if (!keepSongIds.contains(e.songId) && !e.token.isCancelled) e.token.cancel('not needed');
     }
@@ -325,57 +482,59 @@ class PlayCache {
     final token = CancelToken();
     _tokens[key] = (songId: songId, token: token);
     final tmp = File('$key.dl');
-    final job = _jobs[key] = _Job(tmp);
+    final job = _jobs[key] = _Job(tmp, token, songId);
     final watch = Stopwatch()..start();
     try {
-      if (await target.exists()) return;
-      final dio = _dioFactory();
-      dio.options.connectTimeout = const Duration(seconds: 10);
-      dio.options.receiveTimeout = const Duration(seconds: 60);
-      String mime;
-      if (resumeTotal != null) {
-        // From the saved head: its bytes first, then the rest of the song.
-        final head = _headFile(songId, _qualityOf(target));
-        final h = headSync(songId, _qualityOf(target));
-        if (head == null || h == null) throw StateError('head gone');
-        await head.copy(tmp.path);
-        job.advance(h.length);
-        final res = await dio.get<ResponseBody>(
-          url.toString(),
-          options: Options(responseType: ResponseType.stream, headers: {'Range': 'bytes=${h.length}-'}),
-          cancelToken: token,
-        );
-        if (res.statusCode != 206) throw StateError('range ignored (${res.statusCode})');
-        final sink = tmp.openWrite(mode: FileMode.append);
-        var written = h.length;
-        try {
-          await for (final chunk in res.data!.stream) {
-            sink.add(chunk);
-            await sink.flush();
-            written += chunk.length;
-            job.advance(written);
-          }
-        } finally {
-          await sink.close();
-        }
-        if (written != resumeTotal) throw StateError('short download $written of $resumeTotal');
-        mime = h.mime;
-      } else {
-        final res = await dio.download(
-          url.toString(),
-          tmp.path,
-          cancelToken: token,
-          onReceiveProgress: (count, _) => job.advance(count),
-        );
-        final ok = (res.statusCode ?? 0) >= 200 && (res.statusCode ?? 0) < 300;
-        if (!ok || await tmp.length() == 0) {
-          await _quietDelete(tmp);
-          return;
-        }
-        mime = res.headers.value('content-type') ?? 'audio/mpeg';
+      if (await target.exists()) {
+        if (await target.length() > 0) return;
+        await target.delete();
       }
+      int? total = resumeTotal;
+      var written = 0;
+      var mime = 'audio/mpeg';
+      if (resumeTotal != null) {
+        final h = headSync(songId, _qualityOf(target));
+        if (h == null) throw StateError('head gone');
+        await h.file.copy(tmp.path);
+        written = h.length;
+        job.advance(written);
+        mime = h.mime;
+        job.headers.complete((length: total, mime: mime));
+      }
+      // Publish bytes only after the write completes. On a broken connection
+      // resume once at the exact committed offset, never publish a short file.
+      final sink = await tmp.open(mode: written == 0 ? FileMode.write : FileMode.append);
+      try {
+        for (var attempt = 0;; attempt++) {
+          final before = written;
+          final request = await _openAudioRequest(url, written > 0 ? 'bytes=$written-' : null, token);
+          try {
+            final res = request.response;
+            if (!job.headers.isCompleted) {
+              total = int.tryParse(res.statusCode == 206
+                  ? (res.headers.value('content-range') ?? '').split('/').last
+                  : res.headers.value('content-length') ?? '');
+              mime = res.headers.value('content-type') ?? mime;
+              job.headers.complete((length: total, mime: mime));
+            }
+            await for (final chunk in _slice(request, written, total)) {
+              await sink.writeFrom(chunk);
+              written += chunk.length;
+              job.advance(written);
+            }
+            break;
+          } catch (_) {
+            if (attempt != 0 || token.isCancelled || written == before || written == total) rethrow;
+          } finally {
+            request.close();
+          }
+        }
+      } finally {
+        await sink.close();
+      }
+      if (written == 0 || token.isCancelled) throw StateError('Incomplete download');
       ThroughputTracker.instance.add(await tmp.length(), watch.elapsed);
-      // just_audio's caching source reads the type from this sidecar.
+      // The cached source reads the type from this sidecar.
       await File('$key.mime').writeAsString(mime);
       if (await target.exists()) {
         await _quietDelete(tmp); // the streaming source finished first
@@ -395,7 +554,8 @@ class PlayCache {
       revision.value++;
       await evict(keep: keep);
     } catch (e) {
-      if (!(e is DioException && CancelToken.isCancel(e))) debugPrint('[PlayCache] prefetch $songId: $e');
+      if (!(e is DioException && CancelToken.isCancel(e))) debugPrint('[PlayCache] download failed: ${e.runtimeType}');
+      job.failed = true;
       await _quietDelete(tmp);
     } finally {
       job.finish();
@@ -508,12 +668,59 @@ class PlayCache {
   }
 }
 
+/// Holds at most the first chunk until the race is decided. Closing the
+/// pooled Dio would also close sockets used by unrelated app services.
+class _AudioAttempt {
+  _AudioAttempt(this.dio, {required this.private});
+
+  final Dio dio;
+  final bool private;
+  final _cancel = CancelToken();
+  late final Response<ResponseBody> response;
+  StreamIterator<Uint8List>? _chunks;
+  StreamIterator<Uint8List> get chunks => _chunks!;
+  bool _closed = false;
+
+  Future<void> start(Uri url, String? range) async {
+    dio.options.connectTimeout = const Duration(seconds: 10);
+    dio.options.receiveTimeout = const Duration(seconds: 60);
+    response = await dio.get<ResponseBody>(
+      url.toString(),
+      cancelToken: _cancel,
+      options: Options(
+        responseType: ResponseType.stream,
+        receiveDataWhenStatusError: false,
+        validateStatus: (status) => status == 200 || status == 206,
+        headers: {'Range': ?range},
+      ),
+    );
+    if (_closed) return;
+    _chunks = StreamIterator(response.data!.stream);
+    while (await chunks.moveNext()) {
+      if (chunks.current.isNotEmpty) return;
+    }
+    throw const HttpException('Empty audio stream');
+  }
+
+  void close() {
+    if (_closed) return;
+    _closed = true;
+    _cancel.cancel('Audio request finished');
+    unawaited(_chunks?.cancel());
+    if (private) dio.close(force: true);
+  }
+}
+
 /// A download in flight: how many bytes of its `.dl` file are readable.
 class _Job {
-  _Job(this.file);
+  _Job(this.file, this.token, this.songId);
+  final CancelToken token;
+  final String songId;
+  final headers = Completer<({int? length, String mime})?>();
   final File file;
   int bytes = 0;
   bool finished = false;
+  bool failed = false;
   final StreamController<void> _changes = StreamController<void>.broadcast();
 
   Stream<void> get changed => _changes.stream;
@@ -524,6 +731,7 @@ class _Job {
   }
 
   void finish() {
+    if (!headers.isCompleted) headers.complete(null);
     finished = true;
     _changes.add(null);
     unawaited(_changes.close());

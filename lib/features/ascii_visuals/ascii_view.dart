@@ -115,9 +115,9 @@ class AsciiStage extends StatefulWidget {
   State<AsciiStage> createState() => AsciiStageState();
 }
 
-class AsciiStageState extends State<AsciiStage> with SingleTickerProviderStateMixin {
+class AsciiStageState extends State<AsciiStage> {
   late final InstrumentTicker _clock =
-      InstrumentTicker(vsync: this, awakeFor: null, runWhenInactive: true, onTick: _step);
+      InstrumentTicker(awakeFor: null, runWhenInactive: true, onTick: _step);
   late final AsciiScene scene = _create();
   final AsciiPulse pulse = AsciiPulse();
   bool _reduced = false;

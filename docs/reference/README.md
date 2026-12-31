@@ -53,6 +53,7 @@ NaviVibe (`2.0.0+3`) is a cross-platform music player built with Flutter for **A
 ### For contributors & operators
 - **System & architecture:** [Architecture](architecture.md) (layers, Riverpod state, audio pipelines, Drift/Hive storage, sync loops with Mermaid diagrams), [Server overview](server.md), and [Feature inventory](feature-inventory.md).
 - **Config & privacy:** [Configuration](configuration.md) (`--dart-define` flags, server environment variables, settings) and [Data and privacy](data-and-privacy.md) (device storage and server payloads).
+- **Phone speed:** [Phone performance](phone-performance.md) (measured song start, covers, scrolling and idle load, with the fix order).
 - **Build, test & run:** [Development](development.md), [Testing](testing.md), and [Operations](operations.md) (restarts, updates, rollbacks, backups, power-outage guard).
 
 ### For coding agents (and rapid edits)

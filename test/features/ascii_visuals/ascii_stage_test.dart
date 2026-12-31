@@ -112,6 +112,15 @@ void main() {
       }
     }
 
+    testWidgets('does not request display frames between timer updates', (tester) async {
+      await tester.pumpWidget(host());
+      await tester.pump(const Duration(milliseconds: 34));
+      expect(tester.binding.transientCallbackCount, 0);
+      await tester.pump(const Duration(milliseconds: 10));
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('every scene moves while playing, settles after a pause, then stops its clock', (tester) async {
       for (final scene in [null, ...AsciiSceneKind.values]) {
         await tester.pumpWidget(host(scene: scene, words: 'Hello there'));

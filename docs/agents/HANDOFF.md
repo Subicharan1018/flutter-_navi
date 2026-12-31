@@ -18,6 +18,33 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2027-01-01 · Codex · combined/3.0 · Android profile measurements
+- Built with `flutter build apk --profile --no-pub` and updated only the authorized .dev app in place. Tested Home, Stats, ASCII, song and album scrolling, six Wi-Fi taps, seeks, rapid skips and cellular handover. Restored Wi-Fi and Cover, paused playback. No direct server access, commit or push.
+- Home settled to 0–2 frames per sample. Stats showed 30.3 fps and stopped offscreen. Six Wi-Fi taps had a 718 ms median, with unknown cache state. See phone-performance.md for CPU, PSS, timing and limits. No claim of startup speed or battery improvement.
+- Documentation only in this follow-up. No new analyze or suite runs. Prior results below. Matched cold starts, audio output timing, transport traces, unplugged battery use and matched memory comparison remain unverified.
+
+### 2026-12-31 · Codex · combined/3.0 · final phone performance checks
+- PlayCache now starts one fresh connection after 3 s without audio or immediately on a pre-byte transport failure. Added a two-socket loopback check that the retry bypasses an idle pooled socket and leaves it usable. Adjusted timing checks. Fixes 1, 2 and 4 unchanged.
+- `flutter analyze --no-pub lib` clean. `flutter test --no-pub --exclude-tags golden` 3,117 passed, 0 failed, 0 skipped. `flutter test --no-pub test/goldens` 286 passed, 46 failed, 42 skipped. All 46 failure image names matched the existing baseline, including the seven in testing.md.
+- Updated phone-performance.md with cancellation limits and the remaining device checklist. Results are **not verified on phone**. No phone speed gain claimed. No live server access, commit or push.
+
+### 2026-12-31 · Codex · combined/3.0 · stalled audio connections
+- Changed only PlayCache production code. Race one private connection after 2 s without bytes or immediately on transport failure. The first body wins, with a 12 s overall first-byte deadline. Saved-head resumes and far seeks retain their range. HTTP errors and skips stop retries. Updated phone-performance.md with socket cancellation limits.
+- Reproduced four failures before the fix. `flutter test --no-pub --exclude-tags golden` passed 3,116, failed 0, skipped 0. After a null-aware header style correction, `flutter analyze --no-pub lib` was clean and `flutter test --no-pub test/services/pooled_audio_test.dart test/services/play_cache_test.dart test/services/play_cache_head_test.dart` passed 38, failed 0, skipped 0. `flutter test --no-pub test/goldens` passed 286, failed 46, skipped 42. Same 46 failure images by name, including all seven in testing.md.
+- Loopback only. Startup latency and socket behavior not verified on phone. No live server, commit or push.
+
+### 2026-12-31 · Codex · combined/3.0 · phone performance
+- Weekly Mix pans once for 1.8 s and stops outside its view. Stats and ASCII use timer-paced updates. Other instruments retain vsync. Android streaming joins the pooled PlayCache writer. Ordinary Android decoded cache now holds up to 300 images or 48 MiB, constrained devices 30 or 12 MiB.
+- Verified `flutter analyze --no-pub lib` clean. `flutter test --no-pub --exclude-tags golden` 3,105 passed, 0 failed, 0 skipped. `flutter test --no-pub test/goldens` 286 passed, 46 failed, 42 skipped. Matched all 46 pre-existing failure image names, including the seven listed in testing.md. No golden references changed.
+- Local HTTP and generated-image results in docs/reference/phone-performance.md. ADB saw no device, so not verified on phone. Check idle CPU, real starts and seeks, scrolling and PSS on a profile build with permission. No live server access, commit or push.
+
+### 2026-12-31 · Claude · phone performance baseline
+- Did: measured release 3.7.0 on a connected phone and wrote `docs/reference/phone-performance.md`. No app code changed. Pushed Codex's matching, shuffle and cover decoder work as `905a53e`.
+- Verified before that push: `flutter analyze` on lib and test clean. App tests 3091 passed, 0 failed, 0 skipped. Goldens 286 passed, 46 failed (all known), 42 skipped. Windows release build has the cover DLL. Rust test 1 passed.
+- Also profiled `905a53e` as the `.dev` app on the phone. Proven: Weekly Mix's `Drift` keeps Home redrawing, and song start is network wait with a new connection per song.
+- Open: no fix is built. Follow the fix list in that document. Screen-off playback, Wi-Fi and Fast Start on are not measured.
+- Release: `905a53e` was a normal push. The document is not committed yet.
+
 ### 2026-12-31 · Codex · library matching, merge shuffle and Windows cover decoding
 - Matching folds accents in one pass and reuses normalized strings during a scan. Large merge shuffles assign the same positions using a Fenwick tree. On 5,000 generated tracks, paired Windows AOT medians were 71.88 to 9.95 ms for matching and 23.98 to 1.87 ms for 500-group merges. Compared 30,000 strings, 200 matches of generated libraries and 1,000 seeded shuffles with the previous implementation. All agreed.
 - Windows x64 with Cargo bundles the Rust JPEG worker. Other platforms, unsupported images and absent DLLs fall back to Dart. The packaged DLL was 4.25 to 10.14 times faster across six timed samples. Peak RGB drift across 22 generated JPEGs was 3/255. See native/cover/README.md. Rust metadata parsing was faster but changed artist and bitrate fields, so the released reader remains unchanged.

@@ -794,6 +794,7 @@ class NaviAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     index = _targetIndex;
     if (stale() || index == null) return;
     _probe.mark('paths');
+    _cancelOldAudio(_currentQueue[index].id);
     await _prepareLanding(index, paths);
     if (stale()) return;
     _probe.mark('decided');
@@ -1171,8 +1172,15 @@ class NaviAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     }
   }
 
+  void _cancelOldAudio([String? keep]) {
+    if (!_isAndroid) return;
+    _warmTimer?.cancel();
+    PlayCache.instance.cancelPrefetches(keepSongIds: {?keep});
+  }
+
   @override
   Future<void> stop() async {
+    _cancelOldAudio();
     await player.stop();
     await super.stop();
   }
@@ -1298,6 +1306,12 @@ class NaviAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     // Keyed by song + quality, not by URL: a new login token or a changed
     // salt used to make a cached song look new. A finished file is played
     // straight from disk with no request.
+    if (_isAndroid) {
+      final cache = PlayCache.instance;
+      final quality = _cacheQuality;
+      if (cache.fileFor(song.id, quality) == null) return AudioSource.uri(streamUri, tag: tag);
+      return PooledAudioSource(cache: cache, songId: song.id, quality: quality, url: streamUri, tag: tag);
+    }
     return LockCachingAudioSource(
       streamUri,
       cacheFile: PlayCache.instance.fileFor(song.id, _cacheQuality),
@@ -1431,6 +1445,7 @@ class NaviAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _skips.cancel();
     _target = null;
     _beginProbe('tap');
+    _cancelOldAudio(songs.elementAtOrNull(startIndex)?.id);
     await _edit('setQueue ${songs.length} start $startIndex', () async {
       _currentQueue = List.from(songs);
       _unshuffledQueue = List.from(unshuffledSongs ?? songs);
@@ -2826,6 +2841,7 @@ class NaviAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _stuckTimer?.cancel();
     _stuckTimer = null;
     _warmTimer?.cancel();
+    _cancelOldAudio();
     _identityTimer?.cancel();
     _skips.dispose();
     equalizer.onApplied = null;

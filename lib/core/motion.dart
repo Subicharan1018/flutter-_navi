@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../utils/platform_utils.dart';
@@ -279,7 +280,23 @@ class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
 // Drift — slow idle motion on generated covers
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// Slowly pans a slightly enlarged [child] inside its own clip, so a generated
+/// Intersect with every viewport, including horizontal shelves inside lists.
+bool motionVisible(BuildContext context) {
+  final box = context.findRenderObject();
+  if (box is! RenderBox || !box.attached || !box.hasSize) return false;
+  final view = View.of(context);
+  var visible = Offset.zero & (view.physicalSize / view.devicePixelRatio);
+  for (RenderObject? node = box; node != null; node = node.parent) {
+    if (node == box || node is RenderAbstractViewport) {
+      visible = visible.intersect(MatrixUtils.transformRect(node.getTransformTo(null), node.paintBounds));
+      if (visible.isEmpty) return false;
+    }
+    if (node is RenderOffstage && node.offstage) return false;
+  }
+  return true;
+}
+
+/// Briefly pans a slightly enlarged [child] inside its own clip, so a generated
 /// cover feels alive. The child is rasterised once; only a layer transform
 /// changes per frame. Stops under Reduced motion and when its route is hidden.
 class Drift extends StatefulWidget {
@@ -303,7 +320,42 @@ class Drift extends StatefulWidget {
 }
 
 class _DriftState extends State<Drift> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 16));
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800));
+  late final _ease = _c.drive(CurveTween(curve: Curves.easeInOut));
+  final _positions = <ScrollPosition>{};
+  bool _pending = false;
+  bool _allowed = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _detach();
+    for (final axis in Axis.values) {
+      final position = Scrollable.maybeOf(context, axis: axis)?.position;
+      if (position != null && _positions.add(position)) position.addListener(_check);
+    }
+  }
+
+  void _detach() {
+    for (final position in _positions) {
+      position.removeListener(_check);
+    }
+    _positions.clear();
+  }
+
+  void _check() {
+    if (_pending || !_allowed) return;
+    _pending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _pending = false;
+      if (!mounted || !_allowed) return;
+      if (!motionVisible(context)) {
+        _c.stop();
+      } else if (!_c.isCompleted && !_c.isAnimating) {
+        _c.forward();
+      }
+    });
+  }
   bool _foreground = true;
 
   @override
@@ -326,6 +378,7 @@ class _DriftState extends State<Drift> with SingleTickerProviderStateMixin, Widg
 
   @override
   void dispose() {
+    _detach();
     WidgetsBinding.instance.removeObserver(this);
     _c.dispose();
     super.dispose();
@@ -334,19 +387,20 @@ class _DriftState extends State<Drift> with SingleTickerProviderStateMixin, Widg
   @override
   Widget build(BuildContext context) {
     final clip = widget.radius > 0 ? BorderRadius.circular(widget.radius) : BorderRadius.zero;
-    if (!_foreground ||
-        !Drift.debugAllowed(motionFull: context.motionFull, desktop: PlatformUtils.isDesktop, tv: PlatformUtils.isTv)) {
+    _allowed = _foreground && TickerMode.valuesOf(context).enabled &&
+        Drift.debugAllowed(motionFull: context.motionFull, desktop: PlatformUtils.isDesktop, tv: PlatformUtils.isTv);
+    if (!_allowed) {
       _c.stop();
       return ClipRRect(borderRadius: clip, child: widget.child);
     }
-    if (!_c.isAnimating) _c.repeat(reverse: true);
-    final ease = CurvedAnimation(parent: _c, curve: Curves.easeInOut);
+    _check();
+    final ease = _ease;
     return ClipRRect(
       borderRadius: clip,
       child: RepaintBoundary(
         child: AnimatedBuilder(
           animation: ease,
-          child: widget.child,
+          child: RepaintBoundary(child: widget.child),
           builder: (context, child) {
             final s = (Drift.zoom - 1) / 2; // max pan as a fraction of size
             return FractionalTranslation(

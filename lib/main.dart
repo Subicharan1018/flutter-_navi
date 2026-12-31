@@ -17,6 +17,7 @@ import 'features/local_library/logic/local_library_providers.dart' show localLib
 import 'features/play_outbox/logic/play_outbox_providers.dart' show offlineSyncBootstrapProvider;
 import 'core/motion.dart';
 import 'core/pointer_anchor.dart';
+import 'core/phone_image_cache.dart';
 import 'core/smooth_wheel.dart';
 import 'core/theme.dart';
 import 'utils/platform_utils.dart';
@@ -76,11 +77,12 @@ Future<void> main(List<String> args) async {
   UserActivity.install();
   CrashLog.install();
 
-  // MEM-OPT: Reduced from 40 MB / 100 items. Flutter's image cache holds
-  // decoded RGBA bitmaps. At 60 items × ~100 KB average = ~6 MB retained.
-  // 25 MB is the hard ceiling before eviction starts.
-  PaintingBinding.instance.imageCache.maximumSizeBytes = 25 * 1024 * 1024;
-  PaintingBinding.instance.imageCache.maximumSize = 60;
+  // Android applies its phone budget after low-memory detection below.
+  if (!PlatformUtils.isAndroid) {
+    PaintingBinding.instance.imageCache
+      ..maximumSizeBytes = 25 * 1024 * 1024
+      ..maximumSize = 60;
+  }
   if (PlatformUtils.isDesktop) {
     // A 1000-row table shows ~25 covers at a time and scrolls back over them;
     // 60 decoded images evicted each other and re-decoded on every pass. 36-250 px
@@ -117,12 +119,12 @@ Future<void> main(List<String> args) async {
   if (PlatformUtils.isTv) {
     FocusManager.instance.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
   }
-  // A 1 GB TV gets 30-40 MB for graphics in all (developer.android.com/training/tv/
-  // playback/memory); a low-RAM phone is similar. Halve the decoded-image cache.
-  if (PlatformUtils.isConstrained) {
-    PaintingBinding.instance.imageCache
-      ..maximumSizeBytes = 12 * 1024 * 1024
-      ..maximumSize = 30;
+  if (PlatformUtils.isAndroid) {
+    configurePhoneImageCache(
+      PaintingBinding.instance.imageCache,
+      constrained: PlatformUtils.isConstrained,
+      enabled: true,
+    );
   }
 
   // BUG-FIX-2: Must initialize OfflineService before runApp() so that
@@ -434,7 +436,13 @@ class MyMusicPlayerApp extends ConsumerWidget {
 
     // Reactively toggle image cache boundaries
     final cacheSettings = ref.watch(cacheSettingsNotifierProvider);
-    if (!cacheSettings.imageCacheEnabled) {
+    if (PlatformUtils.isAndroid) {
+      configurePhoneImageCache(
+        PaintingBinding.instance.imageCache,
+        constrained: PlatformUtils.isConstrained,
+        enabled: cacheSettings.imageCacheEnabled,
+      );
+    } else if (!cacheSettings.imageCacheEnabled) {
       PaintingBinding.instance.imageCache.maximumSizeBytes = 0;
       PaintingBinding.instance.imageCache.maximumSize = 0;
       PaintingBinding.instance.imageCache.clear();

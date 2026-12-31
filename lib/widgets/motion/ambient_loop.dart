@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../core/motion.dart';
@@ -44,19 +43,18 @@ class AmbientLoop extends StatefulWidget {
   State<AmbientLoop> createState() => AmbientLoopState();
 }
 
-class AmbientLoopState extends State<AmbientLoop> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+class AmbientLoopState extends State<AmbientLoop> with WidgetsBindingObserver {
   static const Duration _frame = Duration(milliseconds: 33);
 
-  late final Ticker _ticker = createTicker(_tick);
+  Timer? _timer;
   final ValueNotifier<double> _phase = ValueNotifier<double>(0);
   Timer? _visibility;
-  Duration _lastPaint = Duration.zero;
   bool _onScreen = true;
   bool _resumed = true;
 
   /// Whether the loop is currently ticking (read by tests).
   @visibleForTesting
-  bool get running => _ticker.isActive;
+  bool get running => _timer != null;
 
   @override
   void initState() {
@@ -103,16 +101,7 @@ class AmbientLoopState extends State<AmbientLoop> with SingleTickerProviderState
 
   void _checkVisible() {
     if (!mounted) return;
-    final box = context.findRenderObject();
-    var on = false;
-    if (box is RenderBox && box.attached && box.hasSize) {
-      final view = View.maybeOf(context);
-      final size = view == null ? null : view.physicalSize / view.devicePixelRatio;
-      final top = box.localToGlobal(Offset.zero);
-      on = size == null ||
-          (top.dy < size.height && top.dy + box.size.height > 0 && top.dx < size.width && top.dx + box.size.width > 0);
-    }
-    _onScreen = on;
+    _onScreen = motionVisible(context);
     if (_wanted) {
       _start();
     } else {
@@ -121,19 +110,17 @@ class AmbientLoopState extends State<AmbientLoop> with SingleTickerProviderState
   }
 
   void _start() {
-    if (_ticker.isActive) return;
-    _lastPaint = Duration.zero;
-    _ticker.start();
+    if (_timer != null) return;
+    _timer = Timer.periodic(_frame, (timer) => _tick(_frame * timer.tick));
   }
 
   void _stop() {
-    if (_ticker.isActive) _ticker.stop();
+    _timer?.cancel();
+    _timer = null;
     if (_phase.value != widget.stillPhase) _phase.value = widget.stillPhase;
   }
 
   void _tick(Duration elapsed) {
-    if (elapsed - _lastPaint < _frame) return;
-    _lastPaint = elapsed;
     _phase.value = (elapsed.inMicroseconds % widget.period.inMicroseconds) / widget.period.inMicroseconds;
   }
 
@@ -141,7 +128,7 @@ class AmbientLoopState extends State<AmbientLoop> with SingleTickerProviderState
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _visibility?.cancel();
-    _ticker.dispose();
+    _timer?.cancel();
     _phase.dispose();
     super.dispose();
   }

@@ -34,7 +34,11 @@ class InstrumentTicker extends ChangeNotifier with WidgetsBindingObserver {
   static const Duration _frame = Duration(milliseconds: 33);
   static const Duration _visibilityPoll = Duration(milliseconds: 400);
 
-  late final Ticker _ticker;
+  // Interactive instruments keep their existing vsync. Long-running ASCII
+  // scenes omit it so idle display refreshes do not schedule Flutter frames.
+  Ticker? _ticker;
+  Timer? _timer;
+  int? _pendingFrame;
   final Duration? awakeFor;
   final void Function(double dt)? onTick;
 
@@ -58,12 +62,12 @@ class InstrumentTicker extends ChangeNotifier with WidgetsBindingObserver {
   bool _resumed = true;
 
   InstrumentTicker({
-    required TickerProvider vsync,
+    TickerProvider? vsync,
     this.awakeFor = const Duration(seconds: 5),
     this.onTick,
     this.runWhenInactive = false,
   }) {
-    _ticker = vsync.createTicker(_handleTick);
+    _ticker = vsync?.createTicker(_handleTick);
     WidgetsBinding.instance.addObserver(this);
     final life = WidgetsBinding.instance.lifecycleState;
     _resumed = life != AppLifecycleState.paused &&
@@ -86,9 +90,9 @@ class InstrumentTicker extends ChangeNotifier with WidgetsBindingObserver {
   /// Whether decorative motion is disabled.
   bool get reduced => _reduced;
 
-  /// Whether the underlying `Ticker` is currently advancing frames.
+  /// Whether the periodic clock is currently advancing frames.
   @visibleForTesting
-  bool get isRunning => _ticker.isActive;
+  bool get isRunning => _ticker?.isActive ?? (_timer != null);
 
   bool get _hasAwakeBudget => awakeFor == null || _holdAwake || _awakeRemaining > 0;
   bool get _eligible => !_reduced && _tickerModeEnabled && _resumed && _enabled && _hasAwakeBudget;
@@ -157,9 +161,9 @@ class InstrumentTicker extends ChangeNotifier with WidgetsBindingObserver {
     if (_eligible) {
       _visibilityTimer ??= Timer.periodic(_visibilityPoll, (_) => _checkVisible());
       WidgetsBinding.instance.addPostFrameCallback((_) => _checkVisible());
-      if (_onScreen && !_ticker.isActive) {
+      if (_onScreen && !isRunning) {
         _last = Duration.zero;
-        _ticker.start();
+        _startClock();
       }
     } else {
       _stopTickerAndTimer();
@@ -170,39 +174,55 @@ class InstrumentTicker extends ChangeNotifier with WidgetsBindingObserver {
   void _stopTickerAndTimer() {
     _visibilityTimer?.cancel();
     _visibilityTimer = null;
-    if (_ticker.isActive) _ticker.stop();
+    _stopClock();
   }
 
   void _checkVisible() {
     if (_disposed) return;
     final ctx = _context;
     if (ctx == null || !ctx.mounted) return;
-    final box = ctx.findRenderObject();
-    var on = false;
-    if (box is RenderBox && box.attached && box.hasSize) {
-      final view = View.maybeOf(ctx);
-      final screen = view == null ? null : view.physicalSize / view.devicePixelRatio;
-      final topLeft = box.localToGlobal(Offset.zero);
-      on = screen == null ||
-          (topLeft.dy < screen.height &&
-              topLeft.dy + box.size.height > 0 &&
-              topLeft.dx < screen.width &&
-              topLeft.dx + box.size.width > 0);
-    }
-    if (on == _onScreen && (_onScreen == _ticker.isActive || !_eligible)) return;
+    final on = motionVisible(ctx);
+    if (on == _onScreen && (_onScreen == isRunning || !_eligible)) return;
     _onScreen = on;
     if (_eligible && _onScreen) {
-      if (!_ticker.isActive) {
+      if (!isRunning) {
         _last = Duration.zero;
-        _ticker.start();
+        _startClock();
       }
-    } else if (_ticker.isActive) {
-      _ticker.stop();
+    } else if (isRunning) {
+      _stopClock();
     }
   }
 
+  void _startClock() {
+    if (_ticker != null) {
+      _ticker!.start();
+      return;
+    }
+    // The timer caps frame requests. Integrate at the actual display time
+    // so a late frame samples the beat at the same instant as the painter.
+    final scheduler = SchedulerBinding.instance;
+    Duration? origin = scheduler.schedulerPhase == SchedulerPhase.idle ? null : scheduler.currentFrameTimeStamp;
+    _timer = Timer.periodic(const Duration(microseconds: 1000000 ~/ 30), (_) {
+      _pendingFrame ??= scheduler.scheduleFrameCallback((stamp) {
+        _pendingFrame = null;
+        origin ??= stamp - _frame;
+        _handleTick(stamp - origin!);
+      });
+    });
+  }
+
+  void _stopClock() {
+    _ticker?.stop();
+    _timer?.cancel();
+    _timer = null;
+    final frame = _pendingFrame;
+    if (frame != null) SchedulerBinding.instance.cancelFrameCallbackWithId(frame);
+    _pendingFrame = null;
+  }
+
   void _handleTick(Duration elapsed) {
-    if (_disposed || elapsed - _last < _frame) return;
+    if (_disposed || elapsed <= _last || (_ticker != null && elapsed - _last < _frame)) return;
     final dt = _last == Duration.zero
         ? 0.033
         : ((elapsed - _last).inMicroseconds / 1e6).clamp(0.008, 0.05);
@@ -224,7 +244,7 @@ class InstrumentTicker extends ChangeNotifier with WidgetsBindingObserver {
     _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
     _stopTickerAndTimer();
-    _ticker.dispose();
+    _ticker?.dispose();
     _context = null;
     super.dispose();
   }

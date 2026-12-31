@@ -162,6 +162,28 @@ void main() {
       expect(tester.hasRunningAnimations, isTrue);
     });
 
+    testWidgets('a retained cover stops outside the shelf and settles after returning', (tester) async {
+      PlatformUtils.debugDesktopOverride = false;
+      PlatformUtils.debugTvOverride = false;
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      await tester.pumpWidget(_app(SizedBox(height: 100, child: SingleChildScrollView(
+        controller: scroll, child: const Column(children: [drift, SizedBox(height: 800)]),
+      ))));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.hasRunningAnimations, isTrue);
+      scroll.jumpTo(200);
+      await tester.pump();
+      await tester.pump();
+      expect(tester.hasRunningAnimations, isFalse);
+      scroll.jumpTo(0);
+      await tester.pump();
+      expect(tester.hasRunningAnimations, isTrue);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      expect(tester.hasRunningAnimations, isFalse);
+    });
+
     test('allowed() needs Full motion on a phone', () {
       expect(Drift.debugAllowed(motionFull: true, desktop: false, tv: false), isTrue);
       expect(Drift.debugAllowed(motionFull: true, desktop: false, tv: true), isFalse);

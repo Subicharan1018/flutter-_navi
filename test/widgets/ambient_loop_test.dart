@@ -31,6 +31,15 @@ void main() {
   setUp(() => AmbientLoop.debugForceRun = true);
   tearDown(() => AmbientLoop.debugForceRun = false);
 
+  testWidgets('does not request display frames between timer updates', (tester) async {
+    await tester.pumpWidget(_host(full: true));
+    await tester.pump(const Duration(milliseconds: 34));
+    expect(tester.binding.transientCallbackCount, 0);
+    await tester.pump(const Duration(milliseconds: 10));
+    expect(tester.binding.hasScheduledFrame, isFalse);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('runs while visible and Motion is Full', (tester) async {
     await tester.pumpWidget(_host(full: true));
     await tester.pump(const Duration(milliseconds: 500));
