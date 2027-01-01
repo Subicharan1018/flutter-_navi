@@ -12,7 +12,7 @@ import '../../../widgets/motion/ambient_loop.dart';
 /// data (who you listened to), and the drift is the card's own surface.
 ///
 /// The only motion is a slow pan/zoom of one pre-rasterised bitmap at about
-/// 30 fps, while the card is on screen and Motion is Full; otherwise the
+/// 15 fps for one 24-second cycle on entry with full motion; otherwise the
 /// still frame shows, which is composed to look finished.
 class GlassSheet extends StatelessWidget {
   final String? coverUrl;
@@ -46,16 +46,19 @@ class GlassSheet extends StatelessWidget {
               Positioned.fill(
                 child: AmbientLoop(
                   period: const Duration(seconds: 24),
-                  builder: (context, phase) {
+                  fps: 15,
+                  once: true,
+                  child: FittedBox(
+                    fit: BoxFit.cover,
+                    child: CoverArt(url: coverUrl, size: 36, radius: 0),
+                  ),
+                  builder: (context, phase, cover) {
                     final a = phase * 6.2831853;
                     return Transform.translate(
                       offset: Offset(18 * math.sin(a), 12 * math.sin(a + 1.6)),
                       child: Transform.scale(
                         scale: 1.35 + 0.05 * math.sin(a * 0.5),
-                        child: FittedBox(
-                          fit: BoxFit.cover,
-                          child: CoverArt(url: coverUrl, size: 36, radius: 0),
-                        ),
+                        child: cover,
                       ),
                     );
                   },

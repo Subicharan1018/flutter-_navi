@@ -24,7 +24,7 @@ class LearningBlob extends StatelessWidget {
       size: Size.infinite,
     );
     if (!alive) return RepaintBoundary(child: paint(0.25));
-    return AmbientLoop(period: const Duration(seconds: 9), builder: (context, phase) => paint(phase));
+    return AmbientLoop(period: const Duration(seconds: 9), builder: (context, phase, _) => paint(phase));
   }
 }
 

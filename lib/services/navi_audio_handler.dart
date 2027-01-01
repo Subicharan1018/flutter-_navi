@@ -878,7 +878,7 @@ class NaviAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         !cached &&
         PlayCache.instance.fileFor(song.id, quality) != null;
     _fastSongId = decision.use || forced ? song.id : null;
-    debugPrint('⚡ [FastStart] ${song.title}: $decision');
+    debugPrint('⚡ [FastStart] $decision');
   }
 
   /// Android: swaps the child about to play between its low-rate and full
@@ -977,7 +977,7 @@ class NaviAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     } finally {
       _surgery = false;
     }
-    debugPrint('⚡ [HeadStart] ${song.title}: playing from ${head.length ~/ 1024} KB saved head');
+    debugPrint('⚡ [HeadStart] playing from ${head.length ~/ 1024} KB saved head');
   }
 
   /// Puts the full-quality source back for every low-rate child that is no
@@ -1045,7 +1045,7 @@ class NaviAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     );
     if (!ok) {
       final left = durMs - pos.inMilliseconds;
-      debugPrint('⚡ [FastStart] swap skipped for ${song.title}; '
+      debugPrint('⚡ [FastStart] swap skipped; '
           '${left > 10000 ? 'WARNING: ${(left / 1000).round()} s of it keep playing at the low rate' : 'little left'}');
       return;
     }
@@ -1102,7 +1102,7 @@ class NaviAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         onStep: mark,
         isAborted: () => _swapGen != swapGen || _fastGen != swapGen || _skips.isBusy || !player.playing,
       ).run();
-      debugPrint('⚡ [FastStart] swapped ${song.title} to full at ${pos.inMilliseconds} ms '
+      debugPrint('⚡ [FastStart] swapped to full at ${pos.inMilliseconds} ms '
           '(${watch.elapsedMilliseconds} ms overlapped, never silent): $stats');
       debugPrint('⚡ [FastStart] swap timeline: ${timeline.join(' | ')}');
     } finally {
@@ -1439,9 +1439,6 @@ class NaviAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     List<Song>? unshuffledSongs,
   }) async {
     debugPrint('🎵 [NaviAudioHandler] setQueue: ${songs.length} songs, start: $startIndex');
-    for (int i = 0; i < songs.length; i++) {
-      debugPrint('   ${i + 1}. ${songs[i].title}');
-    }
     _skips.cancel();
     _target = null;
     _beginProbe('tap');
@@ -1882,7 +1879,7 @@ class NaviAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       _trackRecentlyPlayed(song.id);
       _scheduleWarm(at);
       _scheduleIdentityCheck();
-      debugPrint('🎵 [Desktop] Loaded track $at: ${song.title}');
+      debugPrint('🎵 [Desktop] Loaded track $at');
       return true;
     } on PlayerInterruptedException {
       // Expected when a newer load supersedes this one (e.g. rapid Next press).

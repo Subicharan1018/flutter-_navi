@@ -18,6 +18,12 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2027-01-01 · Codex · combined/3.0 · Stats, ASCII and startup trials
+- Stats now reuses the cover at 15 fps for one 24 s cycle. Android ASCII uses 24 fps at unchanged density. Removed queue title logging in NaviAudioHandler. Added animation and loopback playback tests. See docs/reference/phone-performance.md for profile tables and trade-offs.
+- Rejected extra boundary, atlas cull, persistent file reader and earlier prefetch after comparisons. Kept 1,500/3,000 ms buffers. Moving Stats and cached ASCII exceeded CPU goals. Shorter mobile buffers and 750 ms comparison not verified. Owner stopped measurements.
+- Verified: `flutter analyze --no-pub lib` clean. `flutter test --no-pub --exclude-tags golden` 3,122 passed, 0 failed, 0 skipped. `flutter test --no-pub test/goldens` 286 passed, 46 failed, 42 skipped. Same 46 image names as previous local baseline. No golden updates.
+- Device: restored normal arm64 profile .dev in place after USB reconnection. Launch succeeded, installed APK hash matched the local build, temporary benchmark flags absent, Wi-Fi active. No further playback or measurements. No release app changes, commit or push.
+
 ### 2027-01-01 · Codex · combined/3.0 · Android profile measurements
 - Built with `flutter build apk --profile --no-pub` and updated only the authorized .dev app in place. Tested Home, Stats, ASCII, song and album scrolling, six Wi-Fi taps, seeks, rapid skips and cellular handover. Restored Wi-Fi and Cover, paused playback. No direct server access, commit or push.
 - Home settled to 0–2 frames per sample. Stats showed 30.3 fps and stopped offscreen. Six Wi-Fi taps had a 718 ms median, with unknown cache state. See phone-performance.md for CPU, PSS, timing and limits. No claim of startup speed or battery improvement.

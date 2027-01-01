@@ -12,7 +12,7 @@ import '../../core/motion.dart';
 /// route's tickers are enabled ([TickerMode]), the app is resumed, and the
 /// card is on screen (checked a few times a second, not per frame). The value
 /// handed to [builder] is a 0→1 phase that repeats every [period], updated at
-/// about 30 frames a second.
+/// [fps]. With [once], it rests after one cycle until visible again.
 ///
 /// When it is not running, [builder] gets [stillPhase]: design that frame to
 /// look finished. The animated part belongs inside [builder] and should be a
@@ -23,7 +23,10 @@ class AmbientLoop extends StatefulWidget {
 
   /// The phase shown when the loop is not running.
   final double stillPhase;
-  final Widget Function(BuildContext context, double phase) builder;
+  final ValueWidgetBuilder<double> builder;
+  final Widget? child;
+  final int fps;
+  final bool once;
 
   /// Widget tests hold ambient loops still (a looping ticker never lets
   /// `pumpAndSettle` finish). A test of the loop itself sets this to true.
@@ -35,16 +38,19 @@ class AmbientLoop extends StatefulWidget {
   const AmbientLoop({
     super.key,
     required this.builder,
+    this.child,
+    this.fps = 30,
+    this.once = false,
     this.period = const Duration(seconds: 14),
     this.stillPhase = 0.25,
-  });
+  }) : assert(fps > 0 && fps <= 60);
 
   @override
   State<AmbientLoop> createState() => AmbientLoopState();
 }
 
 class AmbientLoopState extends State<AmbientLoop> with WidgetsBindingObserver {
-  static const Duration _frame = Duration(milliseconds: 33);
+  bool _completed = false;
 
   Timer? _timer;
   final ValueNotifier<double> _phase = ValueNotifier<double>(0);
@@ -81,6 +87,10 @@ class AmbientLoopState extends State<AmbientLoop> with WidgetsBindingObserver {
   @override
   void didUpdateWidget(AmbientLoop oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.fps != oldWidget.fps || widget.period != oldWidget.period ||
+        widget.once != oldWidget.once || widget.stillPhase != oldWidget.stillPhase) {
+      _stop();
+    }
     _sync();
   }
 
@@ -110,18 +120,29 @@ class AmbientLoopState extends State<AmbientLoop> with WidgetsBindingObserver {
   }
 
   void _start() {
-    if (_timer != null) return;
-    _timer = Timer.periodic(_frame, (timer) => _tick(_frame * timer.tick));
+    if (_timer != null || _completed) return;
+    final interval = Duration(microseconds: (1000000 / widget.fps).round());
+    _timer = Timer.periodic(interval, (timer) => _tick(interval * timer.tick));
   }
 
   void _stop() {
+    _completed = false;
     _timer?.cancel();
     _timer = null;
     if (_phase.value != widget.stillPhase) _phase.value = widget.stillPhase;
   }
 
   void _tick(Duration elapsed) {
-    _phase.value = (elapsed.inMicroseconds % widget.period.inMicroseconds) / widget.period.inMicroseconds;
+    if (widget.once && elapsed >= widget.period) {
+      _timer?.cancel();
+      _timer = null;
+      _completed = true;
+      _phase.value = widget.stillPhase;
+      return;
+    }
+    final turns = elapsed.inMicroseconds / widget.period.inMicroseconds;
+    // A single cycle begins and ends on the composed resting frame.
+    _phase.value = (turns + (widget.once ? widget.stillPhase : 0)) % 1;
   }
 
   @override
@@ -140,7 +161,8 @@ class AmbientLoopState extends State<AmbientLoop> with WidgetsBindingObserver {
     return RepaintBoundary(
       child: ValueListenableBuilder<double>(
         valueListenable: _phase,
-        builder: (context, phase, _) => widget.builder(context, phase),
+        builder: widget.builder,
+        child: widget.child,
       ),
     );
   }

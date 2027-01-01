@@ -16,7 +16,7 @@ Widget _host({required bool full, bool tickers = true, double offset = 0}) => Mo
               left: 0,
               width: 100,
               height: 100,
-              child: AmbientLoop(period: const Duration(seconds: 1), builder: (context, phase) => Text('$phase')),
+              child: AmbientLoop(period: const Duration(seconds: 1), builder: (context, phase, _) => Text('$phase')),
             ),
           ],
         ),
@@ -30,6 +30,68 @@ AmbientLoopState _state(WidgetTester t) => t.state<AmbientLoopState>(find.byType
 void main() {
   setUp(() => AmbientLoop.debugForceRun = true);
   tearDown(() => AmbientLoop.debugForceRun = false);
+
+  testWidgets('the static cover builds once while the transform keeps changing', (tester) async {
+    var covers = 0, transforms = 0;
+    await tester.pumpWidget(MotionScope(
+      full: true,
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: AmbientLoop(
+          builder: (_, phase, child) {
+            transforms++;
+            return Transform.translate(offset: Offset(phase, 0), child: child);
+          },
+          child: Builder(builder: (_) {
+            covers++;
+            return const SizedBox.expand();
+          }),
+        ),
+      ),
+    ));
+    for (var i = 0; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 34));
+    }
+    expect(transforms, greaterThan(25));
+    expect(covers, 1);
+  });
+
+  testWidgets('15 fps runs one complete cycle and stays on the same phase until re-entry', (tester) async {
+    final phases = <double>[];
+    Widget host(bool visible) => MotionScope(
+      full: true,
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: TickerMode(
+          enabled: visible,
+          child: AmbientLoop(
+            period: const Duration(seconds: 24),
+            fps: 15,
+            once: true,
+            builder: (_, phase, _) {
+              phases.add(phase);
+              return const SizedBox.expand();
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(host(true));
+    for (var i = 0; i < 360; i++) {
+      await tester.pump(const Duration(microseconds: 66667));
+    }
+    expect(phases, hasLength(361));
+    expect(phases.last, phases.first);
+    expect((phases.last - phases[359]).abs(), lessThan(0.003));
+    expect(_state(tester).running, isFalse);
+    await tester.pump(const Duration(seconds: 2));
+    expect(phases, hasLength(361));
+    await tester.pumpWidget(host(false));
+    await tester.pumpWidget(host(true));
+    await tester.pump(const Duration(milliseconds: 70));
+    expect(_state(tester).running, isTrue);
+    expect(phases.last, greaterThan(phases.first));
+  });
 
   testWidgets('does not request display frames between timer updates', (tester) async {
     await tester.pumpWidget(_host(full: true));

@@ -31,7 +31,7 @@ int asciiCellBudget(AsciiSceneKind? scene) {
   };
 }
 
-/// Draws one ASCII scene of the playing song, moving with it at 30 fps.
+/// Draws one ASCII scene of the playing song, moving with it at 24 fps on Android and 30 elsewhere.
 ///
 /// Pausing lets it come to rest and then stops the clock: a paused, covered,
 /// off-screen or hidden view draws nothing. Under reduced motion it is one
@@ -116,8 +116,12 @@ class AsciiStage extends StatefulWidget {
 }
 
 class AsciiStageState extends State<AsciiStage> {
-  late final InstrumentTicker _clock =
-      InstrumentTicker(awakeFor: null, runWhenInactive: true, onTick: _step);
+  late final InstrumentTicker _clock = InstrumentTicker(
+    timerFps: PlatformUtils.isAndroid ? 24 : 30,
+    awakeFor: null,
+    runWhenInactive: true,
+    onTick: _step,
+  );
   late final AsciiScene scene = _create();
   final AsciiPulse pulse = AsciiPulse();
   bool _reduced = false;

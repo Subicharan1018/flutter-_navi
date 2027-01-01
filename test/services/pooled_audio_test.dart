@@ -95,6 +95,64 @@ void main() {
     expect(await cache.fileFor('test', 'orig')!.readAsBytes(), data);
   });
 
+  test('two rapid taps cancel the first prefetch and the player joins the second', () async {
+    final started = Completer<void>();
+    final release = Completer<void>();
+    final served = <String>[];
+    final normal = serve;
+    serve = (request) async {
+      served.add(request.uri.path);
+      if (request.uri.path == '/first') {
+        started.complete();
+        await release.future;
+        await request.response.close().catchError((_) => request.response);
+      } else {
+        await normal(request);
+      }
+    };
+    final first = cache.prefetch('first', 'orig', url.resolve('/first'));
+    try {
+      await started.future.timeout(const Duration(seconds: 3));
+      cache.cancelPrefetches(keepSongIds: {'second'});
+      final second = cache.prefetch('second', 'orig', url.resolve('/second'));
+      // A new signed URL must still join by song and quality.
+      expect(await read('second'), data);
+      await Future.wait([first, second]).timeout(const Duration(seconds: 3));
+      expect(served, ['/first', '/second']);
+      expect(cache.hasCompleteSync('first', 'orig'), isFalse);
+      expect(await cache.fileFor('second', 'orig')!.readAsBytes(), data);
+    } finally {
+      release.complete();
+    }
+  });
+
+  test('skip releases the reader and removes the partial file before replay', () async {
+    final gate = Completer<void>();
+    serve = (r) async {
+      r.response
+        ..contentLength = data.length
+        ..bufferOutput = false
+        ..add(data.sublist(0, 500));
+      await r.response.flush();
+      await gate.future;
+      await r.response.close().catchError((_) => r.response);
+    };
+    final writing = cache.prefetch('partial', 'orig', url);
+    final reader = StreamIterator((await source('partial').request()).stream);
+    try {
+      expect(await reader.moveNext(), isTrue);
+      expect(reader.current, isNotEmpty);
+      cache.cancelPrefetches();
+      await reader.cancel();
+      await writing.timeout(const Duration(seconds: 3));
+      final file = cache.fileFor('partial', 'orig')!;
+      expect(await File('${file.path}.dl').exists(), isFalse);
+      expect(await file.exists(), isFalse);
+    } finally {
+      gate.complete();
+    }
+  });
+
   test('chunked transcode has no fabricated range or length', () async {
     serve = (r) async {
       r.response

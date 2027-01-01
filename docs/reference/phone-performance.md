@@ -254,3 +254,124 @@ Ask the owner first: skipping songs adds plays to the listening history.
 - **Processor:** read fields 14 and 15 of `/proc/<pid>/stat` before and after. For threads, use `/proc/<pid>/task/*/stat`.
 - **Check the screen** with `adb exec-out screencap` after each step. Two runs were thrown away because a tap had
   opened a different screen.
+
+## Profile follow-up on Android
+
+Each cell is median (minimum–maximum) of three 10 s windows. CPU is percent
+of one core from process and thread ticks. UI includes the main thread,
+audio groups identifiable decoder/player threads and other is the residual,
+including worker threads. FPS counts presented SurfaceFlinger frames.
+Build and raster are per-window median Flutter FrameTiming milliseconds,
+sampled in batches, so window edges are approximate. CPU is not a battery test.
+
+### Stats, same card and paused player on Wi-Fi
+
+| Change | CPU | UI | Raster | Audio | Other | FPS | Build ms | Raster ms |
+|---|---|---|---|---|---|---|---|---|
+| Before |41.08 (41.05–41.72)|8.95 (8.84–9.57)|21.98 (21.75–22.47)|0.29 (0.19–0.29)|9.87 (9.43–10.20)|30.14 (30.06–30.58)|1.27 (1.26–1.30)|7.65 (7.60–7.73)|
+| Static child |36.04 (34.63–41.47)|8.07 (7.50–8.84)|18.70 (17.22–22.53)|0.29 (0.19–0.39)|9.64 (9.05–9.71)|30.15 (30.01–30.34)|0.99 (0.96–1.01)|7.35 (6.83–7.52)|
+| Child at 15 Hz while moving |22.89 (22.47–23.11)|5.08 (5.07–5.24)|12.08 (12.02–12.14)|0.39 (0.29–0.39)|5.34 (5.08–5.36)|15.12 (15.07–15.12)|1.25 (1.24–1.27)|8.02 (7.95–8.02)|
+| Extra boundary, rejected |22.93 (22.28–23.61)|4.98 (4.79–4.98)|12.00 (11.82–12.59)|0.29 (0.29–0.29)|5.66 (5.37–5.77)|15.19 (15.12–15.19)|1.13 (1.12–1.14)|7.99 (7.98–8.01)|
+| Rest after 24 s |0.98 (0.87–1.27)|0.49 (0.48–0.58)|0 (0–0.19)|0.29 (0.29–0.29)|0.19 (0.10–0.20)|0 (0–0.19)|too few frames|too few frames|
+| Solid dock experiment only |19.18 (18.79–19.68)|4.99 (4.89–5.16)|9.88 (9.69–10.03)|0.29 (0.29–0.29)|4.01 (3.91–4.19)|15.14 (15.07–15.24)|1.22 (1.20–1.23)|6.47 (6.46–6.49)|
+
+Static child eliminated repeated cover builds. A repeat at 30 Hz gave
+42.51% (42.28–42.96) and 1.17 ms build (1.09–1.34), so the CPU gain
+from that change alone is uncertain. The moving trial kept the 15 Hz
+cycle running to fit all three samples. Rest met the 3% goal, motion
+missed 20%. The solid fallback saved 3.71 CPU points and 1.55 ms raster
+using rounded medians. This includes the whole dock treatment. The dock
+is unchanged.
+
+### Now Playing, same cached or freshly streamed FLAC on Wi-Fi
+
+| Trial | CPU | UI | Raster | Audio | Other | FPS | Build ms | Raster ms |
+|---|---|---|---|---|---|---|---|---|
+|Cover, starting uncached|146.39 (135.68–166.97)|59.53 (55.25–72.05)|1.07 (1.06–1.17)|20.18 (19.98–23.05)|62.64 (59.19–73.89)|3.44 (3.41–3.45)|1.20 (1.13–1.36)|2.46 (2.33–2.53)|
+|ASCII 30, starting uncached|155.38 (153.66–162.86)|61.28 (60.90–63.03)|8.81 (7.58–9.68)|24.21 (20.78–24.69)|65.75 (58.87–66.33)|31.21 (31.11–31.88)|1.18 (1.15–1.25)|2.28 (2.22–2.38)|
+|Cover, cached|21.72 (21.62–21.82)|3.31 (3.21–3.63)|1.66 (1.56–1.72)|14.12 (13.87–14.71)|2.39 (2.24–2.73)|3.26 (3.21–3.36)|2.51 (2.44–2.95)|5.03 (4.86–5.06)|
+|ASCII 30, cached|56.89 (55.45–59.93)|14.86 (14.42–15.25)|15.15 (14.42–15.64)|18.70 (16.80–19.13)|9.35 (8.64–9.91)|31.49 (31.21–31.59)|2.75 (2.74–2.75)|5.04 (5.04–5.19)|
+|ASCII 24, cached|53.74 (53.58–54.80)|13.35 (13.27–13.75)|13.54 (12.68–13.85)|18.49 (18.12–19.56)|8.57 (8.23–8.71)|25.92 (25.86–25.96)|2.80 (2.76–2.81)|5.22 (5.12–5.26)|
+|24 with atlas clip bounds, rejected|52.67 (51.90–53.87)|13.48 (13.37–13.64)|13.39 (13.17–13.83)|17.59 (16.98–18.02)|8.38 (8.21–8.39)|26.21 (25.91–26.25)|2.81 (2.81–2.82)|5.19 (5.13–5.28)|
+|24 at 3,800, trial only|53.28 (51.02–54.02)|13.60 (13.27–13.64)|13.70 (13.27–13.73)|17.05 (16.59–18.01)|8.71 (7.90–8.86)|25.92 (25.77–26.23)|2.66 (2.62–2.66)|5.17 (5.07–5.20)|
+|24 at 3,200, trial only|51.57 (50.65–52.13)|12.72 (12.64–12.76)|13.33 (13.21–13.35)|16.41 (16.17–17.31)|8.85 (8.38–9.23)|26.02 (25.79–26.04)|2.36 (2.36–2.37)|5.06 (5.01–5.09)|
+
+Playback alone with the activity in the background used 14.98% (13.59–16.88).
+The earlier 61% is plausible with cached ASCII. It cannot be attributed to a
+download from that reading alone. Uncached windows include startup and sometimes
+a short cached tail. The 42,973,541-byte file finished in 8.53 s (8.40–11.74)
+with Cover and 9.17 s (8.92–9.30) with ASCII. The difference in cached CPU
+was 35.17 points. The uncached difference was 9.00 points with overlapping
+ranges. A separate track that changed mid-test was excluded.
+
+CoverScene.paint was timed inside the real view, in groups of 24 paints.
+Median group averages in µs were 1,866 (959–1,984) at 30, 1,824 (792–2,003)
+at 24, 1,835 (1,555–2,055) with clip bounds, 1,745 (1,469–2,116) at 3,800
+and 1,477 (931–1,608) at 3,200. The raster column measures the whole frame.
+The cull trial changed median raster time by only 0.03 ms. Keep the 4,400
+budget. None reached 30% including playback. Other UI updates can present
+additional frames above the ASCII timer cadence.
+
+| Reader experiment, uncached Cover | CPU | UI | Raster | Audio | Other | FPS | Build ms | Raster ms |
+|---|---|---|---|---|---|---|---|---|
+|One handle per stream|159.47 (146.28–166.83)|67.75 (61.34–71.08)|1.08 (0.98–1.18)|26.25 (25.76–28.80)|61.74 (58.10–68.52)|3.49 (3.49–4.28)|1.16 (1.02–1.24)|2.53 (2.31–2.58)|
+
+The same file took 12.58 s (8.97–13.11) to complete. First-window CPU
+was 159.47% versus 146.39% before, with different time spent downloading.
+There was no clear win, so the reader change was removed. The original
+per-read close also prevents paused readers holding files across rename.
+
+### Android song start
+
+Same ten uncached FLAC tracks, in the same order, on the Home screen.
+Both builds used the arm64 profile configuration, original quality, Fast
+Start off and a 3 s rebuffer threshold. The reference compiled the library
+from `905a53e` separately. Both had a temporary driver and transport timing
+hooks. Each simulated tap invoked the real setQueue and play with one track,
+so this does not measure large queue construction or finger-to-speaker delay.
+Only the selected play-cache entries were cleared between passes. No changes
+to downloads or the server. Network speed and server load were uncontrolled.
+
+Times are milliseconds, median (minimum–maximum). Connect includes setup
+for new stream sockets only, followed by their count. A reused socket has
+no new connect time. First byte is the first observed nonempty partial file
+at 10 ms polling intervals, an upper bound on body arrival including disk
+and scheduling. First audio is playback position reaching at least 40 ms
+while playing. Bytes are on disk by then, not decoder requirements or wire
+counts. A dash in the last column means no full 30 s observation.
+
+| Build / network | Starts | Connect ms × new | First byte ms | First audio ms | Bytes | Stalls in 30 s |
+|---|---|---|---|---|---|---|
+|905a53e Wi-Fi|10|168 (63–269) ×10|462.5 (221–640)|869.5 (453–2131)|446313 (242465–1406624)|—|
+|905a53e mobile|10|182 (163–234) ×10|665.5 (530–732)|938.5 (875–1663)|488124 (184515–1443690)|—|
+|Pooled Wi-Fi|10|— ×0|168 (151–262)|401 (344–732)|464542.5 (262540–1534896)|—|
+|Pooled mobile|10|194 (194–194) ×1|302.5 (280–641)|525.5 (445–1294)|499113 (357153–1582952)|—|
+|Early 1,500 Wi-Fi|10|149 (149–149) ×1|138 (106–270)|460.5 (341–1073)|493417.5 (310597–1707536)|0|
+|Early 1,500 mobile|10|255 (211–299) ×2|331 (240–800)|610 (505–1149)|569951 (339263–1554281)|0|
+|Early 1,000 Wi-Fi|10|— ×0|103.5 (91–201)|380 (305–601)|496790.5 (210442–1429159)|0|
+
+Early means a temporary Android prefetch before queue assembly with
+the player joining the cache job. It saved 30 ms at the first Wi-Fi file
+write, but first audio went from 401 to 460.5 ms on Wi-Fi and from 525.5
+to 610 ms on mobile. The early trials waited 30 s after first audio,
+while the short baseline advanced after download completion. The mobile
+early pass resumed after a screen lock. These different gaps and variable
+network conditions prevent attributing a slowdown to prefetch. No clear
+first-audio gain was demonstrated, so the early start was removed.
+The previously accepted shared pool remains. A cancelled transfer can
+close its socket and the pool drops idle sockets after 60 seconds.
+
+The 1,000 ms experiment saved 80.5 ms on Wi-Fi compared with 1,500 ms
+under the same early-start setup. There were no buffering events during
+the 30 seconds after first audio in the completed long passes. The
+750 ms run was interrupted during a network change and lost its complete
+trace. The 750 ms comparison and both shorter mobile buffers are **not
+verified**. Testing stopped at the owner's request. Keep 1,500 ms for
+playback and 3 seconds for rebuffering.
+
+One track had a 1,154,342-byte FLAC picture block, compared with at most
+253,107 bytes for the other nine. That track needed 1.41–1.71 MB on disk
+at first audio across the completed runs. The large picture before the
+audio accounts for much of the extra data. No metadata or quality changed.
+The timing tests used playback position and buffering events. Audible
+output and isolated network packet timing are not verified.

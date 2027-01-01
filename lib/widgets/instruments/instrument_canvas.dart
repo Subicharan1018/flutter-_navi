@@ -26,7 +26,7 @@ Widget instrumentSemantics({
 
 /// Shared ticker controller for monochrome instruments (`#FFFFFF` on `#000000`).
 ///
-/// Unifies 30 fps throttling, [MotionScope] reduced-motion respect,
+/// Unifies frame throttling, [MotionScope] reduced-motion respect,
 /// [TickerMode] gating, [AppLifecycleState] background pause, 400 ms off-screen
 /// viewport culling, and bounded wake windows so idle or off-screen instruments
 /// allocate zero CPU/GPU frames and leave no dangling timers.
@@ -61,12 +61,16 @@ class InstrumentTicker extends ChangeNotifier with WidgetsBindingObserver {
   bool _onScreen = true;
   bool _resumed = true;
 
+  /// Requested timer cadence. A supplied vsync keeps its existing cadence.
+  final int timerFps;
+
   InstrumentTicker({
     TickerProvider? vsync,
     this.awakeFor = const Duration(seconds: 5),
     this.onTick,
+    this.timerFps = 30,
     this.runWhenInactive = false,
-  }) {
+  }) : assert(timerFps > 0 && timerFps <= 60) {
     _ticker = vsync?.createTicker(_handleTick);
     WidgetsBinding.instance.addObserver(this);
     final life = WidgetsBinding.instance.lifecycleState;
@@ -203,7 +207,7 @@ class InstrumentTicker extends ChangeNotifier with WidgetsBindingObserver {
     // so a late frame samples the beat at the same instant as the painter.
     final scheduler = SchedulerBinding.instance;
     Duration? origin = scheduler.schedulerPhase == SchedulerPhase.idle ? null : scheduler.currentFrameTimeStamp;
-    _timer = Timer.periodic(const Duration(microseconds: 1000000 ~/ 30), (_) {
+    _timer = Timer.periodic(Duration(microseconds: 1000000 ~/ timerFps), (_) {
       _pendingFrame ??= scheduler.scheduleFrameCallback((stamp) {
         _pendingFrame = null;
         origin ??= stamp - _frame;
@@ -223,9 +227,12 @@ class InstrumentTicker extends ChangeNotifier with WidgetsBindingObserver {
 
   void _handleTick(Duration elapsed) {
     if (_disposed || elapsed <= _last || (_ticker != null && elapsed - _last < _frame)) return;
+    // Allow a delayed 24 Hz frame to catch up without slowing the motion.
+    final customRate = _ticker == null && timerFps != 30;
+    final maxDelta = customRate && timerFps < 30 ? 2 / timerFps : 0.05;
     final dt = _last == Duration.zero
-        ? 0.033
-        : ((elapsed - _last).inMicroseconds / 1e6).clamp(0.008, 0.05);
+        ? (customRate ? 1 / timerFps : 0.033)
+        : ((elapsed - _last).inMicroseconds / 1e6).clamp(0.008, maxDelta);
     _last = elapsed;
     _lastDt = dt;
     _elapsed += dt;
