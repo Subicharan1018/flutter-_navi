@@ -32,9 +32,9 @@ class RemoteQueueNotices extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    ref.listen(remoteQueueProvider.select((s) => s.noticeSeq), (_, _) {
+    ref.listen(remoteQueueProvider.select((s) => s.noticeSeq), (_, seq) {
       final notice = ref.read(remoteQueueProvider).notice;
-      if (notice != null) showToast(context, notice);
+      if (notice != null && ref.read(remoteQueueProvider.notifier).takeNotice(seq)) showToast(context, notice);
     });
     return child;
   }

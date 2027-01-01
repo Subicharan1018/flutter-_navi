@@ -418,6 +418,34 @@ void main() {
       expect(sync.pushedUpdates.last['queue'], queue);
     });
 
+    for (final how in ['the pill', 'the devices sheet']) {
+      test('"Play here" from $how while the link is down starts the other device’s song here, and takes the seat', () async {
+        launch();
+        await settle();
+        final theirs = server(active: 'other', playing: true, at: DateTime.now());
+        sync.emitSyncState(theirs);
+        await settle();
+        sync.emitSyncState(theirs.copyWith(syncUnknown: true));
+        await settle();
+        await (how == 'the pill' ? n.claimActiveDevice() : n.transferTo('me'));
+        await whole();
+        expect(handler.plays, 1);
+        expect(n.state.isPlaying, isTrue);
+        expect(n.state.currentSong?.id, 'q50');
+        expect(handler.player.position.inSeconds, inInclusiveRange(60, 70));
+        expect(sync.transferredDevices, ['me']);
+        expect(sync.forcedClaims, [true]);
+        // Back online the other device is still named; the claim is on its way.
+        sync.emitSyncState(theirs);
+        await settle();
+        expect(n.state.isPlaying, isTrue);
+        sync.emitSyncState(server(active: 'me', playing: true, epoch: 8, at: DateTime.now()));
+        await settle();
+        expect(n.state.syncMode, SyncMode.activeHere);
+        expect(handler.plays, 1);
+      });
+    }
+
     test('music moved here by someone does play', () async {
       launch();
       await settle();

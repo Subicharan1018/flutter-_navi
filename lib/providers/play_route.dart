@@ -84,6 +84,16 @@ class PlayNoticeNotifier extends Notifier<PlayNotice> {
 
   void say(String message, {bool canPlayHere = false}) =>
       state = PlayNotice(message: message, seq: state.seq + 1, canPlayHere: canPlayHere);
+
+  int _taken = 0;
+
+  /// True for the first screen that shows this notice. A covered screen stops
+  /// listening and catches up when it is uncovered: by then it was said.
+  bool take(int seq) {
+    if (seq <= _taken) return false;
+    _taken = seq;
+    return true;
+  }
 }
 
 /// What the last routed play carried, so "Play here" can start the same thing.

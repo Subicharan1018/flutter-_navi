@@ -407,7 +407,10 @@ class CommandResult {
 
   /// The command's id, for protocol-3 commands (null for older frames).
   final String? cmdId;
-  const CommandResult({required this.ok, required this.action, this.reason, this.cmdId});
+
+  /// The device it was for, when it named one (transfer, playOn).
+  final String? target;
+  const CommandResult({required this.ok, required this.action, this.reason, this.cmdId, this.target});
 
   /// A line for the person: what went wrong and what to do.
   String get message => switch (reason) {
@@ -494,6 +497,20 @@ class ClockEstimator {
     _samples.clear();
     _offset = null;
   }
+}
+
+/// A `cmd` frame whose final answer has not come yet.
+class _Unacked {
+  final Map<String, dynamic> frame;
+  final DateTime at;
+  final String action;
+  final Timer expiry;
+
+  /// The server has it and is working on it (a transfer's "pending").
+  bool answered = false;
+
+  String? get target => (frame['args'] as Map)['toDeviceId'] as String?;
+  _Unacked({required this.frame, required this.at, required this.action, required this.expiry});
 }
 
 typedef WebSocketChannelFactory = WebSocketChannel Function(Uri uri);
@@ -594,8 +611,30 @@ class SessionSyncService {
 
   /// Commands sent as `cmd` frames and not yet acknowledged: resent with the same
   /// id after a reconnect, so a dropped socket never loses or doubles an action.
-  final Map<String, ({Map<String, dynamic> frame, DateTime at, String action})> _unacked = {};
+  /// One that is not delivered within [_retryWindow] is refused on [resultStream],
+  /// once, and never sent afterwards.
+  final Map<String, _Unacked> _unacked = {};
   static const _retryWindow = Duration(seconds: 15);
+
+  void _expire(String id) {
+    final entry = _unacked.remove(id);
+    if (entry == null || _resultController.isClosed) return;
+    entry.expiry.cancel();
+    if (entry.answered && _open) return; // delivered: the server is still working on it
+    _resultController.add(CommandResult(ok: false, action: entry.action, reason: 'offline', cmdId: id, target: entry.target));
+  }
+
+  void _forgetUnacked([bool Function(_Unacked)? which]) => _unacked.removeWhere((_, e) {
+        if (which != null && !which(e)) return false;
+        e.expiry.cancel();
+        return true;
+      });
+
+  /// Someone is at the screen until then (the app just came to the front, or a
+  /// button was pressed): retries come within a second instead of backing off.
+  DateTime? _eagerUntil;
+  bool get _eager => _eagerUntil != null && _now().isBefore(_eagerUntil!);
+  bool _firstEagerTry = false;
 
   /// 0.5 s · 2^(attempt-1), capped at 30 s, with full jitter (never under 200 ms).
   static int reconnectDelayMs(int attempt, Random random) {
@@ -703,7 +742,10 @@ class SessionSyncService {
           : connectWithToken(address(withToken: false), _jwt!) ?? WebSocketChannel.connect(address(withToken: true));
       _open = false;
       _channel = channel;
-      await channel.ready.timeout(const Duration(seconds: 15));
+      // The first try after a wake often hangs on a network that isn't up yet.
+      final patience = Duration(seconds: _firstEagerTry && _eager ? 5 : 15);
+      _firstEagerTry = false;
+      await channel.ready.timeout(patience);
       if (generation != _generation) {
         // The account changed (or we were told to disconnect) while this socket was opening:
         // it belongs to someone who is no longer signed in.
@@ -795,8 +837,9 @@ class SessionSyncService {
 
       switch (json['type']) {
         case 'pong':
-          _pongWatch?.cancel();
           final t0 = (json['t0'] as num?)?.toInt();
+          // An answer to an earlier ping, still in the pipe, proves nothing about now.
+          if (t0 == null || t0 >= _askedAtMs) _pongWatch?.cancel();
           final serverT = (json['server_t'] as num?)?.toInt();
           if (t0 != null && serverT != null) {
             clock.add(t0, DateTime.now().millisecondsSinceEpoch, serverT);
@@ -806,7 +849,11 @@ class SessionSyncService {
           final id = json['cmdId']?.toString() ?? '';
           final entry = _unacked[id];
           final status = json['status']?.toString() ?? '';
-          if (status != 'ok' || json['pending'] != true) _unacked.remove(id);
+          if (status == 'ok' && json['pending'] == true) {
+            entry?.answered = true;
+          } else {
+            _unacked.remove(id)?.expiry.cancel();
+          }
           if (!_resultController.isClosed && entry != null) {
             final good = status == 'ok' || status == 'duplicate';
             _resultController.add(CommandResult(
@@ -907,12 +954,15 @@ class SessionSyncService {
 
   void _ping({bool now = false}) {
     if (!_open) return;
-    _send({'type': 'ping', 't0': DateTime.now().millisecondsSinceEpoch});
+    final t0 = DateTime.now().millisecondsSinceEpoch;
+    _send({'type': 'ping', 't0': t0});
     // The server answers every ping. No answer in 10 s means the socket is half-open
     // (the phone slept, the Wi-Fi changed): start over rather than wait for a close
-    // that never comes. A routine ping doesn't stretch the short wait after a wake.
-    if (!now && _waking && (_pongWatch?.isActive ?? false)) return;
+    // that never comes. Nothing stretches a short wait that is already running: not a
+    // routine ping, and not a second tap.
+    if (_waking && (_pongWatch?.isActive ?? false)) return;
     _waking = now;
+    _askedAtMs = t0;
     _pongWatch?.cancel();
     _pongWatch = Timer(now ? _wakePatience : const Duration(seconds: 10), () {
       debugPrint('[SessionSync] ⚠️ no pong, reconnecting');
@@ -925,15 +975,21 @@ class SessionSyncService {
     });
   }
 
-  /// How long a socket gets to prove it is alive once the device is back.
+  /// How long a socket gets to prove it is alive once the device is back, or
+  /// once a command was sent on it.
   static const _wakePatience = Duration(seconds: 3);
   bool _waking = false;
+
+  /// When the ping whose answer is awaited left.
+  int _askedAtMs = 0;
 
   /// The device woke up, or its network changed: the socket may have died without
   /// a word. Asks it at once, and replaces it if no answer comes within 3 s;
   /// with no socket, connects now instead of waiting out the back-off.
   void checkNow() {
     if (_manuallyDisconnected) return;
+    _eagerUntil = _now().add(_retryWindow);
+    _firstEagerTry = true;
     if (_open) return _ping(now: true);
     if (_isConnecting) {
       final since = _openingSince;
@@ -980,9 +1036,12 @@ class SessionSyncService {
       _jwt = null;
     }
 
-    // Passive devices stop enforcing active_device while offline —
-    // emit a "sync unknown" marker so UI can fall back to standalone mode.
-    _emitState(const PlaybackState.initial().copyWith(syncUnknown: true));
+    // "Sync unknown": nothing here is certain until the link is back. A remote keeps
+    // what the other device last played, so its screen survives a short drop; the
+    // player decides how long (see OutageHold). A host's own player knows better.
+    final host = _lastState.activeDevice;
+    final following = host != null && host != _deviceId;
+    _emitState((following ? _lastState : const PlaybackState.initial()).copyWith(syncUnknown: true));
 
     _scheduleReconnect(isAuthFailure: is4001);
   }
@@ -1020,11 +1079,13 @@ class SessionSyncService {
       return;
     }
 
-    _reconnectAttempt++;
+    // While someone waits the count stands still too, so what follows starts small.
+    if (!_eager || _reconnectAttempt < 2) _reconnectAttempt++;
     if (isAuthFailure) _jwt = null; // ask for the credentials again on the next try
     // 0.5 s · 2^n, capped at 30 s, with full jitter: a crowd of devices that lost the
     // server together does not come back together.
-    final delay = Duration(milliseconds: reconnectDelayMs(_reconnectAttempt, _random));
+    final wait = reconnectDelayMs(_reconnectAttempt, _random);
+    final delay = Duration(milliseconds: _eager ? min(wait, 1000) : wait);
 
     _reconnectTimer = Timer(delay, () {
       if (!_manuallyDisconnected) {
@@ -1165,8 +1226,12 @@ class SessionSyncService {
   /// Remote control: asks the active device (or [target]) to do [action].
   /// Answered on [resultStream].
   ///
+  /// With the link down it is held for a moment and sent on reconnect, or refused
+  /// on [resultStream].
+  ///
   /// Returns the command id (protocol 3) that the answer on [resultStream]
-  /// carries, or null on an older server (answered without an id) or with no link.
+  /// carries. Null on an older server: answered without an id, or, with no link
+  /// ([isConnected] is false), not sent at all.
   String? sendCommand(
     String action, {
     int? positionMs,
@@ -1176,7 +1241,7 @@ class SessionSyncService {
     List<String>? queue,
     String? target,
   }) {
-    if (_channel == null) return null; // a command is for right now; no link, no command
+    if (_manuallyDisconnected || (_channel == null && !_server3)) return null;
     if (_server3) {
       return _cmd(
         switch (action) { 'set_queue' => 'setQueue', 'play_track' => 'playTrack', _ => action },
@@ -1208,14 +1273,14 @@ class SessionSyncService {
   /// device that plays now (`cross-device-v1`, protocol 3 servers that have it):
   /// the target loads it, then takes over from the current host, which keeps
   /// playing until then. [meta] names the song for the other devices' screens.
-  /// Returns the command id, or null when it cannot be sent (no link / old server).
+  /// Returns the command id, or null when it cannot be sent (signed out / old server).
   String? playOn(
     String deviceId,
     List<String> queue,
     int index, {
     Map<String, dynamic> meta = const {},
   }) {
-    if (!_server3 || _channel == null) return null;
+    if (!_server3 || _manuallyDisconnected) return null;
     return _cmd(
       'playOn',
       {
@@ -1235,23 +1300,22 @@ class SessionSyncService {
   /// Carries the last state version seen, so the server can rebase or refuse an
   /// edit made on an older queue. Returns the command id the answer on
   /// [resultStream] (and the confirming state's `causedByCmdId`) will carry, or
-  /// null when it could not be sent (no link, or a server older than protocol 3).
+  /// null when it could not be sent (signed out, or a server older than protocol 3).
   String? sendQueueEdit(QueueEditType type, Map<String, dynamic> args) {
-    if (!_server3 || _channel == null) return null;
+    if (!_server3 || _manuallyDisconnected) return null;
     return _cmd(type.wire, args, action: type.wire);
   }
 
   /// A protocol-3 command: carries an id, is acknowledged, and is resent after a
-  /// reconnect (once, thanks to the id) if the answer never came.
+  /// reconnect (once, thanks to the id) if the answer never came. A ping goes with
+  /// it, so a link that died without a word is replaced within 3 s; with no link,
+  /// one is opened now.
   String _cmd(String type, Map<String, dynamic> args, {required String action}) {
     final id = generateUuid();
     final frame = {'type': 'cmd', 'cmdId': id, 'cmdType': type, 'args': args, if (_seenVersion != null) 'baseVersion': _seenVersion};
-    _unacked[id] = (frame: frame, at: _now(), action: action);
-    if (_channel == null && action != 'transfer') {
-      _unacked.remove(id); // "now" commands are not "later" commands
-      return id;
-    }
+    _unacked[id] = _Unacked(frame: frame, at: _now(), action: action, expiry: Timer(_retryWindow, () => _expire(id)));
     _send(frame);
+    if (_open || !_isConnecting) checkNow(); // one that is opening is left to it
     return id;
   }
 
@@ -1294,7 +1358,7 @@ class SessionSyncService {
 
   void _dropWaitingClaim() {
     _pending.remove('transfer_playback');
-    _unacked.removeWhere((_, e) => e.action == 'transfer');
+    _forgetUnacked((e) => e.action == 'transfer');
   }
 
   void _send(Map<String, dynamic> msg) {
@@ -1319,7 +1383,10 @@ class SessionSyncService {
     final claim = _pending.remove('transfer_playback');
     // Old news must not overwrite, or an old claim interrupt, what the other devices
     // did since. (A device still playing claims again if it finds nobody playing.)
-    _unacked.removeWhere((_, e) => !recent(e.at));
+    // (A phone that was frozen can get here before the timer that refuses these.)
+    for (final id in [for (final e in _unacked.entries) if (!recent(e.value.at)) e.key]) {
+      _expire(id);
+    }
     final frames = [
       if (claim != null && recent(claim.at)) claim.frame,
       for (final e in _unacked.values) if (e.action == 'transfer') _withoutStaleEpoch(e.frame),
@@ -1345,6 +1412,8 @@ class SessionSyncService {
 
   /// Manually disconnects the session (e.g. app exit, logout).
   void disconnect() {
+    _forgetUnacked();
+    _eagerUntil = null;
     _pongWatch?.cancel();
     _quickPings?.cancel();
     _stableTimer?.cancel();
@@ -1368,7 +1437,6 @@ class SessionSyncService {
     disconnect();
     _jwt = null;
     _pending.clear();
-    _unacked.clear();
     clock.reset();
     _server3 = false;
     _devices = const [];

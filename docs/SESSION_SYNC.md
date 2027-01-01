@@ -150,8 +150,8 @@ skew and lopsided latency the error stays under 300 ms (tested).
 | --- | --- |
 | host disappears (crash, kill) | 20 s grace for it to come back; then the session is **paused where the host was last heard from**, never past the song's end **(server; an older one runs on)**, `epoch + 1`, and nobody is drafted to take over. Controllers say "play here". |
 | two devices play at once | the first claim wins; the second gets `claim_cooldown` / `stale` and adopts the server state. |
-| socket drops mid-command | the command is resent with its id after reconnect; applied once. |
-| half-open peer | a playing host silent for 27 s (it reports every 7 s) is let go **(server; before: 85 s)**; other devices after 60 s; a client notices in 10 s, or 3 s on resume. |
+| socket drops mid-command | the command is resent with its id after reconnect; applied once. Not delivered in 15 s: refused with a notice. |
+| half-open peer | a playing host silent for 27 s (it reports every 7 s) is let go **(server; before: 85 s)**; other devices after 60 s; a client notices in 10 s, or 3 s on resume and after sending a command. |
 | the relay restarts under a playing host | the music goes on; the host takes the empty seat again and the others follow. |
 | two devices play, one was offline | the server's host keeps playing and the one that comes back stops. |
 | unknown / old build | speaks proto 1/2; never sent new frame types. |

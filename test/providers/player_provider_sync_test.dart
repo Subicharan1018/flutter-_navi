@@ -384,7 +384,7 @@ class FakeSessionSyncService implements SessionSyncService {
   Future<PlaybackState> fetchCurrentState() async => _current;
 
   @override
-  bool get isConnected => true;
+  bool get isConnected => linkUp;
 
   @override
   int get reconnectAttempt => 0;
@@ -1140,6 +1140,119 @@ void main() {
       final withTitle = fakeSyncService.pushedUpdates.where((u) => u['track_title'] == 'Hello');
       expect(withTitle, isNotEmpty);
       notifier.dispose();
+    });
+  });
+
+  // ── The link drops while this device is a remote ───────────────────────────
+  group('a remote whose link drops', () {
+    final theirs = PlaybackState(
+      activeDevice: 'device-pc',
+      activeDeviceName: 'Windows PC',
+      trackId: 'their-1',
+      trackTitle: 'Theirs',
+      durationS: 240,
+      positionMs: 90000,
+      isPlaying: true,
+      queue: const ['their-1', 'their-2'],
+      epoch: 1,
+      version: 1,
+      updatedAt: DateTime.now(),
+    );
+
+    Future<(PlayerNotifier, ProviderContainer)> make({Duration limit = const Duration(seconds: 20)}) async {
+      UserActivity.debugSet(DateTime.now());
+      addTearDown(() => UserActivity.debugSet(null));
+      when(() => mockSubsonicService.getSongs(any())).thenAnswer((i) async =>
+          [for (final id in i.positionalArguments.first as List<String>) _createSong(id, 'Theirs $id')]);
+      final container = createContainer();
+      final ref = container.read(Provider((ref) => ref));
+      final notifier = PlayerNotifier(ref, audioHandler, mockSubsonicService, mockCollector,
+          deviceIdProvider: () async => 'device-me', outageLimit: limit);
+      addTearDown(notifier.dispose);
+      await Future.delayed(Duration.zero);
+      fakeSyncService.emitSyncState(theirs);
+      await Future.delayed(Duration.zero);
+      return (notifier, container);
+    }
+
+    Future<void> drop() async {
+      fakeSyncService.emitSyncState(theirs.copyWith(syncUnknown: true));
+      await Future.delayed(Duration.zero);
+    }
+
+    test('stays a remote, and only becomes standalone after the limit', () async {
+      final (notifier, _) = await make(limit: const Duration(milliseconds: 60));
+      await drop();
+      expect(notifier.state.syncMode, SyncMode.passive);
+      expect(notifier.state.remoteActiveDeviceName, 'Windows PC');
+      await Future.delayed(const Duration(milliseconds: 90));
+      expect(notifier.state.syncMode, SyncMode.standalone);
+      await drop(); // another drop does not bring the remote back
+      expect(notifier.state.syncMode, SyncMode.standalone);
+      fakeSyncService.emitSyncState(theirs);
+      await Future.delayed(Duration.zero);
+      expect(notifier.state.syncMode, SyncMode.passive);
+    });
+
+    test('a link that comes back in time changes nothing', () async {
+      final (notifier, _) = await make(limit: const Duration(milliseconds: 60));
+      await drop();
+      fakeSyncService.emitSyncState(theirs);
+      await Future.delayed(const Duration(milliseconds: 90));
+      expect(notifier.state.syncMode, SyncMode.passive);
+      expect(fakeSyncService.transferredDevices, isEmpty);
+    });
+
+    test('a song tapped meanwhile goes to the other device, and nothing claims it plays there yet', () async {
+      final (notifier, container) = await make();
+      await drop();
+      await notifier.setQueue([_createSong('x', 'X')], 0);
+      expect(fakeSyncService.queuesSent.single.$1, ['x']);
+      expect(audioHandler.player.playing, isFalse);
+      expect(container.read(playNoticeProvider).message, 'Reconnecting to Windows PC…');
+      expect(container.read(playNoticeProvider).canPlayHere, isTrue);
+    });
+
+    test('a handover here that completed while the link was down plays on', () async {
+      final (notifier, _) = await make();
+      await notifier.claimActiveDevice();
+      await drop();
+      fakeSyncService.emitSyncState(PlaybackState(
+          activeDevice: 'device-me', trackId: 'their-1', queue: const ['their-1', 'their-2'], positionMs: 95000, isPlaying: true, epoch: 2, version: 3));
+      await Future.delayed(const Duration(milliseconds: 60));
+      expect(notifier.state.syncMode, SyncMode.activeHere);
+      expect(audioHandler.player.playing, isTrue);
+    });
+
+    test('several taps that could not be delivered are said once', () async {
+      final (_, container) = await make();
+      await drop();
+      for (final a in ['pause', 'play', 'next']) {
+        fakeSyncService.emitResult(CommandResult(ok: false, action: a, reason: 'offline'));
+      }
+      expect(container.read(playNoticeProvider).seq, 1);
+      expect(container.read(playNoticeProvider).message, contains('Can’t reach'));
+    });
+
+    test('a button that could not even be held says so', () async {
+      final (notifier, container) = await make();
+      fakeSyncService.linkUp = false;
+      notifier.remoteControl('pause');
+      expect(container.read(playNoticeProvider).message, contains('Can’t reach'));
+    });
+
+    test('music started here offline is not told that its claim went nowhere; moving it elsewhere is', () async {
+      final (notifier, container) = await make(limit: Duration.zero);
+      await drop();
+      await Future.delayed(const Duration(milliseconds: 10));
+      expect(notifier.state.syncMode, SyncMode.standalone);
+      await notifier.setQueue([_createSong('x', 'X')], 0);
+      expect(audioHandler.player.playing, isTrue);
+      fakeSyncService.emitResult(const CommandResult(ok: false, action: 'transfer', reason: 'offline', cmdId: 'claim', target: 'device-me'));
+      expect(container.read(playNoticeProvider).seq, 0);
+      expect(notifier.state.isPlaying || audioHandler.player.playing, isTrue);
+      fakeSyncService.emitResult(const CommandResult(ok: false, action: 'transfer', reason: 'offline', cmdId: 'move', target: 'device-tv'));
+      expect(container.read(playNoticeProvider).message, contains('Can’t reach'));
     });
   });
 

@@ -18,11 +18,24 @@ Newest entries go at the top. Keep each entry short and factual.
 
 ---
 
+### 2027-01-01 · Claude · combined/3.0 · reviewed, merged and pushed to main
+- Reviewed and merged the two entries below: Codex's Stats and ASCII round, and the handover fix.
+- Verified on the merged code: `flutter analyze --no-pub lib test` clean. `flutter test --no-pub --exclude-tags golden` 3,162 passed, 0 failed, 0 skipped. Goldens 46 failed, the same test names as before the merge.
+- Open: moving playback between real devices is **not verified**. Steps are in devices-and-listening-together.md.
+- Release: normal push.
+
 ### 2027-01-01 · Codex · combined/3.0 · Stats, ASCII and startup trials
 - Stats now reuses the cover at 15 fps for one 24 s cycle. Android ASCII uses 24 fps at unchanged density. Removed queue title logging in NaviAudioHandler. Added animation and loopback playback tests. See docs/reference/phone-performance.md for profile tables and trade-offs.
 - Rejected extra boundary, atlas cull, persistent file reader and earlier prefetch after comparisons. Kept 1,500/3,000 ms buffers. Moving Stats and cached ASCII exceeded CPU goals. Shorter mobile buffers and 750 ms comparison not verified. Owner stopped measurements.
 - Verified: `flutter analyze --no-pub lib` clean. `flutter test --no-pub --exclude-tags golden` 3,122 passed, 0 failed, 0 skipped. `flutter test --no-pub test/goldens` 286 passed, 46 failed, 42 skipped. Same 46 image names as previous local baseline. No golden updates.
 - Device: restored normal arm64 profile .dev in place after USB reconnection. Launch succeeded, installed APK hash matched the local build, temporary benchmark flags absent, Wi-Fi active. No further playback or measurements. No release app changes, commit or push.
+
+### 2027-01-01 · Claude · claude/handover-live-da911b · moving playback between devices
+- Did (app only): a command sent on a dead link now pings with it, replaces the link within 3 s and is resent with the same `cmdId`. Held commands are refused after 15 s with one notice. A remote keeps the other device's song and a Reconnecting banner for 20 s after a drop (`lib/player/outage_hold.dart`; the time does not run out in the background), and "Play here" works without a link. Play, pause, next, previous and seek show at once (`lib/providers/remote_playback_provider.dart`). After a wake or a tap, reconnect attempts come within 1 s for 15 s. `.dev` builds end in `· dev` in the device list. Notices now also show over the full-screen remote, and only once.
+- Verified: `flutter analyze --no-pub lib test` clean. `flutter test --no-pub -j 10 --exclude-tags golden` 3,157 passed, 0 failed, 0 skipped (40 new tests, no existing expectation changed). `flutter test --no-pub -j 10 test/goldens` 286 passed, 46 failed, 42 skipped; all 46 failure image names match the existing baseline.
+- **Not verified** on real devices, the real relay or a real frozen phone. Steps to try are in devices-and-listening-together.md.
+- Open: a phone that starts "Play here" during an outage longer than 15 s stops if the other device still plays when the link returns (server rule, unchanged). No background service was added to keep phones connected; that is the owner's decision. An older relay (protocol 2) still drops a tap with no link, but now says so.
+- Release: `[skip release]`, not pushed.
 
 ### 2027-01-01 · Codex · combined/3.0 · Android profile measurements
 - Built with `flutter build apk --profile --no-pub` and updated only the authorized .dev app in place. Tested Home, Stats, ASCII, song and album scrolling, six Wi-Fi taps, seeks, rapid skips and cellular handover. Restored Wi-Fi and Cover, paused playback. No direct server access, commit or push.
